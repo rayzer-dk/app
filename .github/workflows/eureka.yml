@@ -4,28 +4,53 @@ on:
     branches: [eureka]
     paths:
       - 'eureka/**'
+      - '.github/workflows/eureka.yml'
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
-  browser:
+  archive:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 10
+    outputs:
+      archive: ${{ steps.prepare.outputs.archive }}
     steps:
       - uses: actions/checkout@v4
-      - name: Extract Eureka server build
+      - name: Verify and reconstruct server ZIP
+        id: prepare
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/eureka"
-          if [[ -f eureka/index.html && -f eureka/tests/smoke.py ]]; then
-            cp -a eureka/. "$RUNNER_TEMP/eureka/"
-          else
-            archive=$(find eureka -maxdepth 1 -name 'Eureka_Server_v*.zip' -type f | sort -V | tail -1)
-            test -n "$archive"
-            unzip -tq "$archive"
-            unzip -q "$archive" -d "$RUNNER_TEMP/eureka"
+          mkdir -p "$RUNNER_TEMP/package"
+          if [[ -d eureka/transfer/2.8.0 && ! -f eureka/Eureka_Server_v2.8.0.zip ]]; then
+            cat eureka/transfer/2.8.0/part-*.bin > eureka/Eureka_Server_v2.8.0.zip
           fi
+          archive=$(find eureka -maxdepth 1 -name 'Eureka_Server_v*.zip' -type f | sort -V | tail -1)
+          test -n "$archive"
+          if [[ "$archive" == eureka/Eureka_Server_v2.8.0.zip ]]; then
+            echo '38180eb309e3908a35e19204757311663417a559796135a9e3ecfd78700522d1  eureka/Eureka_Server_v2.8.0.zip' | sha256sum -c -
+          fi
+          unzip -tq "$archive"
+          cp "$archive" "$RUNNER_TEMP/package/"
+          echo "archive=$(basename "$archive")" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Eureka-server
+          path: ${{ runner.temp }}/package/*.zip
+          if-no-files-found: error
+  browser:
+    needs: archive
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Eureka-server
+          path: package
+      - name: Extract ZIP
+        run: |
+          mkdir -p "$RUNNER_TEMP/eureka"
+          unzip -q "package/${{ needs.archive.outputs.archive }}" -d "$RUNNER_TEMP/eureka"
           test -f "$RUNNER_TEMP/eureka/index.html"
           test -f "$RUNNER_TEMP/eureka/tests/smoke.py"
       - uses: actions/setup-python@v5
@@ -44,3 +69,29 @@ jobs:
           for f in *.js; do node --check "$f"; done
           if [[ -f tests/audit.py ]]; then python tests/audit.py; fi
           python tests/smoke.py
+  store-archive:
+    needs: archive
+    if: github.ref == 'refs/heads/eureka' && needs.archive.outputs.archive == 'Eureka_Server_v2.8.0.zip'
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: eureka
+      - name: Store byte-identical ZIP in eureka branch
+        run: |
+          set -euo pipefail
+          file=eureka/Eureka_Server_v2.8.0.zip
+          if [[ -f "$file" ]]; then
+            echo '38180eb309e3908a35e19204757311663417a559796135a9e3ecfd78700522d1  eureka/Eureka_Server_v2.8.0.zip' | sha256sum -c -
+            exit 0
+          fi
+          cat eureka/transfer/2.8.0/part-*.bin > "$file"
+          echo '38180eb309e3908a35e19204757311663417a559796135a9e3ecfd78700522d1  eureka/Eureka_Server_v2.8.0.zip' | sha256sum -c -
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "$file"
+          git commit -m "Eureka 2.8.0: store verified server ZIP"
+          git push origin HEAD:refs/heads/eureka
