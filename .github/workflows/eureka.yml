@@ -1,0 +1,51 @@
+name: Eureka server regression
+on:
+  push:
+    branches: [eureka]
+    paths:
+      - 'eureka/**'
+      - '.github/workflows/eureka.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract Eureka server build
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -f eureka/Eureka_Server_v2.6.0.zip ]]; then
+            echo '2cb9a806725d5698a3ea6c38c9cf6ee06d2f67376baf11ca0600603f33f922d8  eureka/Eureka_Server_v2.6.0.zip' | sha256sum -c -
+            unzip -tq eureka/Eureka_Server_v2.6.0.zip
+            mkdir -p "$RUNNER_TEMP/eureka"
+            unzip -q eureka/Eureka_Server_v2.6.0.zip -d "$RUNNER_TEMP/eureka"
+          elif [[ -f eureka/index.html && -f eureka/tests/smoke.py ]]; then
+            cp -a eureka "$RUNNER_TEMP/eureka"
+          else
+            echo "::error::Eureka source or eureka/Eureka_Server_v2.6.0.zip has not been uploaded."
+            exit 1
+          fi
+          test -f "$RUNNER_TEMP/eureka/index.html"
+          test -f "$RUNNER_TEMP/eureka/tests/smoke.py"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: pip install playwright
+      - run: python -m playwright install --with-deps chromium
+      - name: JavaScript syntax
+        run: |
+          cd "$RUNNER_TEMP/eureka"
+          for f in *.js; do node --check "$f" || exit 1; done
+      - name: HTTP and offline browser regression
+        env:
+          REQUIRE_HTTP: '1'
+        run: |
+          cd "$RUNNER_TEMP/eureka"
+          python tests/smoke.py
