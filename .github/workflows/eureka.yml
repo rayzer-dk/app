@@ -127,6 +127,8 @@ jobs:
           cat eureka/vite-2.9.0/part-*.bin > "$RUNNER_TEMP/source-overlay.zip"
           echo '8a618831b0aaf2a07f86d4c361cbc75a76844448795590513c5a6bcf4cf5fabc  '"$RUNNER_TEMP/source-overlay.zip" | sha256sum -c -
           unzip -oq "$RUNNER_TEMP/source-overlay.zip" -d "$RUNNER_TEMP/eureka-vite"
+          echo 'd044748ef7be020d482e60b09c7023a12bc44c2b81720e475ff7f779f6123129  eureka/2.10.0/changes.zip' | sha256sum -c -
+          unzip -oq eureka/2.10.0/changes.zip -d "$RUNNER_TEMP/eureka-vite"
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
@@ -145,3 +147,4 @@ jobs:
           REQUIRE_HTTP=1 python tests/smoke.py
           python tests/cold_routes.py
           python tests/release.py
+          python tests/learning_flow.py
