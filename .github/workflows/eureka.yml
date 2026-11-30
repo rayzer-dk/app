@@ -104,3 +104,44 @@ jobs:
           git add "$file"
           git commit -m "Eureka 2.8.0: store verified server ZIP"
           git push origin HEAD:refs/heads/eureka
+
+  vite:
+    needs: archive
+    if: github.ref == 'refs/heads/eureka'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: Eureka-server
+          path: package
+      - name: Rebuild Vite source tree
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/previous" "$RUNNER_TEMP/eureka-vite/src/legacy" "$RUNNER_TEMP/eureka-vite/public"
+          unzip -q "package/${{ needs.archive.outputs.archive }}" -d "$RUNNER_TEMP/previous"
+          cp -a "$RUNNER_TEMP/previous/images" "$RUNNER_TEMP/eureka-vite/public/"
+          cp "$RUNNER_TEMP/previous/"{icon.svg,icon-192.png,icon-512.png,manifest.webmanifest} "$RUNNER_TEMP/eureka-vite/public/"
+          cp "$RUNNER_TEMP/previous/"{app,data,photos,editorial,virtual,games-plus,explore,journey,science,world,academy,lab-next,frontier,engineering,discovery-labs,future-labs,discovery-next,tech27,progress-db,exhibition}.js "$RUNNER_TEMP/eureka-vite/src/legacy/"
+          cat eureka/vite-2.9.0/part-*.bin > "$RUNNER_TEMP/source-overlay.zip"
+          echo '8a618831b0aaf2a07f86d4c361cbc75a76844448795590513c5a6bcf4cf5fabc  '"$RUNNER_TEMP/source-overlay.zip" | sha256sum -c -
+          unzip -oq "$RUNNER_TEMP/source-overlay.zip" -d "$RUNNER_TEMP/eureka-vite"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: TypeScript, unit tests, browser and offline regressions
+        run: |
+          cd "$RUNNER_TEMP/eureka-vite"
+          npm ci --no-audit --no-fund
+          npm run typecheck
+          npm test
+          npm run build
+          pip install playwright
+          python -m playwright install --with-deps chromium
+          REQUIRE_HTTP=1 python tests/smoke.py
+          python tests/cold_routes.py
+          python tests/release.py
