@@ -25,6 +25,14 @@ jobs:
           if [[ -d eureka/transfer/2.8.0 && ! -f eureka/Eureka_Server_v2.8.0.zip ]]; then
             cat eureka/transfer/2.8.0/part-*.bin > eureka/Eureka_Server_v2.8.0.zip
           fi
+          if [[ -f eureka/2.9.0/changes.zip && ! -f eureka/Eureka_Server_v2.9.0.zip ]]; then
+            echo '914953b1cb16885952fdf1aa2e02c23443b5fb27a0ed3fbad5ee87c5125279d0  eureka/2.9.0/changes.zip' | sha256sum -c -
+            echo '38180eb309e3908a35e19204757311663417a559796135a9e3ecfd78700522d1  eureka/Eureka_Server_v2.8.0.zip' | sha256sum -c -
+            mkdir -p "$RUNNER_TEMP/eureka_source"
+            unzip -q eureka/Eureka_Server_v2.8.0.zip -d "$RUNNER_TEMP/eureka_source"
+            unzip -oq eureka/2.9.0/changes.zip -d "$RUNNER_TEMP/eureka_source"
+            (cd "$RUNNER_TEMP/eureka_source" && zip -qr "$GITHUB_WORKSPACE/eureka/Eureka_Server_v2.9.0.zip" .)
+          fi
           archive=$(find eureka -maxdepth 1 -name 'Eureka_Server_v*.zip' -type f | sort -V | tail -1)
           test -n "$archive"
           if [[ "$archive" == eureka/Eureka_Server_v2.8.0.zip ]]; then
@@ -69,6 +77,7 @@ jobs:
           for f in *.js; do node --check "$f"; done
           if [[ -f tests/audit.py ]]; then python tests/audit.py; fi
           python tests/smoke.py
+          if [[ -f tests/release.py ]]; then python tests/release.py; fi
   store-archive:
     needs: archive
     if: github.ref == 'refs/heads/eureka' && needs.archive.outputs.archive == 'Eureka_Server_v2.8.0.zip'
