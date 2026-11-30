@@ -26,7 +26,7 @@ jobs:
             cat eureka/transfer/2.8.0/part-*.bin > eureka/Eureka_Server_v2.8.0.zip
           fi
           if [[ -f eureka/2.9.0/changes.zip && ! -f eureka/Eureka_Server_v2.9.0.zip ]]; then
-            echo 'd7e383f1a6ecfe2d0a1e0f9ba8ad4e88e0e329f80357feaf070ed93c98e45c71  eureka/2.9.0/changes.zip' | sha256sum -c -
+            echo '6064b221591087e72504a132de72a7f2834a2d152df26a9dc18767d1bfd21abe  eureka/2.9.0/changes.zip' | sha256sum -c -
             echo '38180eb309e3908a35e19204757311663417a559796135a9e3ecfd78700522d1  eureka/Eureka_Server_v2.8.0.zip' | sha256sum -c -
             mkdir -p "$RUNNER_TEMP/eureka_source"
             unzip -q eureka/Eureka_Server_v2.8.0.zip -d "$RUNNER_TEMP/eureka_source"
