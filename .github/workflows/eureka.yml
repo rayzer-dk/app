@@ -135,6 +135,8 @@ jobs:
           unzip -oq eureka/2.11.1/changes.zip -d "$RUNNER_TEMP/eureka-vite"
           echo '7427c870bfbc4f2278cbb387a5b9ece27e999fd9aba8c83e052b3f46170f73d1  eureka/2.12.0/changes.zip' | sha256sum -c -
           unzip -oq eureka/2.12.0/changes.zip -d "$RUNNER_TEMP/eureka-vite"
+          echo 'd8fb31b416b641fcdfc77b5d5f264ed45444e0803d9576d4d2c2a3b36a71691a  eureka/3.0.0/changes.zip' | sha256sum -c -
+          unzip -oq eureka/3.0.0/changes.zip -d "$RUNNER_TEMP/eureka-vite"
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
@@ -156,3 +158,4 @@ jobs:
           python tests/learning_flow.py
           python tests/mobile_shell.py
           python tests/adaptive_workshop.py
+          python tests/encyclopedia_guides.py
