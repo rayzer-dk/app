@@ -131,6 +131,8 @@ jobs:
           unzip -oq eureka/2.10.0/changes.zip -d "$RUNNER_TEMP/eureka-vite"
           echo '8a68d828289e5f0f580ff15b175ad5394e37e2db20f421cf99d1b106011ec058  eureka/2.11.0/changes.zip' | sha256sum -c -
           unzip -oq eureka/2.11.0/changes.zip -d "$RUNNER_TEMP/eureka-vite"
+          echo 'fa7aa723a628767738fbcb898dd3194fd90621037d49881d9215f22ca63aba57  eureka/2.11.1/changes.zip' | sha256sum -c -
+          unzip -oq eureka/2.11.1/changes.zip -d "$RUNNER_TEMP/eureka-vite"
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
