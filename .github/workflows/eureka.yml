@@ -139,6 +139,8 @@ jobs:
           unzip -oq eureka/3.0.0/changes.zip -d "$RUNNER_TEMP/eureka-vite"
           echo '1b0a091a0aa7c3cb98f8ae48382e5f182460bc9ce4618c9556c22e7e9e41ae23  eureka/3.0.1/changes.zip' | sha256sum -c -
           unzip -oq eureka/3.0.1/changes.zip -d "$RUNNER_TEMP/eureka-vite"
+          echo '567eab1db11e4993a35904355bf3b65b3a2334618aae36270ce6e41bdf7e8a07  eureka/3.0.2/changes.zip' | sha256sum -c -
+          unzip -oq eureka/3.0.2/changes.zip -d "$RUNNER_TEMP/eureka-vite"
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
@@ -162,3 +164,16 @@ jobs:
           python tests/adaptive_workshop.py
           python tests/encyclopedia_guides.py
           python tests/phenomenon_models.py
+      - name: Package current server release
+        run: |
+          cd "$RUNNER_TEMP/eureka-vite"
+          version=$(node -p "require('./package.json').version")
+          mkdir -p "$RUNNER_TEMP/eureka-release"
+          cp README.txt dist/README.txt
+          (cd dist && zip -qr "$RUNNER_TEMP/eureka-release/Eureka_Server_v$version.zip" .)
+          unzip -tq "$RUNNER_TEMP/eureka-release/Eureka_Server_v$version.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Eureka-server-current
+          path: ${{ runner.temp }}/eureka-release/*.zip
+          if-no-files-found: error
