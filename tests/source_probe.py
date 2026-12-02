@@ -28,3 +28,26 @@ with concurrent.futures.ThreadPoolExecutor(max_workers=4) as executor:
 text=json.dumps(report,indent=2,ensure_ascii=False)
 pathlib.Path("source-report.json").write_text(text,encoding="utf-8")
 print(text)
+
+# Test actual public audio transport, not only catalog JSON.
+def stream_probe():
+    req=urllib.request.Request(URLS["audius"],headers={"User-Agent":"MusicDay/0.1.4 (Android; https://github.com/rayzer-dk/app)"})
+    try:
+        with urllib.request.urlopen(req,timeout=12) as res:
+            rows=json.load(res)["data"]
+        out=[]
+        for row in rows[:3]:
+            if not row.get("is_streamable") or row.get("is_stream_gated"): continue
+            url="https://api.audius.co/v1/tracks/"+row["id"]+"/stream?app_name=MusicDay"
+            try:
+                request=urllib.request.Request(url,headers={"User-Agent":"MusicDay/0.1.4 (Android; https://github.com/rayzer-dk/app)","Range":"bytes=0-63"})
+                with urllib.request.urlopen(request,timeout=12) as res:
+                    out.append({"id":row["id"],"http":res.status,"type":res.headers.get("Content-Type"),"sample_bytes":len(res.read(64))})
+            except urllib.error.HTTPError as e:
+                out.append({"id":row["id"],"http":e.code,"type":e.headers.get("Content-Type"),"challenge":e.headers.get("cf-mitigated","")})
+            except Exception as e: out.append({"id":row["id"],"error":type(e).__name__})
+        return out
+    except Exception as e: return [{"error":type(e).__name__}]
+report.append({"source":"audius-stream","results":stream_probe()})
+pathlib.Path("source-report.json").write_text(json.dumps(report,indent=2),encoding="utf-8")
+print(json.dumps(report[-1],indent=2))

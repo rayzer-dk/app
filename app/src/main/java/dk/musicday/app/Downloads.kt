@@ -22,8 +22,8 @@ object Downloads{
   if(dao.local().any{it.id=="download:"+t.id})error("Композиция уже сохранена")
   dao.remember(t)
   val ext=Uri.parse(t.uri).lastPathSegment?.substringAfterLast('.', "audio")?.lowercase()?.takeIf{it in setOf("mp3","ogg","oga","wav","flac","m4a","opus","aac")}?: "audio"
-  val filename=t.title.replace(Regex("[^\\p{L}\\p{N} ._-]"),"_").take(80).ifBlank{"MusicDay"}+"-"+UUID.randomUUID().toString().take(8)+"."+ext
-  val request=DownloadManager.Request(Uri.parse(t.uri)).setTitle(t.title).setDescription(t.artist.ifBlank{"MusicDay · "+t.license}).setAllowedOverMetered(!wifiOnly).setAllowedOverRoaming(false).setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED).setDestinationInExternalFilesDir(c,Environment.DIRECTORY_MUSIC,filename)
+  val filename=t.title.replace(Regex("[^\\p{L}\\p{N} ._-]"),"_").take(80).ifBlank{"MusicDay"}+"-"+UUID.randomUUID().toString().take(8)+"."+(if(t.source=="Jamendo")"mp3" else ext)
+  val request=DownloadManager.Request(Uri.parse(if(t.source=="Jamendo")t.downloadUrl else t.uri)).setTitle(t.title).setDescription(t.artist.ifBlank{"MusicDay · "+t.license}).setAllowedOverMetered(!wifiOnly).setAllowedOverRoaming(false).setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED).setDestinationInExternalFilesDir(c,Environment.DIRECTORY_MUSIC,filename)
   val id=dm.enqueue(request);p.edit().putString(id.toString(),t.id).apply();return id
  }
  @Synchronized fun sync(c:Context):Int{

@@ -11,7 +11,7 @@ data class Track(
  @PrimaryKey val id:String, val title:String, val artist:String="", val uri:String,
  val source:String, val artwork:String="", val license:String="", val sourcePage:String="",
  val licenseUrl:String="", val favorite:Boolean=false, val local:Boolean=false,
- val lastPlayed:Long=0, val savedAt:Long=0
+ val lastPlayed:Long=0, val savedAt:Long=0, @ColumnInfo(defaultValue="''") val downloadUrl:String=""
 ){
  fun media():MediaItem {
   val meta=MediaMetadata.Builder().setTitle(title).setArtist(artist.ifBlank{source}).setIsPlayable(true).setIsBrowsable(false)
@@ -40,18 +40,29 @@ data class Track(
  @Transaction fun add(name:String,t:Track){remember(t);playlist(Playlist(name));entry(Entry(name,t.id,System.currentTimeMillis()))}
  @Transaction fun delete(name:String){clearPlaylist(name);deletePlaylist(name)}
 }
-@Database(entities=[Track::class,Playlist::class,Entry::class],version=1,exportSchema=false)
+@Database(entities=[Track::class,Playlist::class,Entry::class],version=2,exportSchema=false)
 abstract class Library:RoomDatabase(){
  abstract fun dao():LibraryDao
  companion object{
   @Volatile private var instance:Library?=null
-  fun of(c:Context):Library=instance?:synchronized(this){instance?:Room.databaseBuilder(c.applicationContext,Library::class.java,"musicday.db").build().also{instance=it}}
+  fun of(c:Context):Library=instance?:synchronized(this){instance?:Room.databaseBuilder(c.applicationContext,Library::class.java,"musicday.db").addMigrations(object:androidx.room.migration.Migration(1,2){
+    override fun migrate(db:androidx.sqlite.db.SupportSQLiteDatabase){db.execSQL("ALTER TABLE tracks ADD COLUMN downloadUrl TEXT NOT NULL DEFAULT ''")}
+   }).build().also{instance=it}}
  }
 }
 object Rules{
  fun https(s:String)=s.startsWith("https://",true)&&s.length<=4096
  fun licensed(s:String)=s.lowercase() in setOf("cc0","pdm","by","by-sa","by-nc","by-nc-sa","by-nd","by-nc-nd")
- fun canSave(t:Track)=t.source in setOf("Openverse","Wikimedia Commons")&&licensed(t.license)&&https(t.uri)&&https(t.sourcePage)
+ fun canSave(t:Track)=https(t.sourcePage)&&when(t.source){
+  "Jamendo"->https(t.downloadUrl)
+  "Openverse","Wikimedia Commons"->licensed(t.license)&&https(t.uri)
+  else->false
+ }
+ fun supportedAudio(mime:String,url:String):Boolean{
+  val ext=url.substringBefore('?').substringBefore('#').substringAfterLast('.',"").lowercase(java.util.Locale.ROOT)
+  val type=mime.substringBefore(';').trim().lowercase(java.util.Locale.ROOT)
+  return ext in setOf("mp3","ogg","oga","opus","flac","wav","m4a","aac","webm")&&type !in setOf("audio/midi","audio/x-midi","audio/mid","audio/speex","audio/x-speex","text/html","application/json")
+ }
  fun commonsLicense(name:String,url:String):String?{
   val n=name.trim().lowercase(java.util.Locale.ROOT)
   if(n=="public domain")return "pdm"

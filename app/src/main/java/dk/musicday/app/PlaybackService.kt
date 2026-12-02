@@ -37,7 +37,19 @@ class PlaybackService:MediaLibraryService(){
  private fun <T> task(block:()->T):ListenableFuture<T>{val future=SettableFuture.create<T>();io.execute{try{future.set(block())}catch(e:Exception){future.setException(e)}};return future}
  override fun onCreate(){
   super.onCreate()
-  player=ExoPlayer.Builder(this).build()
+  val http=androidx.media3.datasource.DefaultHttpDataSource.Factory().setUserAgent("MusicDay/0.1.4 (Android; https://github.com/rayzer-dk/app)").setConnectTimeoutMs(8000).setReadTimeoutMs(15000).setAllowCrossProtocolRedirects(false)
+  val upstream=androidx.media3.datasource.DefaultDataSource.Factory(this,http)
+  val resolver=androidx.media3.datasource.ResolvingDataSource.Factory(upstream,object:androidx.media3.datasource.ResolvingDataSource.Resolver{
+   override fun resolveDataSpec(spec:androidx.media3.datasource.DataSpec):androidx.media3.datasource.DataSpec{
+    val uri=spec.uri
+    if(uri.scheme=="https"&&uri.host=="api.audius.co"&&uri.path.orEmpty().endsWith("/stream")){
+     val key=getSharedPreferences("ui",MODE_PRIVATE).getString("audius_key","").orEmpty().trim()
+     if(key.isNotBlank()&&uri.getQueryParameter("api_key")==null)return spec.withUri(uri.buildUpon().appendQueryParameter("api_key",key).build())
+    }
+    return spec
+   }
+  })
+  player=ExoPlayer.Builder(this).setMediaSourceFactory(androidx.media3.exoplayer.source.DefaultMediaSourceFactory(resolver)).build()
   player.setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(),true)
   player.setHandleAudioBecomingNoisy(true)
   player.setWakeMode(C.WAKE_MODE_NETWORK)
@@ -77,6 +89,7 @@ class PlaybackService:MediaLibraryService(){
    }
   }).setSessionActivity(open).build()
   player.addListener(object:Player.Listener{
+   override fun onPlayerError(error:PlaybackException){player.pause();updateWidget()}
    override fun onMediaItemTransition(mediaItem:MediaItem?,reason:Int){persist();mediaItem?.mediaId?.let{id->io.execute{dao.played(id,System.currentTimeMillis())}};updateWidget()}
    override fun onIsPlayingChanged(isPlaying:Boolean){if(!isPlaying)persist();updateWidget()}
    override fun onPlaybackStateChanged(playbackState:Int){if(playbackState==Player.STATE_ENDED)persist();updateWidget()}
