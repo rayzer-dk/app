@@ -1,0 +1,56 @@
+package dk.musicday.app
+
+import android.content.Context
+import android.net.Uri
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.room.*
+
+@Entity(tableName="tracks")
+data class Track(
+ @PrimaryKey val id:String, val title:String, val artist:String="", val uri:String,
+ val source:String, val artwork:String="", val license:String="", val sourcePage:String="",
+ val licenseUrl:String="", val favorite:Boolean=false, val local:Boolean=false,
+ val lastPlayed:Long=0, val savedAt:Long=0
+){
+ fun media():MediaItem {
+  val meta=MediaMetadata.Builder().setTitle(title).setArtist(artist.ifBlank{source}).setIsPlayable(true).setIsBrowsable(false)
+  if(artwork.startsWith("https://"))meta.setArtworkUri(Uri.parse(artwork))
+  return MediaItem.Builder().setMediaId(id).setUri(uri).setMediaMetadata(meta.build()).build()
+ }
+}
+@Entity(tableName="playlists") data class Playlist(@PrimaryKey val name:String)
+@Entity(tableName="entries",primaryKeys=["playlist","trackId"]) data class Entry(val playlist:String,val trackId:String,val added:Long)
+@Dao interface LibraryDao {
+ @Query("SELECT * FROM tracks WHERE id=:id") fun track(id:String):Track?
+ @Insert(onConflict=OnConflictStrategy.REPLACE) fun put(t:Track)
+ @Query("SELECT * FROM tracks WHERE favorite=1 ORDER BY savedAt DESC") fun favorites():List<Track>
+ @Query("SELECT * FROM tracks WHERE local=1 ORDER BY title COLLATE NOCASE") fun local():List<Track>
+ @Query("SELECT * FROM tracks WHERE lastPlayed>0 ORDER BY lastPlayed DESC LIMIT 200") fun history():List<Track>
+ @Query("SELECT * FROM playlists ORDER BY name COLLATE NOCASE") fun playlists():List<Playlist>
+ @Insert(onConflict=OnConflictStrategy.IGNORE) fun playlist(p:Playlist)
+ @Insert(onConflict=OnConflictStrategy.REPLACE) fun entry(e:Entry)
+ @Query("SELECT tracks.* FROM tracks INNER JOIN entries ON tracks.id=entries.trackId WHERE entries.playlist=:name ORDER BY entries.added") fun items(name:String):List<Track>
+ @Query("DELETE FROM entries WHERE playlist=:name AND trackId=:id") fun remove(name:String,id:String)
+ @Query("DELETE FROM entries WHERE playlist=:name") fun clearPlaylist(name:String)
+ @Query("DELETE FROM playlists WHERE name=:name") fun deletePlaylist(name:String)
+ @Query("UPDATE tracks SET lastPlayed=:now WHERE id=:id") fun played(id:String,now:Long)
+ @Transaction fun remember(t:Track){val old=track(t.id);put(t.copy(favorite=old?.favorite?:t.favorite,local=old?.local?:t.local,lastPlayed=old?.lastPlayed?:t.lastPlayed,savedAt=old?.savedAt?:t.savedAt))}
+ @Transaction fun toggle(t:Track):Boolean{remember(t);val a=track(t.id)?:t;val result=!a.favorite;put(a.copy(favorite=result,savedAt=System.currentTimeMillis()));return result}
+ @Transaction fun add(name:String,t:Track){remember(t);playlist(Playlist(name));entry(Entry(name,t.id,System.currentTimeMillis()))}
+ @Transaction fun delete(name:String){clearPlaylist(name);deletePlaylist(name)}
+}
+@Database(entities=[Track::class,Playlist::class,Entry::class],version=1,exportSchema=false)
+abstract class Library:RoomDatabase(){
+ abstract fun dao():LibraryDao
+ companion object{
+  @Volatile private var instance:Library?=null
+  fun of(c:Context):Library=instance?:synchronized(this){instance?:Room.databaseBuilder(c.applicationContext,Library::class.java,"musicday.db").build().also{instance=it}}
+ }
+}
+object Rules{
+ fun https(s:String)=s.startsWith("https://",true)&&s.length<=4096
+ fun licensed(s:String)=s.lowercase() in setOf("cc0","pdm","by","by-sa","by-nc","by-nc-sa","by-nd","by-nc-nd")
+ fun canSave(t:Track)=t.source=="Openverse"&&licensed(t.license)&&https(t.uri)&&https(t.sourcePage)
+ fun duration(ms:Long):String {val sec=ms.coerceAtLeast(0)/1000;return "%d:%02d".format(java.util.Locale.ROOT,sec/60,sec%60)}
+}

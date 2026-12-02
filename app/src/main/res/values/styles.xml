@@ -1,0 +1,5 @@
+<resources>
+<style name="AppTheme" parent="Theme.Material3.DayNight.NoActionBar"><item name="colorPrimary">#0F8679</item><item name="android:fontFamily">sans</item><item name="android:windowActionModeOverlay">true</item><item name="android:windowBackground">#EFF4F6</item></style>
+<style name="MusicLight" parent="Theme.Material3.Light.NoActionBar"><item name="colorPrimary">#0F8679</item><item name="colorSurface">#F5F8FA</item><item name="colorOnSurface">#182B35</item></style>
+<style name="MusicDark" parent="Theme.Material3.Dark.NoActionBar"><item name="colorPrimary">#7CE0C4</item><item name="colorSurface">#192632</item><item name="colorOnSurface">#EAF4F6</item></style>
+</resources>
