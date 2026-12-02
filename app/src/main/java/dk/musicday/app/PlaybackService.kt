@@ -16,6 +16,7 @@ import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.SettableFuture
 import java.util.concurrent.Executors
 
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class PlaybackService:MediaLibraryService(){
  private lateinit var player:ExoPlayer
  private lateinit var session:MediaLibrarySession
@@ -63,7 +64,7 @@ class PlaybackService:MediaLibraryService(){
     val start=(page.toLong().coerceAtLeast(0)*pageSize.coerceAtLeast(1)).coerceAtMost(items.size.toLong()).toInt()
     LibraryResult.ofItemList(items.drop(start).take(pageSize.coerceIn(1,500)),params)
    }
-   override fun onPlaybackResumption(session:MediaSession,controller:MediaSession.ControllerInfo):ListenableFuture<MediaSession.MediaItemsWithStartPosition> = task{
+   override fun onPlaybackResumption(session:MediaSession,controller:MediaSession.ControllerInfo,isForPlayback:Boolean):ListenableFuture<MediaSession.MediaItemsWithStartPosition> = task{
     val arr=org.json.JSONArray(resumePrefs.getString("queue","[]"));val oldIndex=resumePrefs.getInt("index",0);val tracks=(0 until arr.length()).mapNotNull{i->dao.track(arr.optString(i))?.let{i to it}}.filter{Rules.https(it.second.uri)||it.second.uri.startsWith("content://")}
     require(tracks.isNotEmpty()){ "Нет сохранённой очереди" };val index=tracks.indexOfFirst{it.first==oldIndex}.coerceAtLeast(0);val position=if(tracks[index].first==oldIndex)resumePrefs.getLong("position",0).coerceAtLeast(0)else 0L
     MediaSession.MediaItemsWithStartPosition(tracks.map{it.second.media()},index,position)

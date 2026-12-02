@@ -1,3 +1,8 @@
-# MusicDay 0.1.1
+# MusicDay 0.1.2 / Android 17 modernization
 
-Compatibility build: SDK 35, Kotlin 2.2.21, AGP 8.10.1, Media3 1.6.1, Material 1.13.0, RecyclerView 1.4.0, Room 2.7.2, OkHttp 4.12.0, Coil 2.7.0. These are pinned, not asserted to be newest. Current upstream targets for a separate modernization lane: Android 17 SDK 37, Media3 1.11.1, Room 2.8.5, OkHttp 5.5.1, Coil 3.6.3, Compose-first Material. Newer dependencies may require new SDK, Gradle and Kotlin metadata support. Build compatibility first; do not silently mix incompatible upgrades. Android 17 background audio requires intentional playback from user interaction. Media3 session handles media controls and audio focus; download manager handles user-triggered transfers. No polling service. Downloaded open-licensed audio remains in app-specific music storage, with metadata/attribution retained. API 37 and headset physical testing pending.
+- compileSdk 37, targetSdk 37; minSdk 26.
+- AGP 9.5.3, Gradle 9.6.0, built-in Kotlin, KSP 2.3.14.
+- Media3 1.11.1, Material Components 1.14.0, RecyclerView 1.4.0, Room 2.8.5, OkHttp 5.5.1, Coil 3.6.3.
+- Media3's latest playback resumption callback. User-triggered playback, audio focus, media buttons, persistent queue and position.
+- Existing native Views retained to avoid an untested simultaneous UI migration. Google recommends Compose-first for future Material UI development.
+- API 37 build, unit tests and lint required. Actual Android 17 device tests, headphone buttons, Android Auto, live streaming and battery profile remain pending. No claim of successful build until CI completes. The SDK 35 branch is a compatibility fallback.
