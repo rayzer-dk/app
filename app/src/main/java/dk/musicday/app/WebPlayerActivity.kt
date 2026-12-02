@@ -41,13 +41,32 @@ class WebPlayerActivity:AppCompatActivity(){
   CookieManager.getInstance().setAcceptCookie(true)
   CookieManager.getInstance().setAcceptThirdPartyCookies(web,false)
   web.webViewClient=object:WebViewClient(){
+   override fun onReceivedHttpError(view:WebView,request:WebResourceRequest,errorResponse:WebResourceResponse){if(request.isForMainFrame)Toast.makeText(this@WebPlayerActivity,"Сайт: HTTP "+errorResponse.statusCode,Toast.LENGTH_LONG).show()}
+   override fun onReceivedError(view:WebView,request:WebResourceRequest,error:WebResourceError){if(request.isForMainFrame)Toast.makeText(this@WebPlayerActivity,"Сайт: "+error.description,Toast.LENGTH_LONG).show()}
    override fun shouldOverrideUrlLoading(view:WebView,request:WebResourceRequest):Boolean{
     if(!request.isForMainFrame)return false
     return !permitted(request.url)
    }
   }
   web.webChromeClient=WebChromeClient()
-  web.setDownloadListener{_,_,_,_,_->Toast.makeText(this,"Используйте разрешённую загрузку на сайте в обычном браузере",Toast.LENGTH_LONG).show()}
+  web.setDownloadListener{url,_,disposition,mime,length->
+   val uri=Uri.parse(url.orEmpty());val filename=URLUtil.guessFileName(url.orEmpty(),disposition,mime)
+   val page=web.url.orEmpty()
+   val hostOk=permitted(uri)&&permitted(Uri.parse(page))
+   if(!hostOk||!Rules.webAudioAttachment(filename,mime.orEmpty(),disposition.orEmpty(),length)){
+    androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Загрузка через браузер").setMessage("Этот сайт не предоставил обычный аудиофайл для загрузки внутри MusicDay. Откройте страницу в браузере и используйте её кнопку скачивания.").setNegativeButton("Отмена",null).setPositiveButton("Открыть"){_,_->runCatching{startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(page.takeIf{permitted(Uri.parse(it))}?:initial)))}}.show()
+   }else{
+    androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Скачать аудиофайл?").setMessage(filename+"\nТолько если у вас есть право сохранить этот файл.").setNegativeButton("Отмена",null).setPositiveButton("Скачать"){_,_->
+     val context=applicationContext
+     java.util.concurrent.Executors.newSingleThreadExecutor().let{executor->
+      executor.execute{
+       val result=runCatching{Downloads.enqueueWebAttachment(context,url,filename,page,domain,length,context.getSharedPreferences("ui",MODE_PRIVATE).getBoolean("wifi_download",false))}
+       runOnUiThread{if(!isDestroyed)Toast.makeText(this,if(result.isSuccess)"Загрузка добавлена в шторку" else "Ошибка загрузки: "+result.exceptionOrNull()?.message,Toast.LENGTH_LONG).show()}
+      };executor.shutdown()
+     }
+    }.show()
+   }
+  }
   root.addView(web,LinearLayout.LayoutParams(-1,0,1f))
   androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(root){v,insets->val b=insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars());v.setPadding(b.left,b.top,b.right,b.bottom);insets}
   setContentView(root)

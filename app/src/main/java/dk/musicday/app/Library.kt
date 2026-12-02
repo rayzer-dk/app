@@ -64,6 +64,10 @@ object Rules{
   val type=mime.substringBefore(';').trim().lowercase(java.util.Locale.ROOT)
   return ext in setOf("mp3","mp2","ogg","oga","opus","flac","wav","m4a","m4b","aac","adts","webm","mka","mp4","amr","awb","ac3","ec3","eac3","mid","midi","ts","m3u8","mpd")&&type !in setOf("audio/speex","audio/x-speex","text/html","application/json")
  }
+ fun webAudioAttachment(name:String,mime:String,disposition:String,length:Long):Boolean{
+  val type=mime.substringBefore(';').trim().lowercase(java.util.Locale.ROOT)
+  return name.length in 1..200&&archiveAudioName(name)&&type.startsWith("audio/")&&disposition.trim().startsWith("attachment",true)&&(length<0||length in 1..250L*1024*1024)
+ }
  fun archiveAudioName(name:String):Boolean=name.substringBefore('?').substringBefore('#').substringAfterLast('.',"").lowercase(java.util.Locale.ROOT) in setOf("mp3","ogg","oga","opus","flac","wav","m4a","aac","mid","midi","mp2")
  fun archiveLicense(url:String):String?{
   val u=url.trim().lowercase(java.util.Locale.ROOT)
