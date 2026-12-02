@@ -18,7 +18,7 @@ internal object WebPlaybackRoute {
   // Z3's public search page, not an extracted playback endpoint.
   if(site=="z3"){
    val q=listOf(t.artist,t.title).filter{it.isNotBlank()}.joinToString(" ").take(120)
-   return Z3Catalog.initial(q,"all")
+   return q.takeIf{it.isNotBlank()}?.let{Z3Catalog.initial(it,"all")}
   }
   return null
  }

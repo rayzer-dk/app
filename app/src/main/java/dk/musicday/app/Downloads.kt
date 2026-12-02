@@ -14,9 +14,8 @@ object Downloads{
   return enqueueFile(c,t,wifiOnly)
  }
  @Synchronized fun enqueueWebAttachment(c:Context,url:String,name:String,page:String,domain:String,length:Long,wifiOnly:Boolean):Long{
-  val uri=Uri.parse(url);val origin=Uri.parse(page)
-  fun sameSite(u:Uri)=u.scheme=="https"&&u.host?.let{it==domain||it.endsWith("."+domain)}==true
-  require(sameSite(uri)&&sameSite(origin)&&Rules.archiveAudioName(name)&& (length<0||length in 1..250L*1024*1024)){"Сайт не предоставил подходящий файл"}
+  val site=when(domain){"z3.fm"->"z3";"zaycev.net"->"zaycev";"jamendo.com"->"jamendo";else->error("Неизвестный источник")}
+  require(WebPlaybackRoute.trusted(url,site)!=null&&WebPlaybackRoute.trusted(page,site)!=null&&Rules.archiveAudioName(name)&& (length<0||length in 1..250L*1024*1024)){"Сайт не предоставил подходящий файл"}
   val id=java.security.MessageDigest.getInstance("SHA-256").digest(url.toByteArray()).joinToString(""){"%02x".format(it)}
   val t=Track("web:$id",name.substringBeforeLast('.'),uri=url,source="Веб-загрузка",sourcePage=page)
   return enqueueFile(c,t,wifiOnly,name.substringAfterLast('.'))
@@ -34,7 +33,7 @@ object Downloads{
   dao.remember(t)
   val ext=Uri.parse(t.uri).lastPathSegment?.substringAfterLast('.', "audio")?.lowercase()?.takeIf{it in setOf("mp3","ogg","oga","wav","flac","m4a","m4b","opus","aac","mid","midi","mp2","amr","webm","mka")}?: "audio"
   val filename=t.title.replace(Regex("[^\\p{L}\\p{N} ._-]"),"_").take(80).ifBlank{"MusicDay"}+"-"+UUID.randomUUID().toString().take(8)+"."+(if(t.source=="Jamendo")"mp3" else extension?:ext)
-  val request=DownloadManager.Request(Uri.parse(if(t.source=="Jamendo")t.downloadUrl else t.uri)).setTitle(t.title).setDescription(t.artist.ifBlank{"MusicDay · "+t.license}).setAllowedOverMetered(!wifiOnly).setAllowedOverRoaming(c.getSharedPreferences("ui",Context.MODE_PRIVATE).getBoolean("roaming_download",false)).addRequestHeader("User-Agent","MusicDay/0.1.8 (Android)").setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED).setDestinationInExternalFilesDir(c,Environment.DIRECTORY_MUSIC,filename)
+  val request=DownloadManager.Request(Uri.parse(if(t.source=="Jamendo")t.downloadUrl else t.uri)).setTitle(t.title).setDescription(t.artist.ifBlank{"MusicDay · "+t.license}).setAllowedOverMetered(!wifiOnly).setAllowedOverRoaming(c.getSharedPreferences("ui",Context.MODE_PRIVATE).getBoolean("roaming_download",false)).addRequestHeader("User-Agent","MusicDay/0.2.7 (Android)").setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED).setDestinationInExternalFilesDir(c,Environment.DIRECTORY_MUSIC,filename)
   val id=dm.enqueue(request);p.edit().putString(id.toString(),t.id).apply();return id
  }
  @Synchronized fun sync(c:Context):Int{

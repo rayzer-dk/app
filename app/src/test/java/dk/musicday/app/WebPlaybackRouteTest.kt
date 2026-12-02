@@ -11,6 +11,7 @@ class WebPlaybackRouteTest {
   assertEquals(zaycev.sourcePage,WebPlaybackRoute.trackPage(zaycev))
   assertTrue(WebPlaybackRoute.trackPage(z3.copy(sourcePage="https://z3.fm/"))!!.contains("/mp3/search?"))
   assertNull(WebPlaybackRoute.trackPage(zaycev.copy(sourcePage="https://evil.example/pages/123/12345.shtml")))
+  assertNull(WebPlaybackRoute.trackPage(z3.copy(title="",artist="",sourcePage="https://z3.fm/")))
  }
  @Test fun restrictNavigationToSource(){
   assertNotNull(WebPlaybackRoute.trusted("https://m.z3.fm/song/123","z3"))
