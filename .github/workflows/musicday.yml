@@ -30,13 +30,13 @@ jobs:
         run: |
           APK=app/build/outputs/apk/debug/app-debug.apk
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$APK"
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | grep "package: name='dk.musicday.app' versionCode='16' versionName='0.2.5'"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | grep "package: name='dk.musicday.app' versionCode='17' versionName='0.2.6'"
           mkdir -p dist
-          cp "$APK" dist/MusicDay_Android_v0.2.5.apk
-          cd dist && sha256sum MusicDay_Android_v0.2.5.apk > SHA256SUMS.txt
+          cp "$APK" dist/MusicDay_Android_v0.2.6.apk
+          cd dist && sha256sum MusicDay_Android_v0.2.6.apk > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: MusicDay_Android_v0.2.5_APK
+          name: MusicDay_Android_v0.2.6_APK
           path: dist/
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
@@ -61,7 +61,7 @@ jobs:
           path: source-report.json
 
   publish:
-    if: github.ref == 'refs/heads/musicday/v0.2.5' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    if: github.ref == 'refs/heads/musicday/v0.2.6' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     needs: [build, sources]
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -70,7 +70,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: MusicDay_Android_v0.2.5_APK
+          name: MusicDay_Android_v0.2.6_APK
           path: dist
       - name: Verify release artifact integrity
         working-directory: dist
@@ -82,14 +82,14 @@ jobs:
           BUILD_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
-          TAG=musicday-v0.2.5
+          TAG=musicday-v0.2.6
           if gh release view "$TAG" >/dev/null 2>&1; then
             echo "Release already exists; refusing to overwrite its files."
             exit 1
           fi
           gh release create "$TAG" \
-            dist/MusicDay_Android_v0.2.5.apk dist/SHA256SUMS.txt \
+            dist/MusicDay_Android_v0.2.6.apk dist/SHA256SUMS.txt \
             --target "$BUILD_SHA" \
-            --title "MusicDay Android 0.2.5" \
-            --notes "Android preview build with on-demand public track-page audio checks and exact-match alternative lookup. Direct playback requires an explicitly licensed public audio stream; live Z3.FM and Zaycev.NET playback is unverified. Unit tests, lint, APK signing and integrity checks passed. Live catalog and playback availability are not guaranteed. Debug-signed APK; device and upgrade compatibility require verification." \
+            --title "MusicDay Android 0.2.6" \
+            --notes "Android preview build prioritizing Z3.FM and Zaycev.NET, with in-app first-party web playback fallback for selected tracks. Website playback and availability require on-device verification. Unit tests, lint, APK signing and integrity checks passed. Live catalog and playback availability are not guaranteed. Debug-signed APK; device and upgrade compatibility require verification." \
             --prerelease

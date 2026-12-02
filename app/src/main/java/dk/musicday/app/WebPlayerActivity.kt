@@ -13,24 +13,24 @@ class WebPlayerActivity:AppCompatActivity(){
  private lateinit var web:WebView
  private lateinit var initial:String
  private lateinit var domain:String
- private fun permitted(uri:Uri):Boolean{
-  val host=uri.host.orEmpty().lowercase(java.util.Locale.ROOT)
-  return uri.scheme=="https"&&(host==domain||host.endsWith("."+domain))
- }
+ private lateinit var site:String
+ private fun permitted(uri:Uri):Boolean=WebPlaybackRoute.trusted(uri.toString(),site)!=null
  @SuppressLint("SetJavaScriptEnabled")
  override fun onCreate(state:Bundle?){
   super.onCreate(state)
-  domain=when(intent.getStringExtra("site")){"z3"->"z3.fm";"zaycev"->"zaycev.net";"jamendo"->"jamendo.com";else->{finish();return}}
-  initial=when(domain){"z3.fm"->"https://m.z3.fm/";"jamendo.com"->"https://www.jamendo.com/";else->"https://"+domain+"/"}
+  site=intent.getStringExtra("site").orEmpty()
+  domain=WebPlaybackRoute.domain(site)?:run{finish();return}
+  initial=WebPlaybackRoute.trusted(intent.getStringExtra("url").orEmpty(),site)?.toString()?:WebPlaybackRoute.home(site)?:run{finish();return}
   val root=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL}
   val toolbar=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL}
   val back=ImageButton(this).apply{setImageResource(R.drawable.lucide_close);contentDescription="Закрыть веб-плеер";setOnClickListener{finish()}}
-  val title=TextView(this).apply{text=domain;textSize=16f;gravity=android.view.Gravity.CENTER_VERTICAL}
+  val title=TextView(this).apply{text=intent.getStringExtra("title")?.take(180)?.takeIf{it.isNotBlank()}?:domain;textSize=15f;maxLines=2;ellipsize=android.text.TextUtils.TruncateAt.END;gravity=android.view.Gravity.CENTER_VERTICAL}
   val browser=ImageButton(this).apply{setImageResource(R.drawable.lucide_external);contentDescription="Открыть в браузере";setOnClickListener{runCatching{startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(web.url?.takeIf{permitted(Uri.parse(it))}?:initial)))}}}
   val refresh=ImageButton(this).apply{setImageResource(R.drawable.lucide_refresh);contentDescription="Обновить";setOnClickListener{web.reload()}}
   toolbar.addView(back);toolbar.addView(title,LinearLayout.LayoutParams(0,-1,1f));toolbar.addView(refresh);toolbar.addView(browser);root.addView(toolbar)
   val status=TextView(this).apply{text="";visibility=android.view.View.GONE;setPadding(16,8,16,8)}
   root.addView(status)
+  root.addView(TextView(this).apply{text="Плеер "+domain+" · нажмите кнопку воспроизведения на странице";textSize=12f;setPadding(16,6,16,6)})
   fun problem(message:String){status.text=message+" · Откройте в браузере кнопкой сверху";status.visibility=android.view.View.VISIBLE}
   web=WebView(this)
   web.settings.apply{
@@ -76,8 +76,9 @@ class WebPlayerActivity:AppCompatActivity(){
   root.addView(web,LinearLayout.LayoutParams(-1,0,1f))
   androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(root){v,insets->val b=insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars());v.setPadding(b.left,b.top,b.right,b.bottom);insets}
   setContentView(root)
-  web.loadUrl(initial)
+  if(state==null||web.restoreState(state)==null)web.loadUrl(initial)
  }
+ override fun onSaveInstanceState(outState:Bundle){super.onSaveInstanceState(outState);if(::web.isInitialized)web.saveState(outState)}
  override fun onPause(){super.onPause();if(::web.isInitialized)web.onPause()}
  override fun onResume(){super.onResume();if(::web.isInitialized)web.onResume()}
  override fun onDestroy(){if(::web.isInitialized){web.stopLoading();(web.parent as? ViewGroup)?.removeView(web);web.destroy()};super.onDestroy()}
