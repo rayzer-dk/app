@@ -11,7 +11,7 @@ data class Track(
  @PrimaryKey val id:String, val title:String, val artist:String="", val uri:String,
  val source:String, val artwork:String="", val license:String="", val sourcePage:String="",
  val licenseUrl:String="", val favorite:Boolean=false, val local:Boolean=false,
- val lastPlayed:Long=0, val savedAt:Long=0, @ColumnInfo(defaultValue="''") val downloadUrl:String=""
+ val lastPlayed:Long=0, val savedAt:Long=0, @ColumnInfo(defaultValue="''") val downloadUrl:String="", @ColumnInfo(defaultValue="''") val durationLabel:String=""
 ){
  fun media():MediaItem {
   val meta=MediaMetadata.Builder().setTitle(title).setArtist(artist.ifBlank{source}).setIsPlayable(true).setIsBrowsable(false)
@@ -40,13 +40,15 @@ data class Track(
  @Transaction fun add(name:String,t:Track){remember(t);playlist(Playlist(name));entry(Entry(name,t.id,System.currentTimeMillis()))}
  @Transaction fun delete(name:String){clearPlaylist(name);deletePlaylist(name)}
 }
-@Database(entities=[Track::class,Playlist::class,Entry::class],version=2,exportSchema=false)
+@Database(entities=[Track::class,Playlist::class,Entry::class],version=3,exportSchema=false)
 abstract class Library:RoomDatabase(){
  abstract fun dao():LibraryDao
  companion object{
   @Volatile private var instance:Library?=null
   fun of(c:Context):Library=instance?:synchronized(this){instance?:Room.databaseBuilder(c.applicationContext,Library::class.java,"musicday.db").addMigrations(object:androidx.room.migration.Migration(1,2){
     override fun migrate(db:androidx.sqlite.db.SupportSQLiteDatabase){db.execSQL("ALTER TABLE tracks ADD COLUMN downloadUrl TEXT NOT NULL DEFAULT ''")}
+   },object:androidx.room.migration.Migration(2,3){
+    override fun migrate(db:androidx.sqlite.db.SupportSQLiteDatabase){db.execSQL("ALTER TABLE tracks ADD COLUMN durationLabel TEXT NOT NULL DEFAULT ''")}
    }).build().also{instance=it}}
  }
 }
