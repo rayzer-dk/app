@@ -89,14 +89,14 @@ class PlaybackService:MediaLibraryService(){
     LibraryResult.ofItemList(items.drop(start).take(pageSize.coerceIn(1,500)),params)
    }
    override fun onPlaybackResumption(session:MediaSession,controller:MediaSession.ControllerInfo):ListenableFuture<MediaSession.MediaItemsWithStartPosition> = task{
-    val arr=org.json.JSONArray(resumePrefs.getString("queue","[]"));val oldIndex=resumePrefs.getInt("index",0);val tracks=(0 until arr.length()).mapNotNull{i->dao.track(arr.optString(i))?.let{i to it}}.filter{Rules.https(it.second.uri)||it.second.uri.startsWith("content://")}
+    val arr=org.json.JSONArray(resumePrefs.getString("queue","[]"));val oldIndex=resumePrefs.getInt("index",0);val tracks=(0 until arr.length()).mapNotNull{i->dao.track(arr.optString(i))?.let{i to it}}.filter{Rules.playable(it.second)}
     require(tracks.isNotEmpty()){ "Нет сохранённой очереди" };val index=tracks.indexOfFirst{it.first==oldIndex}.coerceAtLeast(0);val position=if(tracks[index].first==oldIndex)resumePrefs.getLong("position",0).coerceAtLeast(0)else 0L
     MediaSession.MediaItemsWithStartPosition(tracks.map{it.second.media()},index,position)
    }
    override fun onAddMediaItems(session:MediaSession,controller:MediaSession.ControllerInfo,mediaItems:List<MediaItem>):ListenableFuture<List<MediaItem>> = task{
     mediaItems.mapNotNull{item->
      val saved=dao.track(item.mediaId)
-     if(saved!=null&&(Rules.https(saved.uri)||saved.uri.startsWith("content://")))saved.media() else null
+     if(saved!=null&&Rules.playable(saved))saved.media() else null
     }
    }
   }).setSessionActivity(open).build()
