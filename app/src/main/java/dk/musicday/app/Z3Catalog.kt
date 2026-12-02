@@ -17,7 +17,7 @@ internal object Z3Catalog {
  private const val BASE="https://z3.fm/"
  private val client=OkHttpClient.Builder().connectTimeout(6,TimeUnit.SECONDS).readTimeout(8,TimeUnit.SECONDS).callTimeout(12,TimeUnit.SECONDS).followRedirects(false).followSslRedirects(false).build()
  private fun site(raw:String):HttpUrl?=raw.toHttpUrlOrNull()?.takeIf{it.isHttps&&it.host in setOf("z3.fm","m.z3.fm","www.z3.fm")&&it.port==443&&it.username.isEmpty()&&it.password.isEmpty()}
- private fun listUrl(raw:String):HttpUrl?=site(raw)?.takeIf{it.encodedPath in setOf("/","/new","/mp3/search","/mp3/search/")&&it.queryParameterNames.all{key->key in setOf("keywords","page","sort")}&&(it.queryParameter("page")?.let{value->value.toIntOrNull()?:0}?:1) in 1..100}
+ private fun listUrl(raw:String):HttpUrl?=site(raw)?.takeIf{it.encodedPath in setOf("/","/new","/new/","/mp3/search","/mp3/search/")&&it.queryParameterNames.all{key->key in setOf("keywords","page","sort")}&&(it.queryParameter("page")?.let{value->value.toIntOrNull()?:0}?:1) in 1..100}
  private fun normalize(raw:String):String=raw.trim().replace(Regex("\\s+")," ")
  private fun id(title:String,artist:String):String="z3:"+MessageDigest.getInstance("SHA-256").digest((normalize(artist).lowercase(java.util.Locale.ROOT)+"\u001f"+normalize(title).lowercase(java.util.Locale.ROOT)).toByteArray(Charsets.UTF_8)).joinToString(""){"%02x".format(it)}
  internal fun initial(query:String,mode:String):String{
@@ -30,7 +30,7 @@ internal object Z3Catalog {
   if(page>=100)return null
   return doc.select("a[href], link[rel=next][href]").asSequence()
    .mapNotNull{a->listUrl(a.absUrl("href"))}
-   .firstOrNull{u->u.host==current.host&&u.encodedPath==current.encodedPath&&u.queryParameter("keywords")==current.queryParameter("keywords")&&u.queryParameter("sort")==current.queryParameter("sort")&&u.queryParameter("page")?.toIntOrNull()==page+1}?.toString()
+   .firstOrNull{u->u.encodedPath.trimEnd('/')==current.encodedPath.trimEnd('/')&&u.queryParameter("keywords")==current.queryParameter("keywords")&&u.queryParameter("sort")==current.queryParameter("sort")&&u.queryParameter("page")?.toIntOrNull()==page+1}?.toString()
  }
  internal fun parse(html:String,url:String):Z3Page {
   val current=listUrl(url)?:throw IOException("Недопустимый адрес каталога")
@@ -55,15 +55,15 @@ internal object Z3Catalog {
  }
  fun load(query:String,mode:String,cursor:String?):Z3Page{
   val start=listUrl(initial(query,mode))!!
-  val url=if(cursor==null)start else listUrl(cursor)?.takeIf{it.host==start.host&&it.encodedPath==start.encodedPath&&it.queryParameter("keywords")==start.queryParameter("keywords")&&it.queryParameter("sort")==start.queryParameter("sort")}?:throw IOException("Некорректная следующая страница Z3.FM")
+  val url=if(cursor==null)start else listUrl(cursor)?.takeIf{it.encodedPath.trimEnd('/')==start.encodedPath.trimEnd('/')&&it.queryParameter("keywords")==start.queryParameter("keywords")&&it.queryParameter("sort")==start.queryParameter("sort")}?:throw IOException("Некорректная следующая страница Z3.FM")
   val req=Request.Builder().url(url).header("User-Agent","MusicDay/0.1.9 (Android; https://github.com/rayzer-dk/app)").header("Accept","text/html").build()
-  return client.newCall(req).execute().use{r->
+  return CatalogRedirect.execute(client,req,setOf("z3.fm","m.z3.fm","www.z3.fm")).use{r->
    if(!r.isSuccessful)throw CatalogHttp(r.code,AudiusNetwork.retryAfter(r.header("Retry-After")))
    val b=r.body?:throw IOException("Пустой ответ Z3.FM")
    if(b.contentType()?.subtype?.contains("html")!=true)throw IOException("Z3.FM: ожидался HTML")
    val input=b.source()
    if(input.request(2_000_001L))throw IOException("Z3.FM: слишком большой ответ")
-   parse(input.readString(b.contentType()?.charset(Charsets.UTF_8)?:Charsets.UTF_8),url.toString())
+   parse(input.readString(b.contentType()?.charset(Charsets.UTF_8)?:Charsets.UTF_8),r.request.url.toString())
   }
  }
 }
