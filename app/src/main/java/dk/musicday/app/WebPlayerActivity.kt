@@ -33,7 +33,7 @@ class WebPlayerActivity:AppCompatActivity(){
   web.settings.apply{
    javaScriptEnabled=true;domStorageEnabled=true
    allowFileAccess=false;allowContentAccess=false
-   mixedContentMode=WebSettings.MIXED_CONTENT_NEVER
+   mixedContentMode=WebSettings.MIXED_CONTENT_NEVER_ALLOW
    mediaPlaybackRequiresUserGesture=true
    javaScriptCanOpenWindowsAutomatically=false;setSupportMultipleWindows(false)
    safeBrowsingEnabled=true
