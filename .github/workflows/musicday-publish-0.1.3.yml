@@ -1,0 +1,34 @@
+name: Publish MusicDay 0.1.3
+on:
+  push:
+    branches: ['musicday/v0.1.3']
+    paths: ['.github/workflows/musicday-publish-0.1.3.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Verify completed CI and obtain the exact tested APK
+        run: |
+          set -euo pipefail
+          test "$(gh run view 46872488728 --json conclusion --jq .conclusion)" = success
+          test "$(gh run view 46872488728 --json headSha --jq .headSha)" = 721797eed5afc0cab6106b9b98ae0c09f9e62a3e
+          gh run download 46872488728 -n MusicDay_Android_v0.1.3_APK -D dist
+          cd dist
+          sha256sum -c SHA256SUMS.txt
+          echo "aaae6b85c8409488793080b589e1680477b9a54a1650cd8875e9564bdc76c2a1  MusicDay_Android_v0.1.3.apk" | sha256sum -c -
+      - name: Publish tested build
+        run: |
+          set -euo pipefail
+          if gh release view musicday-v0.1.3 >/dev/null 2>&1; then
+            echo "Release already exists; refusing to overwrite existing assets"
+            exit 1
+          fi
+          gh release create musicday-v0.1.3 dist/MusicDay_Android_v0.1.3.apk dist/SHA256SUMS.txt --target 721797eed5afc0cab6106b9b98ae0c09f9e62a3e --title "MusicDay Android 0.1.3" --latest=false --notes "Test build: automatic and manual music source selection (Audius, Openverse, Wikimedia Commons), Radio Browser, persistent catalog cache and HTTP diagnostics. Downloads only for eligible openly licensed files. Compilation, unit tests, Android Lint, APK signature verification and catalog endpoint probes passed in run 46872488728. Physical-device playback and Android 17 compatibility are not yet verified. Debug signing key is not permanent. Z3.FM and Zaycev.NET open in the browser."
