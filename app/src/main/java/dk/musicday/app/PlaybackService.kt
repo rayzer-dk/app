@@ -89,8 +89,8 @@ class PlaybackService:MediaLibraryService(){
    override fun onGetChildren(session:MediaLibrarySession,browser:MediaSession.ControllerInfo,parentId:String,page:Int,pageSize:Int,params:LibraryParams?):ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> = task{
     val items=when(parentId){
      "root"->listOf(folder("local","Моя музыка"),folder("favorites","Избранное"),folder("history","История"),folder("playlists","Плейлисты"))
-     "local"->dao.local().map{it.media()};"favorites"->dao.favorites().map{it.media()};"history"->dao.history().map{it.media()};"playlists"->dao.playlists().map{folder("list:"+it.name,it.name)}
-     else->if(parentId.startsWith("list:"))dao.items(parentId.removePrefix("list:")).map{it.media()}else emptyList()
+     "local"->dao.local().map{it.media()};"favorites"->dao.favorites().filter{Rules.playable(it)}.map{it.media()};"history"->dao.history().map{it.media()};"playlists"->dao.playlists().map{folder("list:"+it.name,it.name)}
+     else->if(parentId.startsWith("list:"))dao.items(parentId.removePrefix("list:")).filter{Rules.playable(it)}.map{it.media()}else emptyList()
     }
     val start=(page.toLong().coerceAtLeast(0)*pageSize.coerceAtLeast(1)).coerceAtMost(items.size.toLong()).toInt()
     LibraryResult.ofItemList(items.drop(start).take(pageSize.coerceIn(1,500)),params)
