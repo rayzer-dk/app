@@ -52,6 +52,7 @@ abstract class Library:RoomDatabase(){
 }
 object Rules{
  fun https(s:String)=s.startsWith("https://",true)&&s.length<=4096
+ fun playable(t:Track)=if(t.source=="Z3.FM")https(t.uri)&&archiveLicense(t.licenseUrl)!=null else https(t.uri)||t.uri.startsWith("content://")
  fun licensed(s:String)=s.lowercase() in setOf("cc0","pdm","by","by-sa","by-nc","by-nc-sa","by-nd","by-nc-nd")
  fun canSave(t:Track)=https(t.sourcePage)&&when(t.source){
   "Jamendo"->https(t.downloadUrl)
