@@ -19,6 +19,7 @@ import javax.crypto.spec.GCMParameterSpec
 
 internal object SoundCloudProvider {
  const val LOGO="https://developers.soundcloud.com/assets/logo_white-e5225cd1b2400b0a6afb7e9db54db9c118307bc0c7e35a55cd93da98769fd57f.png"
+ @Volatile private var nextRequestAt=0L
  private const val HOST="api.soundcloud.com"
  private const val ALIAS="musicday.soundcloud.oauth"
  private val client=OkHttpClient.Builder().connectTimeout(6,TimeUnit.SECONDS).readTimeout(8,TimeUnit.SECONDS).callTimeout(12,TimeUnit.SECONDS).followRedirects(false).followSslRedirects(false).build()
@@ -31,7 +32,7 @@ internal object SoundCloudProvider {
   }.generateKey()
  }
  @Synchronized fun saveToken(c:Context,raw:String){
-  val token=raw.trim()
+  val token=raw.trim();nextRequestAt=0L
   if(token.isEmpty()){prefs(c).edit().clear().apply();return}
   require(token.length<=4096&&token.none{it.isWhitespace()||it.isISOControl()}){"Некорректный OAuth токен"}
   val cipher=Cipher.getInstance("AES/GCM/NoPadding").apply{init(Cipher.ENCRYPT_MODE,key())}
@@ -39,18 +40,19 @@ internal object SoundCloudProvider {
   prefs(c).edit().putString("iv",Base64.encodeToString(cipher.iv,Base64.NO_WRAP)).putString("value",Base64.encodeToString(encrypted,Base64.NO_WRAP)).apply()
  }
  @Synchronized fun token(c:Context):String?=runCatching{
-  val p=prefs(c);val iv=p.getString("iv",null)?:return null;val v=p.getString("value",null)?:return null
+  val p=prefs(c);val iv=p.getString("iv",null)?:return@runCatching null;val v=p.getString("value",null)?:return@runCatching null
   val cipher=Cipher.getInstance("AES/GCM/NoPadding").apply{init(Cipher.DECRYPT_MODE,key(),GCMParameterSpec(128,Base64.decode(iv,Base64.NO_WRAP)))}
   String(cipher.doFinal(Base64.decode(v,Base64.NO_WRAP)),Charsets.UTF_8)
  }.getOrNull()
  fun enabled(c:Context)=prefs(c).contains("value")
  fun apiUrl(raw:String,path:String):HttpUrl?=raw.toHttpUrlOrNull()?.takeIf{it.isHttps&&it.host==HOST&&it.port==443&&it.username.isEmpty()&&it.password.isEmpty()&&it.encodedPath==path}
  private fun json(c:Context,url:HttpUrl):JSONObject{
+  if(android.os.SystemClock.elapsedRealtime()<nextRequestAt)throw IOException("SoundCloud: пауза после ошибки API")
   val auth=token(c)?:throw IOException("SoundCloud: требуется OAuth токен зарегистрированного приложения")
   if(url.host!=HOST||!url.isHttps)throw IOException("Недопустимый адрес API SoundCloud")
   val req=Request.Builder().url(url).header("Authorization","OAuth "+auth).header("Accept","application/json").header("User-Agent","MusicDay/0.2.3").build()
   return client.newCall(req).execute().use{r->
-   if(!r.isSuccessful)throw CatalogHttp(r.code,AudiusNetwork.retryAfter(r.header("Retry-After")))
+   if(!r.isSuccessful){val retry=AudiusNetwork.retryAfter(r.header("Retry-After"));if(r.code in setOf(401,403,429,502,503,504))nextRequestAt=android.os.SystemClock.elapsedRealtime()+maxOf(retry?:0L,if(r.code==429)60_000L else 15_000L);throw CatalogHttp(r.code,retry)}
    val b=r.body?:throw IOException("Пустой ответ SoundCloud")
    val input=b.source()
    if(input.request(2_000_001L))throw IOException("Слишком большой ответ SoundCloud")

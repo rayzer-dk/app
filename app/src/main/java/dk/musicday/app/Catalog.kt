@@ -108,7 +108,7 @@ object Catalog{
     if(rows.isEmpty()&&cursor==null&&page.next==null){successfulEmpty=true;notes.add("$name: нет результатов");continue}
     val item=Cached(now,rows,p,page.next);synchronized(lock){cache[key]=item;writeDisk(c,key,item)};cooldown.remove(cooldownKey)
     return@synchronized CatalogResult(rows,(notes+if(p=="z3"&&rows.any{it.uri.isBlank()})listOf("Z3.FM: каталог; без разрешённого потока можно найти запись в других источниках") else if(PublicMusicCatalog.supports(p))listOf("$name: поиск по загруженной странице; без потока доступен поиск в других источниках") else emptyList()).joinToString(" · "),p,page.next)
-   }catch(e:Exception){val message=describe(e);cooldown[cooldownKey]=(System.currentTimeMillis()+maxOf(if(e is CatalogHttp&&e.code==429)15*60_000L else 60_000L,(e as? CatalogHttp)?.retryAfterMs?:0L)) to message;notes.add("$name: $message")}
+   }catch(e:Exception){if(e is InterruptedException||Thread.currentThread().isInterrupted)throw e;val message=describe(e);cooldown[cooldownKey]=(System.currentTimeMillis()+maxOf(if(e is CatalogHttp&&e.code==429)15*60_000L else 60_000L,(e as? CatalogHttp)?.retryAfterMs?:0L)) to message;notes.add("$name: $message")}
   }
   if(previous!=null&&previous.rows.isNotEmpty())return@synchronized CatalogResult(previous.rows,"Сохранённый каталог · "+notes.joinToString(" · "),previous.provider,previous.next)
   if(successfulEmpty)return@synchronized CatalogResult(emptyList(),notes.joinToString(" · "))

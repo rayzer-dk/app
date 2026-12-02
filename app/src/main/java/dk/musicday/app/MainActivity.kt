@@ -95,8 +95,9 @@ class MainActivity:AppCompatActivity(){
   override fun onEvents(player:Player,events:Player.Events){if(visible)updatePlayer()}
   override fun onPlayerError(error:PlaybackException){
    val http=generateSequence<Throwable>(error){it.cause}.filterIsInstance<androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException>().firstOrNull()
-   val message=when{http?.responseCode==503->"HTTP 503 · сервер аудио временно недоступен. Повторите позже или выберите другой источник.";http?.responseCode==429->"HTTP 429 · лимит запросов. Повторите позже.";http!=null&&http.responseCode in setOf(401,403)->"HTTP ${http.responseCode} · источник не разрешил воспроизведение";http!=null->"HTTP ${http.responseCode} · сервер отклонил аудиопоток";error.errorCode==PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED->"Формат аудио не поддерживается";else->error.errorCodeName}
-   if(visible){status.text=message;toast(message);updatePlayer();if(http!=null&&http.responseCode in setOf(404,410,429,500,502,503,504))offerAlternative(controller?:return)}
+   val providerError=generateSequence<Throwable>(error){it.cause}.filterIsInstance<CatalogHttp>().firstOrNull()
+   val message=when{providerError!=null->Catalog.describe(providerError);http?.responseCode==503->"HTTP 503 · сервер аудио временно недоступен. Повторите позже или выберите другой источник.";http?.responseCode==429->"HTTP 429 · лимит запросов. Повторите позже.";http!=null&&http.responseCode in setOf(401,403)->"HTTP ${http.responseCode} · источник не разрешил воспроизведение";http!=null->"HTTP ${http.responseCode} · сервер отклонил аудиопоток";error.errorCode==PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED->"Формат аудио не поддерживается";else->error.errorCodeName}
+   if(visible){status.text=message;toast(message);updatePlayer();if((http?.responseCode?:providerError?.code) in setOf(404,410,429,500,502,503,504))offerAlternative(controller?:return)}
   }
  }
  private val progress=object:Runnable{override fun run(){if(!visible)return;updatePosition();if(controller?.isPlaying==true)ui.postDelayed(this,1000)}}
