@@ -34,7 +34,7 @@ object Catalog{
   is java.net.SocketTimeoutException,is java.io.InterruptedIOException->"Таймаут соединения"
   is javax.net.ssl.SSLException->"Ошибка TLS"
   is org.json.JSONException->"Некорректный формат ответа"
-  else->e.message?.take(100)?: "Ошибка сети"
+  else->e.message?.take(600)?: "Ошибка сети"
  }
  private fun pack(rows:List<Track>):JSONArray=JSONArray().apply{rows.forEach{t->put(JSONObject().put("id",t.id).put("title",t.title).put("artist",t.artist).put("uri",t.uri).put("source",t.source).put("artwork",t.artwork).put("license",t.license).put("sourcePage",t.sourcePage).put("licenseUrl",t.licenseUrl))}}
  private fun unpack(arr:JSONArray):List<Track> = (0 until arr.length()).mapNotNull{i->val o=arr.optJSONObject(i)?:return@mapNotNull null;val id=o.str("id");val u=o.str("uri");if(id.isBlank()||!Rules.https(u))null else Track(id,o.str("title"),o.str("artist"),u,o.str("source"),o.str("artwork"),o.str("license"),o.str("sourcePage"),o.str("licenseUrl"))}
