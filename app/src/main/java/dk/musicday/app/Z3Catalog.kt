@@ -10,14 +10,14 @@ import java.io.IOException
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 
-internal data class Z3Entry(val id:String,val title:String,val artist:String,val duration:String,val page:String,val stream:String="",val licenseUrl:String="")
+internal data class Z3Entry(val id:String,val title:String,val artist:String,val duration:String,val page:String,val stream:String="",val licenseUrl:String="",val artwork:String="")
 internal data class Z3Page(val entries:List<Z3Entry>,val next:String?)
 
 internal object Z3Catalog {
  private const val BASE="https://z3.fm/"
  private val client=OkHttpClient.Builder().connectTimeout(6,TimeUnit.SECONDS).readTimeout(8,TimeUnit.SECONDS).callTimeout(12,TimeUnit.SECONDS).followRedirects(false).followSslRedirects(false).build()
  private fun site(raw:String):HttpUrl?=raw.toHttpUrlOrNull()?.takeIf{it.isHttps&&it.host in setOf("z3.fm","m.z3.fm","www.z3.fm")&&it.port==443&&it.username.isEmpty()&&it.password.isEmpty()}
- private fun listUrl(raw:String):HttpUrl?=site(raw)?.takeIf{it.encodedPath in setOf("/","/new","/mp3/search","/mp3/search/")&&it.queryParameterNames.all{key->key in setOf("keywords","page","sort")}&&(it.queryParameter("page")?.toIntOrNull()?:1) in 1..100}
+ private fun listUrl(raw:String):HttpUrl?=site(raw)?.takeIf{it.encodedPath in setOf("/","/new","/mp3/search","/mp3/search/")&&it.queryParameterNames.all{key->key in setOf("keywords","page","sort")}&&(it.queryParameter("page")?.let{value->value.toIntOrNull()?:0}?:1) in 1..100}
  private fun normalize(raw:String):String=raw.trim().replace(Regex("\\s+")," ")
  private fun id(title:String,artist:String):String="z3:"+MessageDigest.getInstance("SHA-256").digest((normalize(artist).lowercase(java.util.Locale.ROOT)+"\u001f"+normalize(title).lowercase(java.util.Locale.ROOT)).toByteArray(Charsets.UTF_8)).joinToString(""){"%02x".format(it)}
  internal fun initial(query:String,mode:String):String{
@@ -46,7 +46,8 @@ internal object Z3Catalog {
    val license=row.select("a[rel~=license][href]").map{it.absUrl("href")}.firstOrNull{u->u.startsWith("https://creativecommons.org/")&&Rules.archiveLicense(u)!=null}.orEmpty()
    val media=if(license.isNotBlank())row.selectFirst("audio[src], audio source[src]")?.absUrl("src").orEmpty() else ""
    val stream=site(media)?.takeIf{Rules.supportedAudio("",it.toString())}?.toString().orEmpty()
-   Z3Entry(id(title,artist),title,artist,duration,page,stream,license.takeIf{stream.isNotBlank()}.orEmpty())
+   val art=site(row.selectFirst("img.song-img[src], .song-img img[src]")?.absUrl("src").orEmpty())?.takeIf{it.encodedPath.substringAfterLast('.', "").lowercase(java.util.Locale.ROOT) in setOf("jpg","jpeg","png","webp")}?.toString().orEmpty()
+   Z3Entry(id(title,artist),title,artist,duration,page,stream,license.takeIf{stream.isNotBlank()}.orEmpty(),art)
   }.distinctBy{it.id}.take(200)
   if(rows.isEmpty()&&doc.select(".song, .song-xl").isNotEmpty())throw IOException("Z3.FM: структура карточек изменилась")
   if(rows.isEmpty()&&!doc.text().contains("не найдено",true)&&!doc.text().contains("нет результатов",true)&&!doc.text().contains("ничего не найдено",true))throw IOException("Z3.FM: каталог отсутствует или изменён")
