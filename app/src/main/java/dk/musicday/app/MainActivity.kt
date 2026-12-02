@@ -35,6 +35,7 @@ import com.google.common.util.concurrent.ListenableFuture
 import java.util.concurrent.Executors
 import okhttp3.*
 
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class MainActivity:AppCompatActivity(){
  private val ui=Handler(Looper.getMainLooper())
  private val io=Executors.newSingleThreadExecutor()
@@ -91,7 +92,12 @@ class MainActivity:AppCompatActivity(){
  private fun download(t:Track){
   io.execute{val result=runCatching{Downloads.enqueue(this,t,prefs.getBoolean("wifi_download",false))};ui.post{if(!isDestroyed)toast(if(result.isSuccess)"Загрузка добавлена в шторку" else "Ошибка загрузки: ${result.exceptionOrNull()?.message}")}}
  }
- override fun onCreate(state:Bundle?){super.onCreate(state);tab=state?.getString("tab")?: "music";collection=state?.getString("collection")?:"local";category=state?.getString("category")?:"all";query=state?.getString("query").orEmpty();render()}
+ override fun onCreate(state:Bundle?){super.onCreate(state);tab=state?.getString("tab")?: "music";collection=state?.getString("collection")?:"local";category=state?.getString("category")?:"all";query=state?.getString("query").orEmpty();readMediaSearch(intent);render()}
+ override fun onNewIntent(intent:Intent){super.onNewIntent(intent);setIntent(intent);if(readMediaSearch(intent))render()}
+ private fun readMediaSearch(i:Intent?):Boolean{
+  if(i?.action!="android.media.action.MEDIA_PLAY_FROM_SEARCH")return false
+  query=i.getStringExtra(android.app.SearchManager.QUERY).orEmpty().trim().take(100);tab="music";category="all";return true
+ }
  override fun onSaveInstanceState(out:Bundle){out.putString("tab",tab);out.putString("collection",collection);out.putString("category",category);out.putString("query",query);super.onSaveInstanceState(out)}
  override fun onStart(){super.onStart();visible=true;ContextCompat.registerReceiver(this,downloadEvents,IntentFilter(android.app.DownloadManager.ACTION_DOWNLOAD_COMPLETE),ContextCompat.RECEIVER_EXPORTED);syncDownloads();val f=MediaController.Builder(this,SessionToken(this,ComponentName(this,PlaybackService::class.java))).buildAsync();controllerFuture=f
   f.addListener({if(controllerFuture===f&&visible)runCatching{controller=f.get();controller?.addListener(playerListener);updatePlayer()}.onFailure{toast("Плеер недоступен")}},ContextCompat.getMainExecutor(this))
@@ -108,7 +114,7 @@ class MainActivity:AppCompatActivity(){
  private fun label(s:String,size:Int=14,color:Int=fg,bold:Boolean=false)=TextView(this).apply{text=s;textSize=size.toFloat();setTextColor(color);includeFontPadding=false;if(bold)setTypeface(null,Typeface.BOLD)}
  private fun wide(p:LinearLayout,v:View,space:Int=4){p.addView(v,LinearLayout.LayoutParams(-1,-2).apply{bottomMargin=dp(space)})}
  private fun weight(p:LinearLayout,v:View){p.addView(v,LinearLayout.LayoutParams(0,-2,1f))}
- private fun icon(v:MaterialButton,id:Int,tint:Int=accent,size:Int=20){v.icon=getDrawable(id)?.mutate();v.iconTint=ColorStateList.valueOf(tint);v.iconSize=dp(size);v.iconGravity=MaterialButton.ICON_GRAVITY_TEXT_START;v.iconPadding=0}
+ private fun icon(v:MaterialButton,id:Int,tint:Int=accent,size:Int=20){v.icon=androidx.appcompat.content.res.AppCompatResources.getDrawable(this,id)?.mutate();v.iconTint=ColorStateList.valueOf(tint);v.iconSize=dp(size);v.iconGravity=MaterialButton.ICON_GRAVITY_TEXT_START;v.iconPadding=0}
  private fun button(text:String,id:Int=0,action:()->Unit)=MaterialButton(theme()).apply{
   this.text=text;isAllCaps=false;textSize=13f;setTextColor(accent);minimumWidth=0;minWidth=0;minHeight=0;minimumHeight=0;setInsetTop(0);setInsetBottom(0);setPadding(dp(6),0,dp(6),0);cornerRadius=dp(18);strokeWidth=0;elevation=0f;backgroundTintList=ColorStateList.valueOf(Color.TRANSPARENT);rippleColor=ColorStateList.valueOf(if(dark)0x2879DFBF else 0x180B8175);if(id!=0)icon(this,id);setOnClickListener{action()}
  }

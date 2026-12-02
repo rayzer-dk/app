@@ -16,6 +16,7 @@ import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.SettableFuture
 import java.util.concurrent.Executors
 
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class PlaybackService:MediaLibraryService(){
  private lateinit var player:ExoPlayer
  private lateinit var session:MediaLibrarySession
@@ -48,7 +49,7 @@ class PlaybackService:MediaLibraryService(){
     return MediaSession.ConnectionResult.AcceptedResultBuilder(session).setAvailableSessionCommands(result.availableSessionCommands.buildUpon().add(sleepCommand).build()).setAvailablePlayerCommands(result.availablePlayerCommands).build()
    }
    override fun onCustomCommand(session:MediaSession,controller:MediaSession.ControllerInfo,customCommand:SessionCommand,args:android.os.Bundle):ListenableFuture<SessionResult>{
-    if(controller.packageName!=packageName||customCommand.customAction!=sleepCommand.customAction)return Futures.immediateFuture(SessionResult(SessionResult.RESULT_ERROR_PERMISSION_DENIED))
+    if(controller.packageName!=packageName||customCommand.customAction!=sleepCommand.customAction)return Futures.immediateFuture(SessionResult(SessionError.ERROR_PERMISSION_DENIED))
     val minutes=args.getInt("minutes").coerceIn(0,180);handler.removeCallbacks(timer);sleepEnd=if(minutes==0)0 else android.os.SystemClock.elapsedRealtime()+minutes*60000L
     if(minutes>0)handler.postDelayed(timer,minutes*60000L)
     return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))

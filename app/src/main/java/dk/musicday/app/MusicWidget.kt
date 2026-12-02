@@ -6,6 +6,7 @@ import android.widget.RemoteViews
 import androidx.media3.session.*
 import androidx.core.content.ContextCompat
 
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class MusicWidget:AppWidgetProvider(){
  override fun onUpdate(c:Context,m:AppWidgetManager,ids:IntArray){ids.forEach{render(c,m,it)}}
  override fun onReceive(c:Context,i:Intent){super.onReceive(c,i);val action=i.action?:return;if(action !in setOf("dk.musicday.TOGGLE","dk.musicday.NEXT","dk.musicday.PREV"))return
