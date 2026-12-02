@@ -10,7 +10,7 @@ def probe(item):
     name,url=item
     result={"source":name}
     try:
-        req=urllib.request.Request(url,headers={"User-Agent":"MusicDay/0.1.3 (Android; https://github.com/rayzer-dk/app)","Accept":"application/json"})
+        req=urllib.request.Request(url,headers={"User-Agent":"MusicDay/0.1.9 (Android; https://github.com/rayzer-dk/app)","Accept":"application/json"})
         with urllib.request.urlopen(req,timeout=12) as res:
             result.update(status=res.status,content_type=res.headers.get("Content-Type",""),server=res.headers.get("Server",""))
             data=json.loads(res.read(2_000_000))
@@ -31,23 +31,27 @@ print(text)
 
 # Test actual public audio transport, not only catalog JSON.
 def stream_probe():
-    req=urllib.request.Request(URLS["audius"],headers={"User-Agent":"MusicDay/0.1.4 (Android; https://github.com/rayzer-dk/app)"})
+    req=urllib.request.Request(URLS["audius"],headers={"User-Agent":"MusicDay/0.1.9 (Android; https://github.com/rayzer-dk/app)"})
     try:
         with urllib.request.urlopen(req,timeout=12) as res:
             rows=json.load(res)["data"]
         out=[]
         for row in rows[:3]:
-            if not row.get("is_streamable") or row.get("is_stream_gated"): continue
+            if not row.get("is_streamable") or row.get("is_stream_gated") or row.get("is_unlisted") or row.get("is_delete") or row.get("is_scheduled_release") or row.get("stream_conditions") is not None or row.get("access_authorities") or row.get("allowed_api_keys"): continue
             url="https://api.audius.co/v1/tracks/"+row["id"]+"/stream?app_name=MusicDay"
             try:
-                request=urllib.request.Request(url,headers={"User-Agent":"MusicDay/0.1.4 (Android; https://github.com/rayzer-dk/app)","Range":"bytes=0-63"})
+                request=urllib.request.Request(url,headers={"User-Agent":"MusicDay/0.1.9 (Android; https://github.com/rayzer-dk/app)","Range":"bytes=0-63"})
                 with urllib.request.urlopen(request,timeout=12) as res:
-                    out.append({"id":row["id"],"http":res.status,"type":res.headers.get("Content-Type"),"sample_bytes":len(res.read(64))})
+                    sample=res.read(64)
+                    mime=res.headers.get("Content-Type","").split(";")[0].lower()
+                    mp3_header=sample.startswith(b"ID3") or (len(sample)>1 and sample[0]==255 and sample[1]&224==224)
+                    out.append({"id":row["id"],"http":res.status,"type":mime,"sample_bytes":len(sample),"audio_transport_ok":res.status in (200,206) and bool(sample) and (mime.startswith("audio/") or (mime=="application/octet-stream" and mp3_header)),"content_range":res.headers.get("Content-Range","")})
             except urllib.error.HTTPError as e:
                 out.append({"id":row["id"],"http":e.code,"type":e.headers.get("Content-Type"),"challenge":e.headers.get("cf-mitigated","")})
             except Exception as e: out.append({"id":row["id"],"error":type(e).__name__})
-        return out
-    except Exception as e: return [{"error":type(e).__name__}]
+        return out or [{"stage":"catalog","error":"no eligible public tracks in sample"}]
+    except urllib.error.HTTPError as e: return [{"stage":"catalog","http":e.code,"retry_after":e.headers.get("Retry-After",""),"challenge":e.headers.get("cf-mitigated","")}]
+    except Exception as e: return [{"stage":"catalog","error":type(e).__name__}]
 report.append({"source":"audius-stream","results":stream_probe()})
 pathlib.Path("source-report.json").write_text(json.dumps(report,indent=2),encoding="utf-8")
 print(json.dumps(report[-1],indent=2))
@@ -58,7 +62,7 @@ def page_probe():
     output=[]
     for page in [1,2]:
         try:
-            req=urllib.request.Request(base+str(page),headers={"User-Agent":"MusicDay/0.1.6 (Android; https://github.com/rayzer-dk/app)","Accept":"application/json"})
+            req=urllib.request.Request(base+str(page),headers={"User-Agent":"MusicDay/0.1.9 (Android; https://github.com/rayzer-dk/app)","Accept":"application/json"})
             with urllib.request.urlopen(req,timeout=12) as res:
                 obj=json.load(res)
                 output.append({"page":obj.get("page"),"page_count":obj.get("page_count"),"ids":[row["id"] for row in obj.get("results",[])]})
@@ -75,10 +79,22 @@ def archive_probe():
     query="mediatype:audio AND licenseurl:* AND (title:\"Ukrainian music\" OR subject:\"Ukrainian music\" OR creator:\"Ukrainian music\")"
     url="https://archive.org/advancedsearch.php?"+urlencode({"q":query,"fl[]":"identifier","rows":5,"page":1,"output":"json"})
     try:
-        req=urllib.request.Request(url,headers={"User-Agent":"MusicDay/0.1.7 (Android; https://github.com/rayzer-dk/app)"})
+        req=urllib.request.Request(url,headers={"User-Agent":"MusicDay/0.1.9 (Android; https://github.com/rayzer-dk/app)"})
         with urllib.request.urlopen(req,timeout=12) as res: obj=json.load(res)["response"]
         return {"source":"internet-archive","matches":obj.get("numFound"),"rows":len(obj.get("docs",[]))}
     except Exception as e: return {"source":"internet-archive","error":type(e).__name__+": "+str(e)[:160]}
 report.append(archive_probe())
+pathlib.Path("source-report.json").write_text(json.dumps(report,indent=2),encoding="utf-8")
+print(json.dumps(report[-1],indent=2))
+
+# Website reachability is not evidence that the embedded site player works.
+try:
+    req=urllib.request.Request("https://zaycev.net/",headers={"User-Agent":"MusicDay/0.1.9 (Android; https://github.com/rayzer-dk/app)"})
+    with urllib.request.urlopen(req,timeout=12) as res:
+        report.append({"source":"zaycev-website","http":res.status,"type":res.headers.get("Content-Type",""),"playback_verified":False})
+except urllib.error.HTTPError as e:
+    report.append({"source":"zaycev-website","http":e.code,"playback_verified":False})
+except Exception as e:
+    report.append({"source":"zaycev-website","error":type(e).__name__,"playback_verified":False})
 pathlib.Path("source-report.json").write_text(json.dumps(report,indent=2),encoding="utf-8")
 print(json.dumps(report[-1],indent=2))
