@@ -21,7 +21,7 @@ class WebPlayerActivity:AppCompatActivity(){
  override fun onCreate(state:Bundle?){
   super.onCreate(state)
   domain=when(intent.getStringExtra("site")){"z3"->"z3.fm";"zaycev"->"zaycev.net";"jamendo"->"jamendo.com";else->{finish();return}}
-  initial="https://"+(if(domain=="jamendo.com")"www." else "")+domain+"/"
+  initial=when(domain){"z3.fm"->"https://m.z3.fm/";"jamendo.com"->"https://www.jamendo.com/";else->"https://"+domain+"/"}
   val root=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL}
   val toolbar=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL}
   val back=ImageButton(this).apply{setImageResource(R.drawable.lucide_close);contentDescription="Закрыть веб-плеер";setOnClickListener{finish()}}
