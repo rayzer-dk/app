@@ -50,7 +50,7 @@ class PlaybackService:MediaLibraryService(){
  private fun <T> task(block:()->T):ListenableFuture<T>{val future=SettableFuture.create<T>();io.execute{try{future.set(block())}catch(e:Exception){future.setException(e)}};return future}
  override fun onCreate(){
   super.onCreate()
-  val http=androidx.media3.datasource.DefaultHttpDataSource.Factory().setUserAgent("MusicDay/0.2.4 (Android; https://github.com/rayzer-dk/app)").setConnectTimeoutMs(8000).setReadTimeoutMs(15000).setAllowCrossProtocolRedirects(false)
+  val http=androidx.media3.datasource.DefaultHttpDataSource.Factory().setUserAgent("MusicDay/0.2.5 (Android; https://github.com/rayzer-dk/app)").setConnectTimeoutMs(8000).setReadTimeoutMs(15000).setAllowCrossProtocolRedirects(false)
   val upstream=androidx.media3.datasource.DefaultDataSource.Factory(this,http)
   val alternateStreams=java.util.concurrent.ConcurrentHashMap<String,Long>()
   val resolver=androidx.media3.datasource.ResolvingDataSource.Factory(upstream,object:androidx.media3.datasource.ResolvingDataSource.Resolver{

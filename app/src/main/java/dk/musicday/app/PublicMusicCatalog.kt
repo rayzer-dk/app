@@ -20,7 +20,8 @@ internal object PublicMusicCatalog {
  fun supports(key:String)=key in sources
  private val client=OkHttpClient.Builder().connectTimeout(6,TimeUnit.SECONDS).readTimeout(8,TimeUnit.SECONDS).callTimeout(12,TimeUnit.SECONDS).followRedirects(false).followSslRedirects(false).build()
  private fun safe(url:String,hosts:Set<String>):HttpUrl?=url.toHttpUrlOrNull()?.takeIf{it.isHttps&&it.host in hosts&&it.port==443&&it.username.isEmpty()&&it.password.isEmpty()}
- private fun track(s:Source,url:String)=safe(url,setOf(s.host,"www."+s.host))?.takeIf{it.encodedPath.matches(s.trackPath)&&it.querySize==0}
+ private fun pageHosts(s:Source)=setOf(s.host,"www."+s.host)+(if(s.key=="zaycev")setOf("ru.zaycev.net") else emptySet())
+ private fun track(s:Source,url:String)=safe(url,pageHosts(s))?.takeIf{it.encodedPath.matches(s.trackPath)&&it.querySize==0}
  private fun base(s:Source,mode:String)="https://"+s.host+if(mode=="all")s.popular else s.latest
  private fun pageUrl(s:Source,mode:String,n:Int):String{
   val b=base(s,mode)
@@ -32,7 +33,7 @@ internal object PublicMusicCatalog {
   if(s.key=="pisniua"&&titleText.contains(" — "))return clean(titleText.substringAfterLast(" — "))
   val explicit=row.selectFirst("[itemprop=byArtist], [itemprop=artist], .song-artist, .track-artist, .artist-name")?.text().orEmpty()
   if(explicit.isNotBlank())return clean(explicit)
-  val artistLink=row.select("a[href]").firstOrNull{a->a!==title&&a.text().isNotBlank()&&track(s,a.absUrl("href"))==null&&safe(a.absUrl("href"),setOf(s.host,"www."+s.host))!=null}
+  val artistLink=row.select("a[href]").firstOrNull{a->a!==title&&a.text().isNotBlank()&&track(s,a.absUrl("href"))==null&&safe(a.absUrl("href"),pageHosts(s))!=null}
   if(artistLink!=null)return clean(artistLink.text())
   // Muzportal may present artist as plain text in the same card.
   val remainder=row.text().removePrefix(titleText).trim()
@@ -60,13 +61,13 @@ internal object PublicMusicCatalog {
   if(rows.isEmpty())throw IOException("${s.name}: каталог отсутствует или разметка изменилась")
   val terms=query.trim().split(Regex("\\s+")).filter{it.isNotBlank()}
   val filtered=rows.filter{t->terms.all{(t.artist+" "+t.title).contains(it,true)}}
-  val next=if(page<100&&doc.select("a[href],link[rel=next][href]").any{safe(it.absUrl("href"),setOf(s.host,"www."+s.host))?.toString()==pageUrl(s,mode,page+1)}) (page+1).toString() else null
+  val next=if(page<100&&doc.select("a[href],link[rel=next][href]").any{safe(it.absUrl("href"),pageHosts(s))?.toString()==pageUrl(s,mode,page+1)}) (page+1).toString() else null
   return PublicCatalogPage(filtered,next)
  }
  fun load(key:String,query:String,mode:String,cursor:String?):PublicCatalogPage{
   val s=sources.getValue(key);val page=Paging.page(cursor);val url=pageUrl(s,mode,page)
-  val req=Request.Builder().url(url).header("User-Agent","MusicDay/0.2.4 (Android; https://github.com/rayzer-dk/app)").header("Accept","text/html").build()
-  return CatalogRedirect.execute(client,req,setOf(s.host,"www."+s.host)).use{r->
+  val req=Request.Builder().url(url).header("User-Agent","MusicDay/0.2.5 (Android; https://github.com/rayzer-dk/app)").header("Accept","text/html").build()
+  return CatalogRedirect.execute(client,req,pageHosts(s)).use{r->
    if(!r.isSuccessful)throw CatalogHttp(r.code,AudiusNetwork.retryAfter(r.header("Retry-After")))
    val b=r.body?:throw IOException("Пустой ответ")
    if(b.contentType()?.subtype?.contains("html")!=true)throw IOException("Ожидался HTML")

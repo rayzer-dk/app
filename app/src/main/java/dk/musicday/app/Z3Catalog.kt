@@ -40,7 +40,7 @@ internal object Z3Catalog {
    val artist=normalize(row.selectFirst(".song-artist")?.text().orEmpty()).take(300)
    if(title.isBlank()||artist.isBlank())return@mapNotNull null
    val duration=row.selectFirst(".song-time")?.text().orEmpty().trim().takeIf{it.matches(Regex("[0-9]{1,3}:[0-5][0-9]"))}.orEmpty()
-   val page=site(row.selectFirst(".song-name a[href], a.song-name[href]")?.absUrl("href").orEmpty())?.toString()?:current.toString()
+   val page=row.select(".song-name a[href], a.song-name[href], a[href]").asSequence().mapNotNull{site(it.absUrl("href"))}.firstOrNull{it.encodedPath.matches(Regex("/song/[0-9]+/?"))&&it.querySize==0}?.toString()?:current.toString()
    // Only explicit open-license declarations associated with this row and a standard public audio element.
    // Do not inspect player scripts, tokens, private endpoints, download buttons or challenge pages.
    val license=row.select("a[rel~=license][href]").map{it.absUrl("href")}.firstOrNull{u->u.startsWith("https://creativecommons.org/")&&Rules.archiveLicense(u)!=null}.orEmpty()
@@ -56,7 +56,7 @@ internal object Z3Catalog {
  fun load(query:String,mode:String,cursor:String?):Z3Page{
   val start=listUrl(initial(query,mode))!!
   val url=if(cursor==null)start else listUrl(cursor)?.takeIf{it.encodedPath.trimEnd('/')==start.encodedPath.trimEnd('/')&&it.queryParameter("keywords")==start.queryParameter("keywords")&&it.queryParameter("sort")==start.queryParameter("sort")}?:throw IOException("Некорректная следующая страница Z3.FM")
-  val req=Request.Builder().url(url).header("User-Agent","MusicDay/0.2.4 (Android; https://github.com/rayzer-dk/app)").header("Accept","text/html").build()
+  val req=Request.Builder().url(url).header("User-Agent","MusicDay/0.2.5 (Android; https://github.com/rayzer-dk/app)").header("Accept","text/html").build()
   return CatalogRedirect.execute(client,req,setOf("z3.fm","m.z3.fm","www.z3.fm")).use{r->
    if(!r.isSuccessful)throw CatalogHttp(r.code,AudiusNetwork.retryAfter(r.header("Retry-After")))
    val b=r.body?:throw IOException("Пустой ответ Z3.FM")

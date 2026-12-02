@@ -284,7 +284,7 @@ class MainActivity:AppCompatActivity(){
   wide(c,label("Источники воспроизведения",12,muted,true),4)
   for((key,name) in listOf("auto" to "Все доступные API · общий поиск","audius" to "Audius · публичный API","openverse" to "Openverse · слушать и скачать","commons" to "Commons · слушать и скачать","jamendo" to "Jamendo · требуется Client ID","archive" to "Internet Archive · открытые лицензии"))choice(c,name,if(key==provider)R.drawable.lucide_check else R.drawable.lucide_music){provider=key;prefs.edit().putString("provider",key).apply();d.dismiss();load()}
   choice(c,if(SoundCloudProvider.enabled(this))"SoundCloud · AAC/HLS" else "SoundCloud · подключить API",R.drawable.lucide_music){d.dismiss();if(SoundCloudProvider.enabled(this)){provider="soundcloud";prefs.edit().putString("provider",provider).apply();load()}else soundCloudKeys()}
-  wide(c,label("Информационные каталоги · без прямого воспроизведения",12,muted,true),4)
+  wide(c,label("Каталоги · проверка прямого потока при выборе песни",12,muted,true),4)
   for((key,name) in listOf("z3" to "Z3.FM","pisniua" to "PisniUA","muzportal" to "Музпортал","zaycev" to "Зайцев.NET"))choice(c,name,if(key==provider)R.drawable.lucide_check else R.drawable.lucide_search){provider=key;prefs.edit().putString("provider",key).apply();d.dismiss();load()}
   if(catalogNotice.isNotBlank())wide(c,label(catalogNotice,12,muted),8)
   choice(c,"Настройка API Audius и Jamendo",R.drawable.lucide_settings){d.dismiss();sourceKeys()}
@@ -334,25 +334,34 @@ class MainActivity:AppCompatActivity(){
   val(d,c)=dialog(t.title)
   wide(c,label(t.artist,14,muted),4)
   val resultBox=vertical();wide(c,resultBox,4)
-  wide(resultBox,label("Ищем ту же композицию в источниках воспроизведения…",13,muted),6)
+  wide(resultBox,label(if(PublicTrackStream.supports(t))"Проверяем аудиопоток на странице песни…" else "Ищем ту же композицию в источниках воспроизведения…",13,muted),6)
   network.execute{
+   val direct=if(PublicTrackStream.supports(t))runCatching{PublicTrackStream.resolve(t)} else Result.success(null)
+   val resolved=direct.getOrNull()
+   if(resolved!=null&&Rules.playable(resolved)){
+    ui.post{if(!isDestroyed&&visible&&token==alternativeRequest&&d.isShowing){d.dismiss();playResolved(resolved)}}
+    return@execute
+   }
+   ui.post{if(!isDestroyed&&visible&&token==alternativeRequest&&d.isShowing){resultBox.removeAllViews();wide(resultBox,label("Прямой поток не подтверждён. Ищем точное совпадение…",13,muted),6)}}
    val result=runCatching{Catalog.alternatives(applicationContext,t)}
    ui.post{
     if(isDestroyed||!visible||token!=alternativeRequest||!d.isShowing)return@post
     resultBox.removeAllViews()
     result.onSuccess{options->
      if(options.isEmpty()){
-      wide(resultBox,label("Точного совпадения с доступным аудиопотоком не найдено. "+t.source+" предоставляет только каталог.",13,muted),6)
+      wide(resultBox,label("Точного совпадения с доступным аудиопотоком не найдено. "+t.source+": прямой поток не подтверждён.",13,muted),6)
      }else{
       wide(resultBox,label("Совпадение названия и исполнителя. Выберите источник; доступность потока проверяется при воспроизведении.",12,muted),4)
       options.take(8).forEach{item->choice(resultBox,item.source+" · "+item.title,R.drawable.lucide_play){d.dismiss();play(item)}}
      }
     }.onFailure{wide(resultBox,label("Поиск недоступен: "+Catalog.describe(it),13,muted),6)}
+    if(PublicTrackStream.supports(t)){val problem=direct.exceptionOrNull()?.let{Catalog.describe(it)}?: "Нет явно разрешённого HTML-аудиопотока на странице песни";wide(resultBox,label(problem,12,muted),4)}
     choice(resultBox,"Повторить поиск",R.drawable.lucide_refresh){d.dismiss();findInPlayableSources(t)}
    }
   }
  }
- private fun play(t:Track){alternativeRequest++;if(t.id!=controller?.currentMediaItem?.mediaId)lastAlternativeId="";if(!Rules.playable(t)){findInPlayableSources(t);return};val p=controller?:run{toast("Подключение плеера");return};val list=if(displayed.any{it.id==t.id})displayed.filter{Rules.playable(it)} else listOf(t);val index=list.indexOfFirst{it.id==t.id}.coerceAtLeast(0);val playRequest=alternativeRequest
+ private fun play(t:Track){if(!Rules.playable(t)){findInPlayableSources(t);return};playResolved(t)}
+ private fun playResolved(t:Track){alternativeRequest++;if(t.id!=controller?.currentMediaItem?.mediaId)lastAlternativeId="";if(!Rules.playable(t)){toast("Аудиопоток недоступен");return};val p=controller?:run{toast("Подключение плеера");return};val list=if(displayed.any{it.id==t.id})displayed.map{if(it.id==t.id)t else it}.filter{Rules.playable(it)} else listOf(t);val index=list.indexOfFirst{it.id==t.id}.coerceAtLeast(0);val playRequest=alternativeRequest
   io.execute{val result=runCatching{list.forEach{dao.remember(it)};dao.played(t.id,System.currentTimeMillis())};ui.post{if(!visible||controller!==p||playRequest!=alternativeRequest)return@post;result.onSuccess{p.setMediaItems(list.map{it.media()},index,0);p.prepare();p.play()}.onFailure{toast("Не удалось открыть очередь")}}}
  }
  private fun toggle(){alternativeRequest++;val p=controller?:return;if(p.playWhenReady)p.pause() else{if(p.mediaItemCount>0&&p.playbackState==Player.STATE_IDLE)p.prepare();p.play()}}
@@ -379,7 +388,7 @@ class MainActivity:AppCompatActivity(){
  private fun sleep(){val(d,c)=dialog("Таймер сна");for(minutes in listOf(0,15,30,45,60,90,120))choice(c,if(minutes==0)"Выключить" else "$minutes мин",R.drawable.lucide_clock){controller?.sendCustomCommand(SessionCommand("dk.musicday.SLEEP",Bundle.EMPTY),Bundle().apply{putInt("minutes",minutes)});d.dismiss();toast(if(minutes==0)"Таймер выключен" else "Остановка через $minutes мин")}}
  private fun equalizerDialog(){val(d,c)=dialog("Эквалайзер");wide(c,label("Настройки применяются к активной аудиосессии Android. Доступность зависит от устройства.",12,muted),4);for((i,name) in EqualizerPresets.names.withIndex())choice(c,name,R.drawable.lucide_settings){val p=controller;if(p==null){toast("Сначала запустите музыку");return@choice};val future=p.sendCustomCommand(SessionCommand("dk.musicday.EQUALIZER",Bundle.EMPTY),Bundle().apply{putInt("preset",i)});future.addListener({if(!isDestroyed){val ok=runCatching{future.get().resultCode==0}.getOrDefault(false);toast(if(ok)"Эквалайзер: "+name else "Эквалайзер недоступен для этой аудиосессии");if(ok)d.dismiss()}},ContextCompat.getMainExecutor(this))}}
  private fun settings(){val(d,c)=dialog("Настройки");choice(c,if(dark)"Светлая тема" else "Тёмная тема",if(dark)R.drawable.lucide_sun else R.drawable.lucide_moon){prefs.edit().putBoolean("dark",!dark).apply();d.dismiss();render()};choice(c,"Добавить музыку с телефона",R.drawable.lucide_plus){d.dismiss();importFiles.launch(arrayOf("audio/*"))};choice(c,"Источники музыки",R.drawable.lucide_library){d.dismiss();sources()};choice(c,"Эквалайзер",R.drawable.lucide_settings){d.dismiss();equalizerDialog()};choice(c,if(prefs.getBoolean("wifi_download",false))"Загрузки: только Wi-Fi" else "Загрузки: Wi-Fi и мобильная сеть",R.drawable.lucide_download){prefs.edit().putBoolean("wifi_download",!prefs.getBoolean("wifi_download",false)).apply();d.dismiss();settings()};choice(c,if(prefs.getBoolean("roaming_download",false))"Загрузки в роуминге: разрешены" else "Загрузки в роуминге: выключены",R.drawable.lucide_download){prefs.edit().putBoolean("roaming_download",!prefs.getBoolean("roaming_download",false)).apply();d.dismiss();settings()};choice(c,"Остановить воспроизведение",R.drawable.lucide_pause){controller?.pause();controller?.stop();d.dismiss()}
-  wide(c,label("MusicDay 0.2.4 · Media3 / Material 3\nВоспроизведение в фоне только по необходимости. Внешние сайты скрыты; HTML-каталоги подключены.",12,muted),4)}
+  wide(c,label("MusicDay 0.2.5 · Media3 / Material 3\nВоспроизведение в фоне только по необходимости. Внешние сайты скрыты; HTML-каталоги подключены.",12,muted),4)}
  private fun updatePlayer(){
   if(!::miniTitle.isInitialized)return;val p=controller;val md=p?.mediaMetadata
   val title=md?.title?.toString()?.takeIf{it.isNotBlank()}?:"Нет воспроизведения";val artist=md?.artist?.toString().orEmpty()
