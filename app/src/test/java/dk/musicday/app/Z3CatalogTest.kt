@@ -1,0 +1,39 @@
+package dk.musicday.app
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class Z3CatalogTest {
+ private val base="https://z3.fm/?sort=views"
+ private val song="""<div class="song song-xl"><span class="song-artist">Example Artist</span><a class="song-name" href="/song/123">Example Song</a><span class="song-time">3:20</span><img class="song-img" src="/covers/test.jpg"><audio src="/media/example.mp3"></audio></div>"""
+ @Test fun metadataWithoutPermissionIsNotPlayable(){
+  val result=Z3Catalog.parse(song+song+"""<a href="?sort=views&page=2">2</a>""",base)
+  assertEquals(1,result.entries.size)
+  val entry=result.entries.single()
+  assertEquals("Example Artist",entry.artist)
+  assertEquals("Example Song",entry.title)
+  assertEquals("3:20",entry.duration)
+  assertEquals("https://z3.fm/covers/test.jpg",entry.artwork)
+  assertEquals("",entry.stream)
+  assertEquals("https://z3.fm/?sort=views&page=2",result.next)
+ }
+ @Test fun explicitTrackLicenseAndPublicAudioRequired(){
+  val entry=Z3Catalog.parse(song.replace("<audio", """<a rel="license" href="https://creativecommons.org/licenses/by/4.0/">CC BY</a><audio"""),base).entries.single()
+  assertEquals("https://z3.fm/media/example.mp3",entry.stream)
+  assertEquals("https://creativecommons.org/licenses/by/4.0/",entry.licenseUrl)
+ }
+ @Test fun thirdPartyLinksAndSearchScopeChangesAreRejected(){
+  val html=song+"""<a href="https://evil.example/?sort=views&page=2">2</a><a href="?sort=other&page=2">2</a><a href="?sort=views&page=3">3</a>"""
+  assertNull(Z3Catalog.parse(html,base).next)
+  val entry=Z3Catalog.parse(song.replace("<audio", """<a rel="license" href="https://creativecommons.org/licenses/by/4.0/">CC BY</a><audio""").replace("/media/example.mp3","https://evil.example/a.mp3"),base).entries.single()
+  assertEquals("",entry.stream)
+ }
+ @Test fun invalidLayoutIsNotSilentlyEmpty(){
+  try{Z3Catalog.parse("<html><body>Unrelated page</body></html>",base);fail("Expected changed layout error")}catch(_:java.io.IOException){}
+  assertTrue(Z3Catalog.parse("<p>Ничего не найдено</p>",base).entries.isEmpty())
+ }
+ @Test fun searchUsesEncodedQueryAndNewMode(){
+  assertTrue(Z3Catalog.initial("A & B","all").contains("keywords=A%20%26%20B"))
+  assertEquals("https://z3.fm/new",Z3Catalog.initial("","new"))
+ }
+}
