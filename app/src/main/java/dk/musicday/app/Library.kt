@@ -61,7 +61,7 @@ object Rules{
  fun supportedAudio(mime:String,url:String):Boolean{
   val ext=url.substringBefore('?').substringBefore('#').substringAfterLast('.',"").lowercase(java.util.Locale.ROOT)
   val type=mime.substringBefore(';').trim().lowercase(java.util.Locale.ROOT)
-  return ext in setOf("mp3","ogg","oga","opus","flac","wav","m4a","aac","webm")&&type !in setOf("audio/midi","audio/x-midi","audio/mid","audio/speex","audio/x-speex","text/html","application/json")
+  return ext in setOf("mp3","mp2","ogg","oga","opus","flac","wav","m4a","m4b","aac","adts","webm","mka","mp4","amr","awb","ac3","ec3","eac3","mid","midi","ts","m3u8","mpd")&&type !in setOf("audio/speex","audio/x-speex","text/html","application/json")
  }
  fun commonsLicense(name:String,url:String):String?{
   val n=name.trim().lowercase(java.util.Locale.ROOT)

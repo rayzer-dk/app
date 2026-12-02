@@ -20,7 +20,7 @@ object Catalog{
  private val lock=Any()
  private fun enc(s:String)=URLEncoder.encode(s.take(120),"UTF-8")
  private fun JSONObject.str(k:String)=optString(k,"").takeUnless{it=="null"}.orEmpty()
- private fun get(url:String):String=client.newCall(Request.Builder().url(url).header("User-Agent","MusicDay/0.1.4 (Android; https://github.com/rayzer-dk/app)").header("Accept","application/json").build()).execute().use{r->
+ private fun get(url:String):String=client.newCall(Request.Builder().url(url).header("User-Agent","MusicDay/0.1.5 (Android; https://github.com/rayzer-dk/app)").header("Accept","application/json").build()).execute().use{r->
   if(!r.isSuccessful)throw CatalogHttp(r.code)
   val body=r.body?:throw IOException("Пустой ответ")
   val value=body.string()

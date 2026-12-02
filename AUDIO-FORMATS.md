@@ -1,0 +1,3 @@
+# MusicDay 0.1.5
+
+Media3 1.6.1 with the official MIDI extension, HLS and DASH modules. The decoder factory prefers the Android platform and enables decoder fallback and available extensions. Standard MIDI synthesis uses the upstream JSyn dependency from the documented restricted JitPack group. Common file containers are accepted; actual playback remains dependent on the codec, device and accessible stream. No claim that all existing audio formats are supported. WMA, APE, Speex and other unsupported formats require additional decoder/container work. Decoder support and HTTP failures are separate. APK compilation and device testing must confirm this branch before release.

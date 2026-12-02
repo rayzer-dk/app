@@ -2,7 +2,7 @@ plugins { id("com.android.application"); id("org.jetbrains.kotlin.android"); id(
 android {
  namespace="dk.musicday.app"
  compileSdk=35
- defaultConfig { applicationId="dk.musicday.app"; minSdk=26; targetSdk=35; versionCode=5; versionName="0.1.4" }
+ defaultConfig { applicationId="dk.musicday.app"; minSdk=26; targetSdk=35; versionCode=6; versionName="0.1.5" }
  compileOptions { sourceCompatibility=JavaVersion.VERSION_17; targetCompatibility=JavaVersion.VERSION_17 }
  buildTypes { release { isMinifyEnabled=false } }
 }
@@ -12,6 +12,8 @@ dependencies {
  implementation("androidx.recyclerview:recyclerview:1.4.0")
  implementation("androidx.media3:media3-exoplayer:1.6.1")
  implementation("androidx.media3:media3-exoplayer-hls:1.6.1")
+ implementation("androidx.media3:media3-exoplayer-midi:1.6.1")
+ implementation("androidx.media3:media3-exoplayer-dash:1.6.1")
  implementation("androidx.media3:media3-session:1.6.1")
  implementation("androidx.room:room-runtime:2.7.2")
  kapt("androidx.room:room-compiler:2.7.2")
