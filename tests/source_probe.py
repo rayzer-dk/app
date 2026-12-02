@@ -51,3 +51,20 @@ def stream_probe():
 report.append({"source":"audius-stream","results":stream_probe()})
 pathlib.Path("source-report.json").write_text(json.dumps(report,indent=2),encoding="utf-8")
 print(json.dumps(report[-1],indent=2))
+
+# Verify different pages are returned without fetching audio files.
+def page_probe():
+    base="https://api.openverse.org/v1/audio/?category=music&page_size=20&q=music&page="
+    output=[]
+    for page in [1,2]:
+        try:
+            req=urllib.request.Request(base+str(page),headers={"User-Agent":"MusicDay/0.1.6 (Android; https://github.com/rayzer-dk/app)","Accept":"application/json"})
+            with urllib.request.urlopen(req,timeout=12) as res:
+                obj=json.load(res)
+                output.append({"page":obj.get("page"),"page_count":obj.get("page_count"),"ids":[row["id"] for row in obj.get("results",[])]})
+        except Exception as e: output.append({"error":type(e).__name__+": "+str(e)[:160]})
+    distinct=len(set(output[1].get("ids",[]))-set(output[0].get("ids",[]))) if len(output)==2 else 0
+    return {"source":"openverse-pagination","page1":output[0].get("page"),"page2":output[1].get("page"),"page_count":output[0].get("page_count"),"new_ids":distinct,"pages":output}
+report.append(page_probe())
+pathlib.Path("source-report.json").write_text(json.dumps(report,indent=2),encoding="utf-8")
+print(json.dumps(report[-1],indent=2))

@@ -94,7 +94,7 @@ object Catalog{
    val id=o.str("id");if(id.isBlank())return@mapNotNull null
    Track("ov:$id",o.str("title").ifBlank{"Без названия"},o.str("creator"),uri,"Openverse",o.str("thumbnail"),lic,o.str("foreign_landing_url"),o.str("license_url"))
   }.distinctBy{it.id}
-  return Page(rows,if(!obj.isNull("next")&&page<100)(page+1).toString() else null)
+  return Page(rows,Paging.nextPage(page,obj.optInt("page_count",page)))
  }
  private fun commons(q:String,mode:String,cursor:String?):Page{
   val query="filetype:audio "+keyword(q,mode)
