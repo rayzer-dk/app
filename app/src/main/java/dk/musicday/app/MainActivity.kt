@@ -86,13 +86,15 @@ class MainActivity:AppCompatActivity(){
  private var timeLabel:TextView?=null
  private var drag=false
  private var artKey=""
+ private var alternativeRequest=0
+ private var lastAlternativeId=""
 
  private val playerListener=object:Player.Listener{
   override fun onEvents(player:Player,events:Player.Events){if(visible)updatePlayer()}
   override fun onPlayerError(error:PlaybackException){
    val http=generateSequence<Throwable>(error){it.cause}.filterIsInstance<androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException>().firstOrNull()
    val message=when{http?.responseCode==503->"HTTP 503 · сервер аудио временно недоступен. Повторите позже или выберите другой источник.";http?.responseCode==429->"HTTP 429 · лимит запросов. Повторите позже.";http!=null&&http.responseCode in setOf(401,403)->"HTTP ${http.responseCode} · источник не разрешил воспроизведение";http!=null->"HTTP ${http.responseCode} · сервер отклонил аудиопоток";error.errorCode==PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED->"Формат аудио не поддерживается";else->error.errorCodeName}
-   if(visible){status.text=if(http?.responseCode==503)"Аудиопоток временно недоступен (503). Выберите другой источник." else message;toast(message);updatePlayer()}
+   if(visible){status.text=message;toast(message);updatePlayer();if(http!=null&&http.responseCode in setOf(404,410,429,500,502,503,504))offerAlternative(controller?:return)}
   }
  }
  private val progress=object:Runnable{override fun run(){if(!visible)return;updatePosition();if(controller?.isPlaying==true)ui.postDelayed(this,1000)}}
@@ -258,7 +260,10 @@ class MainActivity:AppCompatActivity(){
   choice(c,"Сохранить",R.drawable.lucide_check){prefs.edit().putString("audius_key",audius.text?.toString()?.trim().orEmpty()).putString("jamendo_client",jamendo.text?.toString()?.trim().orEmpty()).apply();d.dismiss();load(true)}
  }
  private fun sources(){val(d,c)=dialog("Источники музыки")
-  for((key,name) in listOf("auto" to "Автоматический выбор","audius" to "Audius · публичный API","openverse" to "Openverse · слушать и скачать","commons" to "Commons · слушать и скачать","jamendo" to "Jamendo · требуется Client ID","archive" to "Internet Archive · открытые лицензии","z3" to "Z3.FM · каталог / поиск","pisniua" to "PisniUA · каталог","muzportal" to "Музпортал · каталог","zaycev" to "Зайцев.NET · каталог"))choice(c,name,if(key==provider)R.drawable.lucide_check else R.drawable.lucide_music){provider=key;prefs.edit().putString("provider",key).apply();d.dismiss();load()}
+  wide(c,label("Источники воспроизведения",12,muted,true),4)
+  for((key,name) in listOf("auto" to "Все доступные API · общий поиск","audius" to "Audius · публичный API","openverse" to "Openverse · слушать и скачать","commons" to "Commons · слушать и скачать","jamendo" to "Jamendo · требуется Client ID","archive" to "Internet Archive · открытые лицензии"))choice(c,name,if(key==provider)R.drawable.lucide_check else R.drawable.lucide_music){provider=key;prefs.edit().putString("provider",key).apply();d.dismiss();load()}
+  wide(c,label("Информационные каталоги · поток не гарантирован",12,muted,true),4)
+  for((key,name) in listOf("z3" to "Z3.FM","pisniua" to "PisniUA","muzportal" to "Музпортал","zaycev" to "Зайцев.NET"))choice(c,name,if(key==provider)R.drawable.lucide_check else R.drawable.lucide_search){provider=key;prefs.edit().putString("provider",key).apply();d.dismiss();load()}
   if(catalogNotice.isNotBlank())wide(c,label(catalogNotice,12,muted),8)
   choice(c,"Настройка API Audius и Jamendo",R.drawable.lucide_settings){d.dismiss();sourceKeys()}
   wide(c,label("HTML-каталоги: без открытия рекламных страниц. Воспроизведение только при наличии разрешённого потока. Поиск PisniUA, Музпортал и Зайцев.NET пока фильтрует каждую загруженную страницу. SoundCloud скрыт до авторизации API.",12,muted),4)
@@ -286,11 +291,27 @@ class MainActivity:AppCompatActivity(){
   try{mr.setDataSource(this,uri);name=mr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)?.takeIf{it.isNotBlank()}?:name;artist=mr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST).orEmpty()}catch(_:Exception){}finally{runCatching{mr.release()}}
   return Track("local:"+uri.toString(),name,artist,uri.toString(),"Локальный файл",local=true)
  }
+ private fun offerAlternative(p:Player){
+  val id=p.currentMediaItem?.mediaId?:return
+  if(id==lastAlternativeId||id.startsWith("local:")||id.startsWith("radio:"))return
+  lastAlternativeId=id;val token=++alternativeRequest
+  network.execute{
+   val options=runCatching{val t=dao.track(id)?:return@runCatching emptyList<Track>();Catalog.alternatives(applicationContext,t)}.getOrDefault(emptyList())
+   ui.post{
+    if(!visible||isDestroyed||token!=alternativeRequest||controller?.currentMediaItem?.mediaId!=id||controller?.isPlaying==true)return@post
+    if(options.isNotEmpty()){
+     val(d,c)=dialog("Доступная альтернативная запись")
+     wide(c,label("Тот же исполнитель и название. Выберите источник для воспроизведения.",12,muted),4)
+     for(t in options.take(6))choice(c,t.source+" · "+t.title,R.drawable.lucide_play){d.dismiss();play(t)}
+    }
+   }
+  }
+ }
  private fun findInPlayableSources(t:Track){provider="auto";prefs.edit().putString("provider",provider).apply();query=listOf(t.artist,t.title).filter{it.isNotBlank()}.joinToString(" ").take(120);category="all";tab="music";render()}
- private fun play(t:Track){if(!Rules.playable(t)){trackMenu(t);return};val p=controller?:run{toast("Подключение плеера");return};val list=if(displayed.any{it.id==t.id})displayed.filter{Rules.playable(it)} else listOf(t);val index=list.indexOfFirst{it.id==t.id}.coerceAtLeast(0)
+ private fun play(t:Track){alternativeRequest++;if(t.id!=controller?.currentMediaItem?.mediaId)lastAlternativeId="";if(!Rules.playable(t)){trackMenu(t);return};val p=controller?:run{toast("Подключение плеера");return};val list=if(displayed.any{it.id==t.id})displayed.filter{Rules.playable(it)} else listOf(t);val index=list.indexOfFirst{it.id==t.id}.coerceAtLeast(0)
   io.execute{val result=runCatching{list.forEach{dao.remember(it)};dao.played(t.id,System.currentTimeMillis())};ui.post{if(!visible||controller!==p)return@post;result.onSuccess{p.setMediaItems(list.map{it.media()},index,0);p.prepare();p.play()}.onFailure{toast("Не удалось открыть очередь")}}}
  }
- private fun toggle(){val p=controller?:return;if(p.playWhenReady)p.pause() else{if(p.mediaItemCount>0&&p.playbackState==Player.STATE_IDLE)p.prepare();p.play()}}
+ private fun toggle(){alternativeRequest++;val p=controller?:return;if(p.playWhenReady)p.pause() else{if(p.mediaItemCount>0&&p.playbackState==Player.STATE_IDLE)p.prepare();p.play()}}
  private fun favorite(t:Track){io.execute{val result=runCatching{dao.toggle(t)};ui.post{if(!isDestroyed){result.onSuccess{on->toast(if(on)"Добавлено в избранное" else "Удалено из избранного");if(playerFavoriteId==t.id){playerFavoriteId=null;updateFavoriteButton()};if(tab=="library")load()else{displayed=displayed.map{if(it.id==t.id)it.copy(favorite=on)else it};adapter?.submitList(displayed)}}.onFailure{playerFavoriteId=null;updateFavoriteButton();toast("Не удалось сохранить избранное")}}}}}
  private fun trackMenu(t:Track){val(d,c)=dialog(t.title);wide(c,label(t.artist.ifBlank{t.source},13,muted),8)
   choice(c,if(t.favorite)"Убрать из избранного" else "В избранное",R.drawable.lucide_heart){d.dismiss();favorite(t)}
@@ -313,7 +334,7 @@ class MainActivity:AppCompatActivity(){
  private fun queue(){val(d,c)=dialog("Очередь");val p=controller?:return;for(i in 0 until p.mediaItemCount){val item=p.getMediaItemAt(i);choice(c,(if(i==p.currentMediaItemIndex)"Сейчас: " else "")+item.mediaMetadata.title?.toString().orEmpty(),R.drawable.lucide_music){p.seekTo(i,0);p.play();d.dismiss()}}}
  private fun sleep(){val(d,c)=dialog("Таймер сна");for(minutes in listOf(0,15,30,45,60,90,120))choice(c,if(minutes==0)"Выключить" else "$minutes мин",R.drawable.lucide_clock){controller?.sendCustomCommand(SessionCommand("dk.musicday.SLEEP",Bundle.EMPTY),Bundle().apply{putInt("minutes",minutes)});d.dismiss();toast(if(minutes==0)"Таймер выключен" else "Остановка через $minutes мин")}}
  private fun settings(){val(d,c)=dialog("Настройки");choice(c,if(dark)"Светлая тема" else "Тёмная тема",if(dark)R.drawable.lucide_sun else R.drawable.lucide_moon){prefs.edit().putBoolean("dark",!dark).apply();d.dismiss();render()};choice(c,"Добавить музыку с телефона",R.drawable.lucide_plus){d.dismiss();importFiles.launch(arrayOf("audio/*"))};choice(c,"Источники музыки",R.drawable.lucide_library){d.dismiss();sources()};choice(c,if(prefs.getBoolean("wifi_download",false))"Загрузки: только Wi-Fi" else "Загрузки: Wi-Fi и мобильная сеть",R.drawable.lucide_download){prefs.edit().putBoolean("wifi_download",!prefs.getBoolean("wifi_download",false)).apply();d.dismiss();settings()};choice(c,if(prefs.getBoolean("roaming_download",false))"Загрузки в роуминге: разрешены" else "Загрузки в роуминге: выключены",R.drawable.lucide_download){prefs.edit().putBoolean("roaming_download",!prefs.getBoolean("roaming_download",false)).apply();d.dismiss();settings()};choice(c,"Остановить воспроизведение",R.drawable.lucide_pause){controller?.pause();controller?.stop();d.dismiss()}
-  wide(c,label("MusicDay 0.2.1 · Media3 / Material 3\nВоспроизведение в фоне только по необходимости. Внешние сайты скрыты; HTML-каталоги подключены.",12,muted),4)}
+  wide(c,label("MusicDay 0.2.2 · Media3 / Material 3\nВоспроизведение в фоне только по необходимости. Внешние сайты скрыты; HTML-каталоги подключены.",12,muted),4)}
  private fun updatePlayer(){
   if(!::miniTitle.isInitialized)return;val p=controller;val md=p?.mediaMetadata
   val title=md?.title?.toString()?.takeIf{it.isNotBlank()}?:"Нет воспроизведения";val artist=md?.artist?.toString().orEmpty()

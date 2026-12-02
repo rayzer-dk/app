@@ -56,7 +56,7 @@ internal object Z3Catalog {
  fun load(query:String,mode:String,cursor:String?):Z3Page{
   val start=listUrl(initial(query,mode))!!
   val url=if(cursor==null)start else listUrl(cursor)?.takeIf{it.encodedPath.trimEnd('/')==start.encodedPath.trimEnd('/')&&it.queryParameter("keywords")==start.queryParameter("keywords")&&it.queryParameter("sort")==start.queryParameter("sort")}?:throw IOException("Некорректная следующая страница Z3.FM")
-  val req=Request.Builder().url(url).header("User-Agent","MusicDay/0.2.1 (Android; https://github.com/rayzer-dk/app)").header("Accept","text/html").build()
+  val req=Request.Builder().url(url).header("User-Agent","MusicDay/0.2.2 (Android; https://github.com/rayzer-dk/app)").header("Accept","text/html").build()
   return CatalogRedirect.execute(client,req,setOf("z3.fm","m.z3.fm","www.z3.fm")).use{r->
    if(!r.isSuccessful)throw CatalogHttp(r.code,AudiusNetwork.retryAfter(r.header("Retry-After")))
    val b=r.body?:throw IOException("Пустой ответ Z3.FM")

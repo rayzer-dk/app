@@ -18,12 +18,14 @@ object Catalog{
  private val audiusClient=client.newBuilder().followRedirects(false).build()
  private data class Cached(val at:Long,val rows:List<Track>,val provider:String,val next:String?)
  private val cache=object:LinkedHashMap<String,Cached>(16,0.75f,true){override fun removeEldestEntry(e:MutableMap.MutableEntry<String,Cached>?)=size>24}
- private val cooldown=mutableMapOf<String,Pair<Long,String>>()
+ private val cooldown=java.util.concurrent.ConcurrentHashMap<String,Pair<Long,String>>()
+ private val providerLocks=java.util.concurrent.ConcurrentHashMap<String,Any>()
+ private val searchPool=java.util.concurrent.Executors.newFixedThreadPool(4)
  private val lock=Any()
  private fun enc(s:String)=URLEncoder.encode(s.take(120),"UTF-8")
  private fun JSONObject.str(k:String)=optString(k,"").takeUnless{it=="null"}.orEmpty()
  private fun get(url:String,audiusKey:String?=null):String{
-  val request=Request.Builder().url(url).header("User-Agent","MusicDay/0.2.1 (Android; https://github.com/rayzer-dk/app)").header("Accept","application/json")
+  val request=Request.Builder().url(url).header("User-Agent","MusicDay/0.2.2 (Android; https://github.com/rayzer-dk/app)").header("Accept","application/json")
   if(audiusKey!=null){require(request.build().url.host=="api.audius.co");if(audiusKey.isNotBlank())request.header("x-api-key",audiusKey)}
   val http=if(audiusKey==null)client else audiusClient
   val req=request.build()
@@ -60,11 +62,38 @@ object Catalog{
   val old=p.all.entries.filter{it.key!=k}.sortedByDescending{runCatching{JSONObject(it.value.toString()).optLong("at")}.getOrDefault(0)}
   old.drop(23).forEach{edit.remove(it.key)};edit.apply()
  }
- fun search(c:Context,source:String,q:String,mode:String,provider:String="auto",force:Boolean=false,cursor:String?=null):CatalogResult=synchronized(lock){
+ fun search(c:Context,source:String,q:String,mode:String,provider:String="auto",force:Boolean=false,cursor:String?=null):CatalogResult{
+  if(source=="music"&&provider=="auto"&&q.isNotBlank())return searchAll(c,q,mode,force,cursor)
+  return searchSingle(c,source,q,mode,provider,force,cursor)
+ }
+ private fun searchAll(c:Context,q:String,mode:String,force:Boolean,cursor:String?):CatalogResult{
+  val configured=c.getSharedPreferences("ui",Context.MODE_PRIVATE).getString("jamendo_client","").orEmpty().isNotBlank()
+  val providers=listOf("openverse","commons","audius","archive")+(if(configured)listOf("jamendo") else emptyList())
+  val state=cursor?.let{JSONObject(it)}
+  val active=providers.filter{state==null||state.has(it)}
+  val jobs=active.map{p->java.util.concurrent.Callable{
+   runCatching{searchSingle(c,"music",q,mode,p,force,state?.optString(p)?.takeIf{it.isNotBlank()})}
+  }}
+  val futures=searchPool.invokeAll(jobs,22,TimeUnit.SECONDS)
+  val rows=mutableListOf<Track>();val notes=mutableListOf<String>();val next=JSONObject();var successes=0
+  for(i in active.indices){
+   val p=active[i];val future=futures[i]
+   val result=if(future.isCancelled)Result.failure<CatalogResult>(IOException("Таймаут"))else runCatching{future.get()}.fold({it},{Result.failure<CatalogResult>(it)})
+   result.onSuccess{page->successes++;rows.addAll(page.rows.filter{Rules.playable(it)});page.next?.let{next.put(p,it)};if(page.rows.isEmpty()&&page.notice.isNotBlank())notes.add(page.notice)}
+    .onFailure{notes.add("$p: "+describe(it))}
+  }
+  if(successes==0)throw IOException(notes.joinToString(" · ").ifBlank{"Источники недоступны"})
+  return CatalogResult(SearchFusion.rank(rows,q),notes.distinct().joinToString(" · ").take(600),"auto",if(next.length()>0)next.toString()else null)
+ }
+ fun alternatives(c:Context,track:Track):List<Track>{
+  val q=listOf(track.artist,track.title).filter{it.isNotBlank()}.joinToString(" ").take(120)
+  return searchAll(c,q,"all",false,null).rows.filter{it.source!=track.source&&SearchFusion.exact(track,it)&&Rules.playable(it)}
+ }
+ private fun searchSingle(c:Context,source:String,q:String,mode:String,provider:String,force:Boolean,cursor:String?):CatalogResult=synchronized(providerLocks.computeIfAbsent(if(source=="radio")"radio" else provider){Any()}){
   val audiusKey=c.getSharedPreferences("ui",Context.MODE_PRIVATE).getString("audius_key","").orEmpty().trim()
   val authScope=diskKey(audiusKey)
-  val key="v6|$source|$provider|${if(provider in setOf("audius","auto"))authScope else ""}|${q.trim().lowercase(Locale.ROOT)}|$mode|${cursor.orEmpty()}";val now=System.currentTimeMillis()
-  val previous=cache[key]?:readDisk(c,key)
+  val key="v7|$source|$provider|${if(provider in setOf("audius","auto"))authScope else ""}|${q.trim().lowercase(Locale.ROOT)}|$mode|${cursor.orEmpty()}";val now=System.currentTimeMillis()
+  val previous=synchronized(lock){cache[key]?:readDisk(c,key)}
   if(!force&&previous!=null&&now-previous.at<300000)return@synchronized CatalogResult(previous.rows,if(PublicMusicCatalog.supports(previous.provider))"Поиск по загруженной странице; без потока доступен поиск в других источниках" else "",provider=previous.provider,next=previous.next)
   val order=if(source=="radio")listOf("radio") else when(provider){"z3","pisniua","muzportal","zaycev"->listOf(provider);"audius"->listOf("audius");"openverse"->listOf("openverse");"commons"->listOf("commons");"jamendo"->listOf("jamendo");"archive"->listOf("archive");else->listOf("openverse","commons","archive","audius")}
   val notes=mutableListOf<String>();var successfulEmpty=false
@@ -76,7 +105,7 @@ object Catalog{
    try{
     val page=when(p){"pisniua","muzportal","zaycev"->{val result=PublicMusicCatalog.load(p,q,mode,cursor);Page(result.tracks,result.next)};"z3"->z3(q,mode,cursor);"audius"->audius(q,mode,cursor,audiusKey);"openverse"->openverse(q,mode,cursor);"commons"->commons(q,mode,cursor);"jamendo"->jamendo(c,q,mode,cursor);"archive"->archive(q,mode,cursor);else->radio(q,mode,cursor)};val rows=page.rows
     if(rows.isEmpty()&&cursor==null&&page.next==null){successfulEmpty=true;notes.add("$name: нет результатов");continue}
-    val item=Cached(now,rows,p,page.next);cache[key]=item;writeDisk(c,key,item);cooldown.remove(cooldownKey)
+    val item=Cached(now,rows,p,page.next);synchronized(lock){cache[key]=item;writeDisk(c,key,item)};cooldown.remove(cooldownKey)
     return@synchronized CatalogResult(rows,(notes+if(p=="z3"&&rows.any{it.uri.isBlank()})listOf("Z3.FM: каталог; без разрешённого потока можно найти запись в других источниках") else if(PublicMusicCatalog.supports(p))listOf("$name: поиск по загруженной странице; без потока доступен поиск в других источниках") else emptyList()).joinToString(" · "),p,page.next)
    }catch(e:Exception){val message=describe(e);cooldown[cooldownKey]=(System.currentTimeMillis()+maxOf(if(e is CatalogHttp&&e.code==429)15*60_000L else 60_000L,(e as? CatalogHttp)?.retryAfterMs?:0L)) to message;notes.add("$name: $message")}
   }
