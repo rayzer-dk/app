@@ -37,14 +37,19 @@ class PlaybackService:MediaLibraryService(){
  private fun <T> task(block:()->T):ListenableFuture<T>{val future=SettableFuture.create<T>();io.execute{try{future.set(block())}catch(e:Exception){future.setException(e)}};return future}
  override fun onCreate(){
   super.onCreate()
-  val http=androidx.media3.datasource.DefaultHttpDataSource.Factory().setUserAgent("MusicDay/0.1.9 (Android; https://github.com/rayzer-dk/app)").setConnectTimeoutMs(8000).setReadTimeoutMs(15000).setAllowCrossProtocolRedirects(false)
+  val http=androidx.media3.datasource.DefaultHttpDataSource.Factory().setUserAgent("MusicDay/0.2.0 (Android; https://github.com/rayzer-dk/app)").setConnectTimeoutMs(8000).setReadTimeoutMs(15000).setAllowCrossProtocolRedirects(false)
   val upstream=androidx.media3.datasource.DefaultDataSource.Factory(this,http)
+  val alternateStreams=java.util.concurrent.ConcurrentHashMap<String,Long>()
   val resolver=androidx.media3.datasource.ResolvingDataSource.Factory(upstream,object:androidx.media3.datasource.ResolvingDataSource.Resolver{
    override fun resolveDataSpec(spec:androidx.media3.datasource.DataSpec):androidx.media3.datasource.DataSpec{
     val uri=spec.uri
     if(uri.scheme=="https"&&uri.host=="api.audius.co"&&uri.path.orEmpty().endsWith("/stream")){
      val key=getSharedPreferences("ui",MODE_PRIVATE).getString("audius_key","").orEmpty().trim()
-     if(key.isNotBlank()&&uri.getQueryParameter("api_key")==null)return spec.withUri(uri.buildUpon().appendQueryParameter("api_key",key).build())
+     val path=uri.path.orEmpty()
+     val now=android.os.SystemClock.elapsedRealtime()
+     alternateStreams.entries.removeAll{it.value<=now}
+     val target=uri.buildUpon().apply{if((alternateStreams[path]?:0L)>now)authority("discoveryprovider.audius.co");if(key.isNotBlank()&&uri.getQueryParameter("api_key")==null)appendQueryParameter("api_key",key)}.build()
+     return spec.withUri(target)
     }
     return spec
    }
@@ -56,7 +61,9 @@ class PlaybackService:MediaLibraryService(){
     val error=generateSequence<Throwable>(info.exception){it.cause}.filterIsInstance<androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException>().firstOrNull()
     if(uri.host=="api.audius.co"&&error!=null){
      val retryAfter=error.headerFields.entries.firstOrNull{it.key.equals("Retry-After",ignoreCase=true)}?.value?.firstOrNull()
-     return AudiusNetwork.retryDelay(error.responseCode,AudiusNetwork.retryAfter(retryAfter),info.errorCount)?:C.TIME_UNSET
+     val delay=AudiusNetwork.retryDelay(error.responseCode,AudiusNetwork.retryAfter(retryAfter),info.errorCount)
+     if(delay!=null&&error.responseCode in setOf(502,503,504)&&uri.path.orEmpty().matches(Regex("/v1/tracks/[A-Za-z0-9_-]+/stream")))alternateStreams[uri.path.orEmpty()]=android.os.SystemClock.elapsedRealtime()+60_000L
+     return delay?:C.TIME_UNSET
     }
     return super.getRetryDelayMsFor(info)
    }
