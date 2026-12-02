@@ -56,12 +56,20 @@ object Rules{
  fun canSave(t:Track)=https(t.sourcePage)&&when(t.source){
   "Jamendo"->https(t.downloadUrl)
   "Openverse","Wikimedia Commons"->licensed(t.license)&&https(t.uri)
+  "Internet Archive"->archiveLicense(t.licenseUrl)==t.license&&licensed(t.license)&&https(t.uri)&&archiveAudioName(t.uri)&&t.uri.startsWith("https://archive.org/download/")
   else->false
  }
  fun supportedAudio(mime:String,url:String):Boolean{
   val ext=url.substringBefore('?').substringBefore('#').substringAfterLast('.',"").lowercase(java.util.Locale.ROOT)
   val type=mime.substringBefore(';').trim().lowercase(java.util.Locale.ROOT)
   return ext in setOf("mp3","mp2","ogg","oga","opus","flac","wav","m4a","m4b","aac","adts","webm","mka","mp4","amr","awb","ac3","ec3","eac3","mid","midi","ts","m3u8","mpd")&&type !in setOf("audio/speex","audio/x-speex","text/html","application/json")
+ }
+ fun archiveAudioName(name:String):Boolean=name.substringBefore('?').substringBefore('#').substringAfterLast('.',"").lowercase(java.util.Locale.ROOT) in setOf("mp3","ogg","oga","opus","flac","wav","m4a","aac","mid","midi","mp2")
+ fun archiveLicense(url:String):String?{
+  val u=url.trim().lowercase(java.util.Locale.ROOT)
+  if(u.matches(Regex("https?://creativecommons\\.org/publicdomain/(zero|mark)/1\\.0/?")))return if(u.contains("/zero/"))"cc0" else "pdm"
+  if(!u.matches(Regex("https?://creativecommons\\.org/licenses/(by|by-sa|by-nc|by-nc-sa|by-nd|by-nc-nd)/[1-4]\\.[0-9]/?")))return null
+  return u.substringAfter("/licenses/").substringBefore('/')
  }
  fun commonsLicense(name:String,url:String):String?{
   val n=name.trim().lowercase(java.util.Locale.ROOT)

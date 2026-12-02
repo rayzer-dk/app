@@ -182,7 +182,7 @@ class MainActivity:AppCompatActivity(){
  private fun load(force:Boolean=false){
   val token=++generation;val t=tab;val q=query;val cat=category;val col=collection;val selectedProvider=provider
   pageBusy=true;nextCursor=null;pageProvider="";displayed=emptyList();adapter?.submitList(emptyList());morePage.visibility=View.GONE
-  titleView.text=when(t){"music"->if(q.isBlank())"Музыка · "+when(selectedProvider){"audius"->"Audius";"openverse"->"Openverse";"commons"->"Commons";"jamendo"->"Jamendo";else->"Автовыбор"} else q;"radio"->if(q.isBlank())"Интернет-радио" else q;else->when(col){"local"->"Моя музыка";"favorites"->"Избранное";"history"->"История";"downloads"->"Загрузки";else->col.removePrefix("list:")}}
+  titleView.text=when(t){"music"->if(q.isBlank())"Музыка · "+when(selectedProvider){"audius"->"Audius";"openverse"->"Openverse";"commons"->"Commons";"jamendo"->"Jamendo";"archive"->"Internet Archive";else->"Автовыбор"} else q;"radio"->if(q.isBlank())"Интернет-радио" else q;else->when(col){"local"->"Моя музыка";"favorites"->"Избранное";"history"->"История";"downloads"->"Загрузки";else->col.removePrefix("list:")}}
   status.text="Загрузка…"
   val pool=if(t=="library")io else network
   pool.execute{
@@ -253,15 +253,19 @@ class MainActivity:AppCompatActivity(){
   choice(c,"Сохранить",R.drawable.lucide_check){prefs.edit().putString("audius_key",audius.text?.toString()?.trim().orEmpty()).putString("jamendo_client",jamendo.text?.toString()?.trim().orEmpty()).apply();d.dismiss();load(true)}
  }
  private fun sources(){val(d,c)=dialog("Источники музыки")
-  for((key,name) in listOf("auto" to "Автоматический выбор","audius" to "Audius · поток нестабилен","openverse" to "Openverse · слушать и скачать","commons" to "Commons · слушать и скачать","jamendo" to "Jamendo · требуется Client ID"))choice(c,name,if(key==provider)R.drawable.lucide_check else R.drawable.lucide_music){provider=key;prefs.edit().putString("provider",key).apply();d.dismiss();load()}
+  for((key,name) in listOf("auto" to "Автоматический выбор","audius" to "Audius · поток нестабилен","openverse" to "Openverse · слушать и скачать","commons" to "Commons · слушать и скачать","jamendo" to "Jamendo · требуется Client ID","archive" to "Internet Archive · открытые лицензии"))choice(c,name,if(key==provider)R.drawable.lucide_check else R.drawable.lucide_music){provider=key;prefs.edit().putString("provider",key).apply();d.dismiss();load()}
   if(catalogNotice.isNotBlank())wide(c,label(catalogNotice,12,muted),8)
   choice(c,"Zaycev.NET · веб-плеер",R.drawable.lucide_music){d.dismiss();webPlayer("zaycev")}
   choice(c,"Z3.FM · веб-плеер",R.drawable.lucide_music){d.dismiss();webPlayer("z3")}
   choice(c,"Jamendo · веб-плеер",R.drawable.lucide_music){d.dismiss();webPlayer("jamendo")}
+  wide(c,label("Украинские и русскоязычные сайты",12,muted,true),4)
+  choice(c,"PisniUA · сайт",R.drawable.lucide_external){open("https://pisniua.com/")}
+  choice(c,"Музпортал · сайт",R.drawable.lucide_external){open("https://muzportal.net/")}
+  choice(c,"SoundCloud · сайт",R.drawable.lucide_external){open("https://soundcloud.com/")}
   choice(c,"Настройка API Audius и Jamendo",R.drawable.lucide_settings){d.dismiss();sourceKeys()}
-  wide(c,label("Веб-плееры используют интерфейс сайта. Фоновая работа и загрузки зависят от самого сайта.",12,muted),4)
+  wide(c,label("Internet Archive: только записи с явной открытой лицензией. PisniUA, Музпортал и SoundCloud открываются в браузере; прямой API не подключён.",12,muted),4)
  }
- private fun genres(){val(d,c)=dialog("Жанры и подборки");val modes=if(tab=="radio")listOf("all" to "Популярные станции","pop" to "Поп","rock" to "Рок","jazz" to "Джаз","electronic" to "Электронная","classical" to "Классика")else listOf("all" to "Популярное","new" to "Новинки Audius","rock" to "Рок","jazz" to "Джаз","electronic" to "Электронная","classic" to "Классика")
+ private fun genres(){val(d,c)=dialog("Жанры и подборки");val modes=if(tab=="radio")listOf("all" to "Популярные станции","pop" to "Поп","rock" to "Рок","jazz" to "Джаз","electronic" to "Электронная","classical" to "Классика")else listOf("all" to "Популярное","new" to "Новинки","uk" to "Украинская музыка","ru" to "Русскоязычная музыка","international" to "Зарубежная музыка","rock" to "Рок","jazz" to "Джаз","electronic" to "Электронная","classic" to "Классика")
   for((key,name) in modes)choice(c,name,if(key==category)R.drawable.lucide_check else R.drawable.lucide_music){category=key;query="";d.dismiss();load()}
   if(tab=="radio"){choice(c,"Зайцев.FM · найти станции",R.drawable.lucide_radio){query="Zaycev";category="all";d.dismiss();load()};choice(c,"Зайцев.FM · сайт",R.drawable.lucide_external){open("https://www.zaycev.fm/")}}
   choice(c,"Открыть Z3.FM в браузере",R.drawable.lucide_external){open("https://z3.fm/")}
@@ -310,7 +314,7 @@ class MainActivity:AppCompatActivity(){
  private fun queue(){val(d,c)=dialog("Очередь");val p=controller?:return;for(i in 0 until p.mediaItemCount){val item=p.getMediaItemAt(i);choice(c,(if(i==p.currentMediaItemIndex)"Сейчас: " else "")+item.mediaMetadata.title?.toString().orEmpty(),R.drawable.lucide_music){p.seekTo(i,0);p.play();d.dismiss()}}}
  private fun sleep(){val(d,c)=dialog("Таймер сна");for(minutes in listOf(0,15,30,45,60,90,120))choice(c,if(minutes==0)"Выключить" else "$minutes мин",R.drawable.lucide_clock){controller?.sendCustomCommand(SessionCommand("dk.musicday.SLEEP",Bundle.EMPTY),Bundle().apply{putInt("minutes",minutes)});d.dismiss();toast(if(minutes==0)"Таймер выключен" else "Остановка через $minutes мин")}}
  private fun settings(){val(d,c)=dialog("Настройки");choice(c,if(dark)"Светлая тема" else "Тёмная тема",if(dark)R.drawable.lucide_sun else R.drawable.lucide_moon){prefs.edit().putBoolean("dark",!dark).apply();d.dismiss();render()};choice(c,"Добавить музыку с телефона",R.drawable.lucide_plus){d.dismiss();importFiles.launch(arrayOf("audio/*"))};choice(c,"Z3.FM · веб-плеер",R.drawable.lucide_music){d.dismiss();webPlayer("z3")};choice(c,"Источники музыки",R.drawable.lucide_library){d.dismiss();sources()};choice(c,"Radio Browser · источник",R.drawable.lucide_external){open("https://www.radio-browser.info/")};choice(c,if(prefs.getBoolean("wifi_download",false))"Загрузки: только Wi-Fi" else "Загрузки: Wi-Fi и мобильная сеть",R.drawable.lucide_download){prefs.edit().putBoolean("wifi_download",!prefs.getBoolean("wifi_download",false)).apply();d.dismiss();settings()};choice(c,"Остановить воспроизведение",R.drawable.lucide_pause){controller?.pause();controller?.stop();d.dismiss()}
-  wide(c,label("MusicDay 0.1.6 · Media3 / Material 3\nВоспроизведение в фоне только по необходимости. Z3.FM пока открывается в браузере.",12,muted),4)}
+  wide(c,label("MusicDay 0.1.7 · Media3 / Material 3\nВоспроизведение в фоне только по необходимости. Z3.FM пока открывается в браузере.",12,muted),4)}
  private fun updatePlayer(){
   if(!::miniTitle.isInitialized)return;val p=controller;val md=p?.mediaMetadata
   val title=md?.title?.toString()?.takeIf{it.isNotBlank()}?:"Нет воспроизведения";val artist=md?.artist?.toString().orEmpty()

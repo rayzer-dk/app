@@ -2,7 +2,7 @@ plugins { id("com.android.application"); id("org.jetbrains.kotlin.android"); id(
 android {
  namespace="dk.musicday.app"
  compileSdk=35
- defaultConfig { applicationId="dk.musicday.app"; minSdk=26; targetSdk=35; versionCode=7; versionName="0.1.6" }
+ defaultConfig { applicationId="dk.musicday.app"; minSdk=26; targetSdk=35; versionCode=8; versionName="0.1.7" }
  compileOptions { sourceCompatibility=JavaVersion.VERSION_17; targetCompatibility=JavaVersion.VERSION_17 }
  buildTypes { release { isMinifyEnabled=false } }
 }

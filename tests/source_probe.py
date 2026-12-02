@@ -68,3 +68,17 @@ def page_probe():
 report.append(page_probe())
 pathlib.Path("source-report.json").write_text(json.dumps(report,indent=2),encoding="utf-8")
 print(json.dumps(report[-1],indent=2))
+
+# Public Archive search and metadata; no copyrighted media downloaded.
+def archive_probe():
+    from urllib.parse import urlencode
+    query="mediatype:audio AND licenseurl:* AND (title:\"Ukrainian music\" OR subject:\"Ukrainian music\" OR creator:\"Ukrainian music\")"
+    url="https://archive.org/advancedsearch.php?"+urlencode({"q":query,"fl[]":"identifier","rows":5,"page":1,"output":"json"})
+    try:
+        req=urllib.request.Request(url,headers={"User-Agent":"MusicDay/0.1.7 (Android; https://github.com/rayzer-dk/app)"})
+        with urllib.request.urlopen(req,timeout=12) as res: obj=json.load(res)["response"]
+        return {"source":"internet-archive","matches":obj.get("numFound"),"rows":len(obj.get("docs",[]))}
+    except Exception as e: return {"source":"internet-archive","error":type(e).__name__+": "+str(e)[:160]}
+report.append(archive_probe())
+pathlib.Path("source-report.json").write_text(json.dumps(report,indent=2),encoding="utf-8")
+print(json.dumps(report[-1],indent=2))

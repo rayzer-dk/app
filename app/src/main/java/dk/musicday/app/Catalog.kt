@@ -21,7 +21,7 @@ object Catalog{
  private val lock=Any()
  private fun enc(s:String)=URLEncoder.encode(s.take(120),"UTF-8")
  private fun JSONObject.str(k:String)=optString(k,"").takeUnless{it=="null"}.orEmpty()
- private fun get(url:String):String=client.newCall(Request.Builder().url(url).header("User-Agent","MusicDay/0.1.6 (Android; https://github.com/rayzer-dk/app)").header("Accept","application/json").build()).execute().use{r->
+ private fun get(url:String):String=client.newCall(Request.Builder().url(url).header("User-Agent","MusicDay/0.1.7 (Android; https://github.com/rayzer-dk/app)").header("Accept","application/json").build()).execute().use{r->
   if(!r.isSuccessful)throw CatalogHttp(r.code)
   val body=r.body?:throw IOException("Пустой ответ")
   val value=body.string()
@@ -48,17 +48,17 @@ object Catalog{
   old.drop(23).forEach{edit.remove(it.key)};edit.apply()
  }
  fun search(c:Context,source:String,q:String,mode:String,provider:String="auto",force:Boolean=false,cursor:String?=null):CatalogResult=synchronized(lock){
-  val key="v3|$source|$provider|${q.trim().lowercase(Locale.ROOT)}|$mode|${cursor.orEmpty()}";val now=System.currentTimeMillis()
+  val key="v4|$source|$provider|${q.trim().lowercase(Locale.ROOT)}|$mode|${cursor.orEmpty()}";val now=System.currentTimeMillis()
   val previous=cache[key]?:readDisk(c,key)
   if(!force&&previous!=null&&now-previous.at<300000)return@synchronized CatalogResult(previous.rows,provider=previous.provider,next=previous.next)
-  val order=if(source=="radio")listOf("radio") else when(provider){"audius"->listOf("audius");"openverse"->listOf("openverse");"commons"->listOf("commons");"jamendo"->listOf("jamendo");else->listOf("openverse","commons","audius")}
+  val order=if(source=="radio")listOf("radio") else when(provider){"audius"->listOf("audius");"openverse"->listOf("openverse");"commons"->listOf("commons");"jamendo"->listOf("jamendo");"archive"->listOf("archive");else->listOf("openverse","commons","archive","audius")}
   val notes=mutableListOf<String>();var successfulEmpty=false
   for(p in order){
-   val name=when(p){"audius"->"Audius";"openverse"->"Openverse";"commons"->"Wikimedia Commons";"jamendo"->"Jamendo";else->"Radio Browser"}
+   val name=when(p){"audius"->"Audius";"openverse"->"Openverse";"commons"->"Wikimedia Commons";"jamendo"->"Jamendo";"archive"->"Internet Archive";else->"Radio Browser"}
    val wait=cooldown[p]
    if(wait!=null&&now<wait.first){notes.add("$name: ${wait.second}");continue}
    try{
-    val page=when(p){"audius"->audius(q,mode,cursor);"openverse"->openverse(q,mode,cursor);"commons"->commons(q,mode,cursor);"jamendo"->jamendo(c,q,mode,cursor);else->radio(q,mode,cursor)};val rows=page.rows
+    val page=when(p){"audius"->audius(q,mode,cursor);"openverse"->openverse(q,mode,cursor);"commons"->commons(q,mode,cursor);"jamendo"->jamendo(c,q,mode,cursor);"archive"->archive(q,mode,cursor);else->radio(q,mode,cursor)};val rows=page.rows
     if(rows.isEmpty()&&cursor==null&&page.next==null){successfulEmpty=true;notes.add("$name: нет результатов");continue}
     val item=Cached(now,rows,p,page.next);cache[key]=item;writeDisk(c,key,item);cooldown.remove(p)
     return@synchronized CatalogResult(rows,notes.joinToString(" · "),p,page.next)
@@ -68,10 +68,10 @@ object Catalog{
   if(successfulEmpty)return@synchronized CatalogResult(emptyList(),notes.joinToString(" · "))
   throw IOException(notes.joinToString(" · ").ifBlank{"Источники недоступны"})
  }
- private fun keyword(q:String,mode:String)=q.trim().ifBlank{when(mode){"rock"->"rock";"jazz"->"jazz";"electronic"->"electronic";"classic","classical"->"classical";"pop"->"pop";"new"->"music";else->"music"}}
+ private fun keyword(q:String,mode:String)=if(q.isNotBlank()&&mode in setOf("uk","ru"))q.trim()+" "+(if(mode=="uk")"Ukrainian" else "Russian") else q.trim().ifBlank{when(mode){"rock"->"rock";"jazz"->"jazz";"electronic"->"electronic";"classic","classical"->"classical";"pop"->"pop";"new"->"music";"uk"->"Ukrainian music";"ru"->"Russian music";"international"->"international music";else->"music"}}
  private fun audius(q:String,mode:String,cursor:String?):Page{
   val base="https://api.audius.co/v1/tracks/"
-  val path=if(q.isNotBlank())"search?query="+enc(q)+"&limit=30" else if(mode=="new")"latest?limit=30" else if(mode=="all")"trending?limit=30" else "search?query="+enc(keyword(q,mode))+"&limit=30"
+  val path=if(q.isNotBlank())"search?query="+enc(keyword(q,mode))+"&limit=30" else if(mode=="new")"latest?limit=30" else if(mode=="all")"trending?limit=30" else "search?query="+enc(keyword(q,mode))+"&limit=30"
   val offset=Paging.offset(cursor);val obj=JSONObject(get(base+path+"&app_name=MusicDay&offset="+offset));return Page(parseAudius(obj),Paging.nextOffset(offset,obj.optJSONArray("data")?.length()?:0,30))
  }
  internal fun parseAudius(obj:JSONObject):List<Track>{
@@ -120,7 +120,7 @@ object Catalog{
  private fun jamendo(context:Context,q:String,mode:String,cursor:String?):Page{
   val key=context.getSharedPreferences("ui",Context.MODE_PRIVATE).getString("jamendo_client","").orEmpty().trim()
   if(key.isBlank())throw IOException("Укажите собственный Jamendo Client ID в настройках источников")
-  val search=if(q.isNotBlank())"&search="+enc(q) else if(mode!="all"&&mode!="new")"&tags="+enc(keyword(q,mode)) else if(mode=="new")"&order=releasedate_desc" else "&order=popularity_week"
+  val language=if(mode in setOf("uk","ru"))"&lang="+mode else "";val search=(if(q.isNotBlank())"&search="+enc(q) else if(mode in setOf("uk","ru","international"))"&order=popularity_week" else if(mode!="all"&&mode!="new")"&tags="+enc(keyword(q,mode)) else if(mode=="new")"&order=releasedate_desc" else "&order=popularity_week")+language
   val offset=Paging.offset(cursor);val data=JSONObject(get("https://api.jamendo.com/v3.0/tracks/?client_id="+enc(key)+"&format=json&limit=30&offset=$offset&audioformat=mp31&audiodlformat=mp32&imagesize=300"+search))
   val headers=data.optJSONObject("headers")
   if(headers?.str("status")!="success")throw IOException("Jamendo API: код "+(headers?.optInt("code")?:-1))
@@ -136,6 +136,46 @@ object Catalog{
   }.distinctBy{it.id}
   return Page(rows,Paging.nextOffset(offset,arr.length(),30))
  }
+ private fun archive(q:String,mode:String,cursor:String?):Page{
+  val page=Paging.page(cursor);val size=5
+  val term=keyword(q,mode).replace(Regex("[^\\p{L}\\p{N} ._-]")," ").trim().take(100).ifBlank{"music"}
+  val query="mediatype:audio AND licenseurl:* AND (title:\"$term\" OR subject:\"$term\" OR creator:\"$term\")"
+  val sort=if(mode=="new")"addeddate desc" else "downloads desc"
+  val url="https://archive.org/advancedsearch.php?q="+encLong(query)+"&fl%5B%5D=identifier&rows=$size&page=$page&sort%5B%5D="+encLong(sort)+"&output=json"
+  val response=JSONObject(get(url)).optJSONObject("response")?:throw IOException("Internet Archive: нет response")
+  val docs=response.optJSONArray("docs")?:JSONArray()
+  val rows=mutableListOf<Track>();var failed=0
+  for(i in 0 until docs.length()){
+   val id=docs.optJSONObject(i)?.str("identifier")?.takeIf{it.matches(Regex("[A-Za-z0-9._-]{1,150}"))&&it!="."&&it!=".."}?:continue
+   try{
+    val item=JSONObject(get("https://archive.org/metadata/"+id))
+    val meta=item.optJSONObject("metadata")?:continue
+    if(meta.str("mediatype")!="audio"||meta.str("access-restricted-item")=="true"||meta.str("is_dark")=="true"||item.optBoolean("is_dark",false))continue
+    val licenseUrl=meta.str("licenseurl")
+    val license=Rules.archiveLicense(licenseUrl)?:continue
+    val files=item.optJSONArray("files")?:continue
+    // Prefer original audio; do not list every encoded derivative of the same recording.
+    val candidates=(0 until files.length()).mapNotNull{files.optJSONObject(it)}.filter{file->
+     val name=file.str("name")
+     !file.optBoolean("private",false)&&file.str("private")!="true"&&name.isNotBlank()&&name.length<500&&name.split('/').none{it==".."||it=="."}&&Rules.archiveAudioName(name)
+    }
+    val originals=candidates.filter{it.str("source")=="original"}
+    val chosen=(originals.ifEmpty{candidates}).distinctBy{it.str("name").substringBeforeLast('.').lowercase(Locale.ROOT)}.take(5)
+    for(file in chosen){
+     val name=file.str("name");val encoded=name.split('/').joinToString("/"){encLong(it).replace("+","%20")}
+     val uri="https://archive.org/download/$id/$encoded"
+     val title=file.str("title").ifBlank{if(chosen.size==1)meta.str("title") else name.substringBeforeLast('.')}.ifBlank{name}
+     val artist=file.str("artist").ifBlank{meta.str("creator")}.take(200)
+     rows.add(Track("archive:$id:$name",title,artist,uri,"Internet Archive","https://archive.org/services/img/$id",license,"https://archive.org/details/$id",licenseUrl))
+    }
+   }catch(e:CatalogHttp){if(e.code==429||e.code==403)throw e;failed++}
+   catch(e:Exception){failed++}
+  }
+  if(docs.length()>0&&failed==docs.length())throw IOException("Internet Archive: метаданные недоступны")
+  val next=Paging.nextPage(page,((response.optLong("numFound",0)+size-1)/size).coerceAtMost(100L).toInt())
+  return Page(rows.distinctBy{it.id},next)
+ }
+ private fun encLong(s:String)=URLEncoder.encode(s,"UTF-8")
  private fun radio(q:String,mode:String,cursor:String?):Page{
   val offset=Paging.offset(cursor);val args="hidebroken=true&limit=40&offset=$offset&order=clickcount&reverse=true"+if(q.isNotBlank())"&name="+enc(q) else if(mode!="all")"&tag="+enc(mode) else ""
   var error:Exception?=null
