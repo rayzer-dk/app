@@ -37,7 +37,7 @@ class PlaybackService:MediaLibraryService(){
  private fun <T> task(block:()->T):ListenableFuture<T>{val future=SettableFuture.create<T>();io.execute{try{future.set(block())}catch(e:Exception){future.setException(e)}};return future}
  override fun onCreate(){
   super.onCreate()
-  val http=androidx.media3.datasource.DefaultHttpDataSource.Factory().setUserAgent("MusicDay/0.1.8 (Android; https://github.com/rayzer-dk/app)").setConnectTimeoutMs(8000).setReadTimeoutMs(15000).setAllowCrossProtocolRedirects(false)
+  val http=androidx.media3.datasource.DefaultHttpDataSource.Factory().setUserAgent("MusicDay/0.1.9 (Android; https://github.com/rayzer-dk/app)").setConnectTimeoutMs(8000).setReadTimeoutMs(15000).setAllowCrossProtocolRedirects(false)
   val upstream=androidx.media3.datasource.DefaultDataSource.Factory(this,http)
   val resolver=androidx.media3.datasource.ResolvingDataSource.Factory(upstream,object:androidx.media3.datasource.ResolvingDataSource.Resolver{
    override fun resolveDataSpec(spec:androidx.media3.datasource.DataSpec):androidx.media3.datasource.DataSpec{
@@ -50,7 +50,18 @@ class PlaybackService:MediaLibraryService(){
    }
   })
   val renderers=androidx.media3.exoplayer.DefaultRenderersFactory(this).setEnableDecoderFallback(true).setExtensionRendererMode(androidx.media3.exoplayer.DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
-  player=ExoPlayer.Builder(this,renderers).setMediaSourceFactory(androidx.media3.exoplayer.source.DefaultMediaSourceFactory(resolver)).build()
+  val errorPolicy=object:androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy(){
+   override fun getRetryDelayMsFor(info:androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy.LoadErrorInfo):Long{
+    val uri=info.loadEventInfo.dataSpec.uri
+    val error=generateSequence<Throwable>(info.exception){it.cause}.filterIsInstance<androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException>().firstOrNull()
+    if(uri.host=="api.audius.co"&&error!=null){
+     val retryAfter=error.headerFields.entries.firstOrNull{it.key.equals("Retry-After",ignoreCase=true)}?.value?.firstOrNull()
+     return AudiusNetwork.retryDelay(error.responseCode,AudiusNetwork.retryAfter(retryAfter),info.errorCount)?:C.TIME_UNSET
+    }
+    return super.getRetryDelayMsFor(info)
+   }
+  }
+  player=ExoPlayer.Builder(this,renderers).setMediaSourceFactory(androidx.media3.exoplayer.source.DefaultMediaSourceFactory(resolver).setLoadErrorHandlingPolicy(errorPolicy)).build()
   player.setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(),true)
   player.setHandleAudioBecomingNoisy(true)
   player.setWakeMode(C.WAKE_MODE_NETWORK)
