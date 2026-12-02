@@ -65,7 +65,7 @@ internal object PublicMusicCatalog {
  }
  fun load(key:String,query:String,mode:String,cursor:String?):PublicCatalogPage{
   val s=sources.getValue(key);val page=Paging.page(cursor);val url=pageUrl(s,mode,page)
-  val req=Request.Builder().url(url).header("User-Agent","MusicDay/0.2.0 (Android; https://github.com/rayzer-dk/app)").header("Accept","text/html").build()
+  val req=Request.Builder().url(url).header("User-Agent","MusicDay/0.2.1 (Android; https://github.com/rayzer-dk/app)").header("Accept","text/html").build()
   return CatalogRedirect.execute(client,req,setOf(s.host,"www."+s.host)).use{r->
    if(!r.isSuccessful)throw CatalogHttp(r.code,AudiusNetwork.retryAfter(r.header("Retry-After")))
    val b=r.body?:throw IOException("Пустой ответ")
