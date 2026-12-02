@@ -1,8 +1,9 @@
 plugins { id("com.android.application"); id("com.google.devtools.ksp") }
+val sdk = providers.gradleProperty("musicdaySdk").map(String::toInt).orElse(37)
 android {
  namespace="dk.musicday.app"
- compileSdk=37
- defaultConfig { applicationId="dk.musicday.app"; minSdk=26; targetSdk=37; versionCode=3; versionName="0.1.2" }
+ compileSdk=sdk.get()
+ defaultConfig { applicationId="dk.musicday.app"; minSdk=26; targetSdk=sdk.get(); versionCode=3; versionName="0.1.2" }
  compileOptions { sourceCompatibility=JavaVersion.VERSION_17; targetCompatibility=JavaVersion.VERSION_17 }
  buildTypes { release { isMinifyEnabled=false } }
 }

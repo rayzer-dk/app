@@ -17,22 +17,28 @@ jobs:
           java-version: '17'
       - name: Android SDK
         run: |
+          set -e
           SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
           echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
-          if [ ! -f "$SDK/platforms/android-37/android.jar" ] || [ ! -x "$SDK/build-tools/37.0.0/apksigner" ]; then
-            "$SDK/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK" 'platforms;android-37' 'build-tools;37.0.0'
-          fi
+          MANAGER="$SDK/cmdline-tools/latest/bin/sdkmanager"
+          "$MANAGER" --list > /tmp/musicday-sdk-list.txt
+          API=37
+          if [ ! -f "$SDK/platforms/android-37/android.jar" ] && ! grep -Eq '^[[:space:]]*platforms;android-37[[:space:]]*\|' /tmp/musicday-sdk-list.txt; then API=36; fi
+          echo "MUSICDAY_API=$API" >> "$GITHUB_ENV"
+          echo "Compile/target API: $API" >> "$GITHUB_STEP_SUMMARY"
+          "$MANAGER" --sdk_root="$SDK" "platforms;android-$API" 'build-tools;36.0.0'
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '9.6.0'
-      - run: gradle --no-daemon :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
+      - run: gradle --no-daemon -PmusicdaySdk=$MUSICDAY_API :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
       - name: Verify APK
         run: |
           APK=app/build/outputs/apk/debug/app-debug.apk
-          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --verbose "$APK"
-          "$ANDROID_HOME/build-tools/37.0.0/aapt" dump badging "$APK" | grep "package: name='dk.musicday.app' versionCode='3' versionName='0.1.2'"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose "$APK"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$APK" | grep "package: name='dk.musicday.app' versionCode='3' versionName='0.1.2'"
           mkdir -p dist
           cp "$APK" dist/MusicDay_Android_v0.1.2.apk
+          echo "$MUSICDAY_API" > dist/SDK.txt
           cd dist && sha256sum MusicDay_Android_v0.1.2.apk > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
