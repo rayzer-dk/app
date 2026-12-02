@@ -1,0 +1,45 @@
+package dk.musicday.app
+
+import android.app.DownloadManager
+import android.content.Context
+import android.net.Uri
+import android.os.Environment
+import java.util.UUID
+
+object Downloads{
+ private fun state(c:Context)=c.getSharedPreferences("downloads",Context.MODE_PRIVATE)
+ private fun manager(c:Context)=c.getSystemService(DownloadManager::class.java)
+ @Synchronized fun enqueue(c:Context,t:Track,wifiOnly:Boolean):Long{
+  require(Rules.canSave(t)){"Загрузка доступна только для открыто лицензированного источника"}
+  val p=state(c);val dm=manager(c)
+  val existing=p.all.entries.firstOrNull{it.value==t.id}?.key?.toLongOrNull()
+  if(existing!=null){
+   val active=dm.query(DownloadManager.Query().setFilterById(existing)).use{cur->cur.moveToFirst()&&cur.getInt(cur.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))!=DownloadManager.STATUS_FAILED}
+   if(active)return existing
+   p.edit().remove(existing.toString()).apply()
+  }
+  val dao=Library.of(c).dao()
+  if(dao.local().any{it.id=="download:"+t.id})error("Композиция уже сохранена")
+  dao.remember(t)
+  val ext=Uri.parse(t.uri).lastPathSegment?.substringAfterLast('.', "audio")?.lowercase()?.takeIf{it in setOf("mp3","ogg","oga","wav","flac","m4a","opus","aac")}?: "audio"
+  val filename=t.title.replace(Regex("[^\\p{L}\\p{N} ._-]"),"_").take(80).ifBlank{"MusicDay"}+"-"+UUID.randomUUID().toString().take(8)+"."+ext
+  val request=DownloadManager.Request(Uri.parse(t.uri)).setTitle(t.title).setDescription(t.artist.ifBlank{"MusicDay · "+t.license}).setAllowedOverMetered(!wifiOnly).setAllowedOverRoaming(false).setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED).setDestinationInExternalFilesDir(c,Environment.DIRECTORY_MUSIC,filename)
+  val id=dm.enqueue(request);p.edit().putString(id.toString(),t.id).apply();return id
+ }
+ @Synchronized fun sync(c:Context):Int{
+  val p=state(c);val dm=manager(c);val dao=Library.of(c).dao();var count=0
+  for((key,value) in p.all){
+   val id=key.toLongOrNull()?:continue;val original=value as? String?:continue
+   dm.query(DownloadManager.Query().setFilterById(id)).use{cur->
+    if(!cur.moveToFirst()){p.edit().remove(key).apply();return@use}
+    when(cur.getInt(cur.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))){
+     DownloadManager.STATUS_SUCCESSFUL->{val uri=dm.getUriForDownloadedFile(id);val track=dao.track(original)
+      if(uri!=null&&track!=null){val mime=dm.getMimeTypeForDownloadedFile(id).orEmpty();if(!mime.contains("text/html",true)&&!mime.contains("application/json",true)){dao.remember(track.copy(id="download:"+track.id,uri=uri.toString(),source="Офлайн",local=true));count++}else dm.remove(id)}
+      p.edit().remove(key).apply()
+     }
+     DownloadManager.STATUS_FAILED->p.edit().remove(key).apply()
+    }
+   }
+  };return count
+ }
+}

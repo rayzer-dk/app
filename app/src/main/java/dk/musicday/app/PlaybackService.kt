@@ -25,6 +25,13 @@ class PlaybackService:MediaLibraryService(){
  private val timer=Runnable{player.pause();sleepEnd=0;updateWidget()}
  private val sleepCommand=SessionCommand("dk.musicday.SLEEP",android.os.Bundle.EMPTY)
  private val dao get()=Library.of(this).dao()
+ private val resumePrefs get()=getSharedPreferences("playback",MODE_PRIVATE)
+ private var widgetSignature=""
+ private fun persist(){
+  if(!::player.isInitialized||player.mediaItemCount==0)return
+  val list=org.json.JSONArray();for(i in 0 until player.mediaItemCount)list.put(player.getMediaItemAt(i).mediaId)
+  resumePrefs.edit().putString("queue",list.toString()).putInt("index",player.currentMediaItemIndex).putLong("position",player.currentPosition.coerceAtLeast(0)).apply()
+ }
  private fun folder(id:String,title:String)=MediaItem.Builder().setMediaId(id).setMediaMetadata(MediaMetadata.Builder().setTitle(title).setIsBrowsable(true).setIsPlayable(false).build()).build()
  private fun <T> task(block:()->T):ListenableFuture<T>{val future=SettableFuture.create<T>();io.execute{try{future.set(block())}catch(e:Exception){future.setException(e)}};return future}
  override fun onCreate(){
@@ -37,7 +44,7 @@ class PlaybackService:MediaLibraryService(){
   session=MediaLibrarySession.Builder(this,player,object:MediaLibrarySession.Callback{
    override fun onConnect(session:MediaSession,controller:MediaSession.ControllerInfo):MediaSession.ConnectionResult{
     val result=super.onConnect(session,controller)
-    if(controller.packageName!=packageName)return result
+    if(controller.packageName!=packageName)return if(controller.isTrusted)result else MediaSession.ConnectionResult.reject()
     return MediaSession.ConnectionResult.AcceptedResultBuilder(session).setAvailableSessionCommands(result.availableSessionCommands.buildUpon().add(sleepCommand).build()).setAvailablePlayerCommands(result.availablePlayerCommands).build()
    }
    override fun onCustomCommand(session:MediaSession,controller:MediaSession.ControllerInfo,customCommand:SessionCommand,args:android.os.Bundle):ListenableFuture<SessionResult>{
@@ -56,6 +63,11 @@ class PlaybackService:MediaLibraryService(){
     val start=(page.toLong().coerceAtLeast(0)*pageSize.coerceAtLeast(1)).coerceAtMost(items.size.toLong()).toInt()
     LibraryResult.ofItemList(items.drop(start).take(pageSize.coerceIn(1,500)),params)
    }
+   override fun onPlaybackResumption(session:MediaSession,controller:MediaSession.ControllerInfo):ListenableFuture<MediaSession.MediaItemsWithStartPosition> = task{
+    val arr=org.json.JSONArray(resumePrefs.getString("queue","[]"));val oldIndex=resumePrefs.getInt("index",0);val tracks=(0 until arr.length()).mapNotNull{i->dao.track(arr.optString(i))?.let{i to it}}.filter{Rules.https(it.second.uri)||it.second.uri.startsWith("content://")}
+    require(tracks.isNotEmpty()){ "Нет сохранённой очереди" };val index=tracks.indexOfFirst{it.first==oldIndex}.coerceAtLeast(0);val position=if(tracks[index].first==oldIndex)resumePrefs.getLong("position",0).coerceAtLeast(0)else 0L
+    MediaSession.MediaItemsWithStartPosition(tracks.map{it.second.media()},index,position)
+   }
    override fun onAddMediaItems(session:MediaSession,controller:MediaSession.ControllerInfo,mediaItems:List<MediaItem>):ListenableFuture<List<MediaItem>> = task{
     mediaItems.mapNotNull{item->
      val saved=dao.track(item.mediaId)
@@ -64,13 +76,14 @@ class PlaybackService:MediaLibraryService(){
    }
   }).setSessionActivity(open).build()
   player.addListener(object:Player.Listener{
-   override fun onMediaItemTransition(mediaItem:MediaItem?,reason:Int){mediaItem?.mediaId?.let{id->io.execute{dao.played(id,System.currentTimeMillis())}};updateWidget()}
-   override fun onIsPlayingChanged(isPlaying:Boolean){updateWidget()}
-   override fun onPlaybackStateChanged(playbackState:Int){updateWidget()}
+   override fun onMediaItemTransition(mediaItem:MediaItem?,reason:Int){persist();mediaItem?.mediaId?.let{id->io.execute{dao.played(id,System.currentTimeMillis())}};updateWidget()}
+   override fun onIsPlayingChanged(isPlaying:Boolean){if(!isPlaying)persist();updateWidget()}
+   override fun onPlaybackStateChanged(playbackState:Int){if(playbackState==Player.STATE_ENDED)persist();updateWidget()}
+   override fun onPositionDiscontinuity(oldPosition:Player.PositionInfo,newPosition:Player.PositionInfo,reason:Int){persist()}
    override fun onMediaMetadataChanged(mediaMetadata:MediaMetadata){updateWidget()}
   })
  }
  override fun onGetSession(controllerInfo:MediaSession.ControllerInfo):MediaLibrarySession=session
- private fun updateWidget(){val prefs=getSharedPreferences("widget",MODE_PRIVATE);prefs.edit().putString("title",player.mediaMetadata.title?.toString()?:"MusicDay").putString("artist",player.mediaMetadata.artist?.toString()?:"").putBoolean("playing",player.isPlaying).apply();MusicWidget.updateAll(this)}
- override fun onDestroy(){handler.removeCallbacksAndMessages(null);session.release();player.release();io.shutdown();super.onDestroy()}
+ private fun updateWidget(){val signature=listOf(player.mediaMetadata.title,player.mediaMetadata.artist,player.isPlaying).joinToString("|");if(signature==widgetSignature)return;widgetSignature=signature;val prefs=getSharedPreferences("widget",MODE_PRIVATE);prefs.edit().putString("title",player.mediaMetadata.title?.toString()?:"MusicDay").putString("artist",player.mediaMetadata.artist?.toString()?:"").putBoolean("playing",player.isPlaying).apply();MusicWidget.updateAll(this)}
+ override fun onDestroy(){persist();handler.removeCallbacksAndMessages(null);session.release();player.release();io.shutdown();super.onDestroy()}
 }

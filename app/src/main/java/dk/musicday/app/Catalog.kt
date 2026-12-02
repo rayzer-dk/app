@@ -12,7 +12,7 @@ object Catalog{
  private data class Cached(val at:Long,val rows:List<Track>)
  private val cache=object:LinkedHashMap<String,Cached>(16,0.75f,true){override fun removeEldestEntry(e:MutableMap.MutableEntry<String,Cached>?)=size>24}
  private fun enc(s:String)=URLEncoder.encode(s.take(100),"UTF-8")
- private fun get(url:String):String=client.newCall(Request.Builder().url(url).header("User-Agent","MusicDay/0.1.0 (Android audio player)").header("Accept","application/json").build()).execute().use{r->if(!r.isSuccessful)throw java.io.IOException("HTTP ${r.code}");val body=r.body?:error("Пустой ответ");body.string()}
+ private fun get(url:String):String=client.newCall(Request.Builder().url(url).header("User-Agent","MusicDay/0.1.1 (Android audio player)").header("Accept","application/json").build()).execute().use{r->if(!r.isSuccessful)throw java.io.IOException("HTTP ${r.code}");val body=r.body?:error("Пустой ответ");body.string()}
  private fun JSONObject.str(k:String)=optString(k,"").takeUnless{it=="null"}.orEmpty()
  fun search(source:String,q:String,mode:String):List<Track>{
   val key="$source|${q.trim().lowercase()}|$mode";synchronized(cache){cache[key]?.let{if(System.currentTimeMillis()-it.at<300000)return it.rows}}

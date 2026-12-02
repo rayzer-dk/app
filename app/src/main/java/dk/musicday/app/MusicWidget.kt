@@ -11,7 +11,7 @@ class MusicWidget:AppWidgetProvider(){
  override fun onReceive(c:Context,i:Intent){super.onReceive(c,i);val action=i.action?:return;if(action !in setOf("dk.musicday.TOGGLE","dk.musicday.NEXT","dk.musicday.PREV"))return
   val pending=goAsync()
   val f=MediaController.Builder(c,SessionToken(c,ComponentName(c,PlaybackService::class.java))).buildAsync()
-  f.addListener({try{val p=f.get();when(action){"dk.musicday.TOGGLE"->if(p.isPlaying)p.pause() else if(p.mediaItemCount>0)p.play();"dk.musicday.NEXT"->p.seekToNextMediaItem();else->p.seekToPreviousMediaItem()}}catch(_:Exception){}finally{MediaController.releaseFuture(f);pending.finish()}},ContextCompat.getMainExecutor(c))
+  f.addListener({try{val p=f.get();when(action){"dk.musicday.TOGGLE"->if(p.playWhenReady)p.pause() else p.play();"dk.musicday.NEXT"->p.seekToNextMediaItem();else->p.seekToPreviousMediaItem()}}catch(_:Exception){}finally{MediaController.releaseFuture(f);pending.finish()}},ContextCompat.getMainExecutor(c))
  }
  companion object{
   fun updateAll(c:Context){val m=AppWidgetManager.getInstance(c);m.getAppWidgetIds(ComponentName(c,MusicWidget::class.java)).forEach{render(c,m,it)}}

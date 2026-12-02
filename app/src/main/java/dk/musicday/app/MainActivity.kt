@@ -72,41 +72,31 @@ class MainActivity:AppCompatActivity(){
  private var timeLabel:TextView?=null
  private var drag=false
  private var artKey=""
- private var pendingDownload:Track?=null
+
  private val playerListener=object:Player.Listener{
   override fun onEvents(player:Player,events:Player.Events){if(visible)updatePlayer()}
   override fun onPlayerError(error:PlaybackException){if(visible)toast("Не удалось воспроизвести: "+error.errorCodeName)}
  }
- private val progress=object:Runnable{override fun run(){if(!visible)return;updatePosition();if(controller?.isPlaying==true||sheet?.isShowing==true)ui.postDelayed(this,1000)}}
+ private val progress=object:Runnable{override fun run(){if(!visible)return;updatePosition();if(controller?.isPlaying==true&&playerTitle!=null)ui.postDelayed(this,1000)}}
  private val importFiles=registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()){uris->
   if(uris.isEmpty())return@registerForActivityResult
   uris.forEach{runCatching{contentResolver.takePersistableUriPermission(it,Intent.FLAG_GRANT_READ_URI_PERMISSION)}}
   status.text="Добавление файлов…"
   io.execute{val count=uris.count{uri->runCatching{val t=localTrack(uri);dao.remember(t);true}.getOrDefault(false)};ui.post{if(!isDestroyed){tab="library";collection="local";query="";render();toast("Добавлено: $count")}}}
  }
- private val saveFile=registerForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")){uri->
-  val t=pendingDownload;pendingDownload=null
-  if(uri==null||t==null)return@registerForActivityResult
-  network.execute{
-   val result=runCatching{
-    require(Rules.canSave(t))
-    val client=OkHttpClient.Builder().followSslRedirects(false).callTimeout(10,java.util.concurrent.TimeUnit.MINUTES).build()
-    client.newCall(Request.Builder().url(t.uri).header("User-Agent","MusicDay/0.1.0").build()).execute().use{r->
-     require(r.isSuccessful){"HTTP ${r.code}"};val body=r.body?:error("Нет файла")
-     val type=body.contentType()?.toString().orEmpty();require(!type.contains("text/html",true)){"Источник вернул веб-страницу"}
-     val len=body.contentLength();require(len<=250L*1024*1024){"Файл слишком большой"}
-     contentResolver.openOutputStream(uri,"wt")?.use{out->body.byteStream().use{input->val buf=ByteArray(32768);var count=0L;while(true){val n=input.read(buf);if(n<0)break;count+=n;require(count<=250L*1024*1024){"Лимит 250 МБ"};out.write(buf,0,n)}}}?:error("Не удалось открыть файл")
-    }
-   }
-   ui.post{if(!isDestroyed)toast(if(result.isSuccess)"Файл сохранён. Лицензия: ${t.license}" else "Ошибка сохранения: ${result.exceptionOrNull()?.message}")}
-  }
+ private val downloadEvents=object:BroadcastReceiver(){override fun onReceive(c:Context,i:Intent){if(i.action==android.app.DownloadManager.ACTION_DOWNLOAD_COMPLETE)syncDownloads()}}
+ private fun syncDownloads(){
+  io.execute{val n=runCatching{Downloads.sync(this)}.getOrDefault(0);ui.post{if(visible&&n>0){toast("Загружено: $n");if(tab=="library")load()}}}
+ }
+ private fun download(t:Track){
+  io.execute{val result=runCatching{Downloads.enqueue(this,t,prefs.getBoolean("wifi_download",false))};ui.post{if(!isDestroyed)toast(if(result.isSuccess)"Загрузка добавлена в шторку" else "Ошибка загрузки: ${result.exceptionOrNull()?.message}")}}
  }
  override fun onCreate(state:Bundle?){super.onCreate(state);tab=state?.getString("tab")?: "music";collection=state?.getString("collection")?:"local";category=state?.getString("category")?:"all";query=state?.getString("query").orEmpty();render()}
  override fun onSaveInstanceState(out:Bundle){out.putString("tab",tab);out.putString("collection",collection);out.putString("category",category);out.putString("query",query);super.onSaveInstanceState(out)}
- override fun onStart(){super.onStart();visible=true;val f=MediaController.Builder(this,SessionToken(this,ComponentName(this,PlaybackService::class.java))).buildAsync();controllerFuture=f
+ override fun onStart(){super.onStart();visible=true;ContextCompat.registerReceiver(this,downloadEvents,IntentFilter(android.app.DownloadManager.ACTION_DOWNLOAD_COMPLETE),ContextCompat.RECEIVER_EXPORTED);syncDownloads();val f=MediaController.Builder(this,SessionToken(this,ComponentName(this,PlaybackService::class.java))).buildAsync();controllerFuture=f
   f.addListener({if(controllerFuture===f&&visible)runCatching{controller=f.get();controller?.addListener(playerListener);updatePlayer()}.onFailure{toast("Плеер недоступен")}},ContextCompat.getMainExecutor(this))
  }
- override fun onStop(){visible=false;ui.removeCallbacks(progress);controller?.removeListener(playerListener);controller=null;controllerFuture?.let{MediaController.releaseFuture(it)};controllerFuture=null;super.onStop()}
+ override fun onStop(){visible=false;unregisterReceiver(downloadEvents);ui.removeCallbacks(progress);controller?.removeListener(playerListener);controller=null;controllerFuture?.let{MediaController.releaseFuture(it)};controllerFuture=null;super.onStop()}
  override fun onDestroy(){generation++;ui.removeCallbacksAndMessages(null);sheet?.dismiss();io.shutdown();network.shutdownNow();super.onDestroy()}
  private fun dp(v:Int)=(v*resources.displayMetrics.density).toInt()
  private fun c(s:String)=Color.parseColor(s)
@@ -130,7 +120,7 @@ class MainActivity:AppCompatActivity(){
  private fun open(url:String){if(!Rules.https(url))return;runCatching{startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(url)))}.onFailure{toast("Браузер недоступен")}}
  private fun render(){
   palette();screen=vertical().apply{background=GradientDrawable(GradientDrawable.Orientation.TL_BR,intArrayOf(c(if(dark)"#173440" else "#DCECEB"),bg,c(if(dark)"#101821" else "#F5F7F9")))}
-  val header=horizontal().apply{background=glass(22);setPadding(dp(14),dp(2),dp(4),dp(2))}
+  val header=horizontal().apply{background=glass(22);setPadding(dp(12),0,dp(4),0)}
   weight(header,label("MusicDay",23,fg,true));addIcon(header,R.drawable.lucide_search,"Поиск"){searchDialog()}
   addIcon(header,if(dark)R.drawable.lucide_sun else R.drawable.lucide_moon,"Переключить тему"){prefs.edit().putBoolean("dark",!dark).apply();render()}
   addIcon(header,R.drawable.lucide_settings,"Настройки"){settings()}
@@ -166,12 +156,12 @@ class MainActivity:AppCompatActivity(){
  }
  private fun load(){
   val token=++generation;val t=tab;val q=query;val cat=category;val col=collection
-  titleView.text=when(t){"music"->if(q.isBlank())"Открытая музыка" else q;"radio"->if(q.isBlank())"Интернет-радио" else q;else->when(col){"local"->"Моя музыка";"favorites"->"Избранное";"history"->"История";else->col.removePrefix("list:")}}
+  titleView.text=when(t){"music"->if(q.isBlank())"Открытая музыка" else q;"radio"->if(q.isBlank())"Интернет-радио" else q;else->when(col){"local"->"Моя музыка";"favorites"->"Избранное";"history"->"История";"downloads"->"Загрузки";else->col.removePrefix("list:")}}
   status.text="Загрузка…"
   val pool=if(t=="library")io else network
   pool.execute{
    val res=runCatching{
-    if(t=="library"){val list=when(col){"local"->dao.local();"favorites"->dao.favorites();"history"->dao.history();else->dao.items(col.removePrefix("list:"))};list.filter{q.isBlank()||it.title.contains(q,true)||it.artist.contains(q,true)}}
+    if(t=="library"){val list=when(col){"local"->dao.local();"favorites"->dao.favorites();"history"->dao.history();"downloads"->dao.local().filter{it.id.startsWith("download:")};else->dao.items(col.removePrefix("list:"))};list.filter{q.isBlank()||it.title.contains(q,true)||it.artist.contains(q,true)}}
     else Catalog.search(t,q,cat).map{row->val old=dao.track(row.id);row.copy(favorite=old?.favorite?:false,lastPlayed=old?.lastPlayed?:0,savedAt=old?.savedAt?:0)}
    }
    ui.post{if(isDestroyed||token!=generation)return@post;res.onSuccess{displayed=it;adapter?.submitList(it);status.text=if(it.isEmpty())"Нет результатов" else "${it.size} композиций · "+when(t){"music"->"Openverse";"radio"->"Radio Browser";else->"На устройстве"}}.onFailure{status.text="Источник недоступен. Нажмите обновить."}}
@@ -196,7 +186,8 @@ class MainActivity:AppCompatActivity(){
   choice(c,"Открыть Z3.FM в браузере",R.drawable.lucide_external){open("https://z3.fm/")}
  }
  private fun libraryMenu(){val(d,c)=dialog("Медиатека")
-  for((key,name,id) in listOf(Triple("local","Моя музыка",R.drawable.lucide_music),Triple("favorites","Избранное",R.drawable.lucide_heart),Triple("history","История",R.drawable.lucide_clock)))choice(c,name,id){collection=key;query="";d.dismiss();load()}
+  for((key,name,id) in listOf(Triple("local","Моя музыка",R.drawable.lucide_music),Triple("favorites","Избранное",R.drawable.lucide_heart),Triple("history","История",R.drawable.lucide_clock),Triple("downloads","Загрузки",R.drawable.lucide_download)))choice(c,name,id){collection=key;query="";d.dismiss();load()}
+  choice(c,"Системные загрузки",R.drawable.lucide_download){runCatching{startActivity(Intent(android.app.DownloadManager.ACTION_VIEW_DOWNLOADS))}.onFailure{toast("Список загрузок недоступен")}}
   choice(c,"Создать плейлист",R.drawable.lucide_plus){d.dismiss();newPlaylist()}
   io.execute{val lists=dao.playlists();ui.post{if(d.isShowing)lists.forEach{p->choice(c,p.name,R.drawable.lucide_list){collection="list:"+p.name;query="";d.dismiss();load()}}}}
  }
@@ -216,7 +207,7 @@ class MainActivity:AppCompatActivity(){
  private fun play(t:Track){val p=controller?:run{toast("Подключение плеера");return};val list=if(displayed.any{it.id==t.id})displayed else listOf(t);val index=list.indexOfFirst{it.id==t.id}.coerceAtLeast(0)
   io.execute{val result=runCatching{list.forEach{dao.remember(it)};dao.played(t.id,System.currentTimeMillis())};ui.post{if(!visible||controller!==p)return@post;result.onSuccess{p.setMediaItems(list.map{it.media()},index,0);p.prepare();p.play()}.onFailure{toast("Не удалось открыть очередь")}}}
  }
- private fun toggle(){val p=controller?:return;if(p.isPlaying)p.pause() else if(p.mediaItemCount>0){if(p.playbackState==Player.STATE_IDLE)p.prepare();p.play()}else toast("Выберите композицию")}
+ private fun toggle(){val p=controller?:return;if(p.playWhenReady)p.pause() else{if(p.mediaItemCount>0&&p.playbackState==Player.STATE_IDLE)p.prepare();p.play()}}
  private fun favorite(t:Track){io.execute{val on=dao.toggle(t);ui.post{if(!isDestroyed){toast(if(on)"Добавлено в избранное" else "Удалено из избранного");if(tab=="library")load()else{displayed=displayed.map{if(it.id==t.id)it.copy(favorite=on)else it};adapter?.submitList(displayed)}}}}}
  private fun trackMenu(t:Track){val(d,c)=dialog(t.title);wide(c,label(t.artist.ifBlank{t.source},13,muted),8)
   choice(c,if(t.favorite)"Убрать из избранного" else "В избранное",R.drawable.lucide_heart){d.dismiss();favorite(t)}
@@ -224,9 +215,10 @@ class MainActivity:AppCompatActivity(){
   if(tab=="library"&&collection.startsWith("list:"))choice(c,"Убрать из плейлиста",R.drawable.lucide_close){val name=collection.removePrefix("list:");io.execute{dao.remove(name,t.id);ui.post{d.dismiss();load()}}}
   if(Rules.https(t.sourcePage))choice(c,"Страница источника",R.drawable.lucide_external){open(t.sourcePage)}
   if(t.license.isNotBlank()){wide(c,label("Лицензия: ${t.license.uppercase()} · ${t.artist}",12,muted),4);if(Rules.https(t.licenseUrl))choice(c,"Условия лицензии",R.drawable.lucide_external){open(t.licenseUrl)}}
-  if(Rules.canSave(t))choice(c,"Сохранить файл",R.drawable.lucide_download){d.dismiss();pendingDownload=t;val ext=Uri.parse(t.uri).lastPathSegment?.substringAfterLast('.', "audio")?.takeIf{it.lowercase() in setOf("mp3","ogg","oga","wav","flac","m4a","opus","aac")}?: "audio";val filename=t.title.replace(Regex("[^\\p{L}\\p{N} ._-]"),"_").take(100)+"."+ext;saveFile.launch(filename)}
+  if(Rules.canSave(t))choice(c,"Скачать для офлайн",R.drawable.lucide_download){d.dismiss();download(t)}
  }
- private fun playerSheet(){val(d,c)=dialog("Плеер");val art=art(200);art.layoutParams=LinearLayout.LayoutParams(-1,dp(192));art.scaleType=ImageView.ScaleType.FIT_CENTER;wide(c,art,10);playerArt=art
+ private fun playerSheet(){val(d,c)=dialog("Плеер");val art=art(200);art.layoutParams=LinearLayout.LayoutParams(-1,dp(224));art.scaleType=ImageView.ScaleType.FIT_CENTER;wide(c,art,10);playerArt=art
+  var downX=0f;var downY=0f;art.setOnTouchListener{v,event->when(event.actionMasked){MotionEvent.ACTION_DOWN->{downX=event.x;downY=event.y;true};MotionEvent.ACTION_UP->{val dx=event.x-downX;val dy=event.y-downY;if(kotlin.math.abs(dx)>dp(48)&&kotlin.math.abs(dx)>kotlin.math.abs(dy)){if(dx<0)controller?.seekToNextMediaItem()else controller?.seekToPreviousMediaItem()}else v.performClick();true};else->true}};art.contentDescription="Обложка. Смахните влево или вправо для переключения трека"
   playerTitle=label("",22,fg,true);wide(c,playerTitle!!,5);playerArtist=label("",14,muted);wide(c,playerArtist!!,8)
   seek=SeekBar(theme()).apply{max=1000;progressTintList=ColorStateList.valueOf(accent);thumbTintList=ColorStateList.valueOf(accent);setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener{override fun onStartTrackingTouch(bar:SeekBar?){drag=true};override fun onProgressChanged(bar:SeekBar?,value:Int,user:Boolean){if(user){val duration=controller?.duration?:0L;if(duration>0)timeLabel?.text=Rules.duration(duration*value/1000)}};override fun onStopTrackingTouch(bar:SeekBar?){val p=controller;if(p!=null&&p.duration>0&&p.isCurrentMediaItemSeekable)p.seekTo(p.duration*(bar?.progress?:0)/1000);drag=false}})};wide(c,seek!!,4);timeLabel=label("",12,muted);wide(c,timeLabel!!,4)
   val controls=horizontal().apply{gravity=Gravity.CENTER};addIcon(controls,R.drawable.lucide_shuffle,"Случайный порядок"){controller?.let{it.shuffleModeEnabled=!it.shuffleModeEnabled;toast(if(it.shuffleModeEnabled)"Случайный порядок включён" else "Случайный порядок выключен")}};addIcon(controls,R.drawable.lucide_skipback,"Предыдущая"){controller?.seekToPreviousMediaItem()}
@@ -236,15 +228,15 @@ class MainActivity:AppCompatActivity(){
  }
  private fun queue(){val(d,c)=dialog("Очередь");val p=controller?:return;for(i in 0 until p.mediaItemCount){val item=p.getMediaItemAt(i);choice(c,(if(i==p.currentMediaItemIndex)"Сейчас: " else "")+item.mediaMetadata.title?.toString().orEmpty(),R.drawable.lucide_music){p.seekTo(i,0);p.play();d.dismiss()}}}
  private fun sleep(){val(d,c)=dialog("Таймер сна");for(minutes in listOf(0,15,30,45,60,90,120))choice(c,if(minutes==0)"Выключить" else "$minutes мин",R.drawable.lucide_clock){controller?.sendCustomCommand(SessionCommand("dk.musicday.SLEEP",Bundle.EMPTY),Bundle().apply{putInt("minutes",minutes)});d.dismiss();toast(if(minutes==0)"Таймер выключен" else "Остановка через $minutes мин")}}
- private fun settings(){val(d,c)=dialog("Настройки");choice(c,if(dark)"Светлая тема" else "Тёмная тема",if(dark)R.drawable.lucide_sun else R.drawable.lucide_moon){prefs.edit().putBoolean("dark",!dark).apply();d.dismiss();render()};choice(c,"Добавить музыку с телефона",R.drawable.lucide_plus){d.dismiss();importFiles.launch(arrayOf("audio/*"))};choice(c,"Z3.FM · сайт",R.drawable.lucide_external){open("https://z3.fm/")};choice(c,"Openverse · источник",R.drawable.lucide_external){open("https://openverse.org/")};choice(c,"Radio Browser · источник",R.drawable.lucide_external){open("https://www.radio-browser.info/")};choice(c,"Остановить воспроизведение",R.drawable.lucide_pause){controller?.stop();d.dismiss()}
-  wide(c,label("MusicDay 0.1.0 · Media3 / Material 3\nВоспроизведение в фоне только по необходимости. Z3.FM пока открывается в браузере.",12,muted),4)}
+ private fun settings(){val(d,c)=dialog("Настройки");choice(c,if(dark)"Светлая тема" else "Тёмная тема",if(dark)R.drawable.lucide_sun else R.drawable.lucide_moon){prefs.edit().putBoolean("dark",!dark).apply();d.dismiss();render()};choice(c,"Добавить музыку с телефона",R.drawable.lucide_plus){d.dismiss();importFiles.launch(arrayOf("audio/*"))};choice(c,"Z3.FM · сайт",R.drawable.lucide_external){open("https://z3.fm/")};choice(c,"Openverse · источник",R.drawable.lucide_external){open("https://openverse.org/")};choice(c,"Radio Browser · источник",R.drawable.lucide_external){open("https://www.radio-browser.info/")};choice(c,if(prefs.getBoolean("wifi_download",false))"Загрузки: только Wi-Fi" else "Загрузки: Wi-Fi и мобильная сеть",R.drawable.lucide_download){prefs.edit().putBoolean("wifi_download",!prefs.getBoolean("wifi_download",false)).apply();d.dismiss();settings()};choice(c,"Остановить воспроизведение",R.drawable.lucide_pause){controller?.pause();controller?.stop();d.dismiss()}
+  wide(c,label("MusicDay 0.1.1 · Media3 / Material 3\nВоспроизведение в фоне только по необходимости. Z3.FM пока открывается в браузере.",12,muted),4)}
  private fun updatePlayer(){
   if(!::miniTitle.isInitialized)return;val p=controller;val md=p?.mediaMetadata
   val title=md?.title?.toString()?.takeIf{it.isNotBlank()}?:"Нет воспроизведения";val artist=md?.artist?.toString().orEmpty()
   miniTitle.text=title;miniArtist.text=artist;playerTitle?.text=title;playerArtist?.text=artist
   val a=md?.artworkUri?.toString().orEmpty();if(a!=artKey){artKey=a;setArt(miniArt,a);playerArt?.let{setArt(it,a)}}else if(a.isBlank())playerArt?.setImageResource(R.drawable.ic_musicday)
-  val res=if(p?.isPlaying==true)R.drawable.lucide_pause else R.drawable.lucide_play;icon(miniPlay,res);playerPlay?.let{icon(it,res,if(dark)bg else Color.WHITE,26)}
-  updatePosition();ui.removeCallbacks(progress);if(visible&&(p?.isPlaying==true||playerTitle!=null))ui.postDelayed(progress,1000)
+  val res=if(p?.playWhenReady==true&&p.playbackState!=Player.STATE_ENDED)R.drawable.lucide_pause else R.drawable.lucide_play;icon(miniPlay,res);playerPlay?.let{icon(it,res,if(dark)bg else Color.WHITE,26)}
+  updatePosition();ui.removeCallbacks(progress);if(visible&&playerTitle!=null&&p?.isPlaying==true)ui.postDelayed(progress,1000)
  }
  private fun updatePosition(){val p=controller?:return;val duration=p.duration;val pos=p.currentPosition;seek?.isEnabled=duration>0&&p.isCurrentMediaItemSeekable;if(!drag){seek?.progress=if(duration>0)(pos*1000/duration).toInt().coerceIn(0,1000)else 0;timeLabel?.text=if(duration>0)Rules.duration(pos)+" / "+Rules.duration(duration) else if(p.mediaItemCount>0)"Прямой эфир / неизвестная длительность" else "—"}}
  private inner class Rows:ListAdapter<Track,Rows.Holder>(object:DiffUtil.ItemCallback<Track>(){override fun areItemsTheSame(a:Track,b:Track)=a.id==b.id;override fun areContentsTheSame(a:Track,b:Track)=a==b}){
@@ -255,6 +247,6 @@ class MainActivity:AppCompatActivity(){
    val title=label("",14,fg,true).apply{maxLines=1;ellipsize=TextUtils.TruncateAt.END};val artist=label("",11,muted).apply{maxLines=1;ellipsize=TextUtils.TruncateAt.END};wide(texts,title,4);wide(texts,artist,0);weight(row,texts)
    val fav=addIcon(row,R.drawable.lucide_heart,"Избранное"){};val more=addIcon(row,R.drawable.lucide_more,"Действия"){};return Holder(row,img,title,artist,fav,more)
   }
-  override fun onBindViewHolder(h:Holder,position:Int){val t=getItem(position);h.title.text=t.title;h.artist.text=t.artist.ifBlank{t.source}+(if(t.license.isNotBlank())" · "+t.license.uppercase() else "");setArt(h.img,t.artwork);icon(h.fav,R.drawable.lucide_heart,if(t.favorite)c("#D95C80") else muted);h.fav.setOnClickListener{favorite(t)};h.more.setOnClickListener{trackMenu(t)};h.row.setOnClickListener{play(t)};h.row.setOnLongClickListener{trackMenu(t);true}}
+  override fun onBindViewHolder(h:Holder,position:Int){val t=getItem(position);h.title.text=t.title;h.artist.text=t.artist.ifBlank{t.source}+(if(t.license.isNotBlank())" · "+t.license.uppercase() else "");setArt(h.img,t.artwork);icon(h.fav,R.drawable.lucide_heart,if(t.favorite)c("#D95C80") else muted);h.fav.setOnClickListener{favorite(t)};h.more.setOnClickListener{trackMenu(t)};h.row.setOnClickListener{if(android.animation.ValueAnimator.areAnimatorsEnabled()){h.row.animate().cancel();h.row.alpha=0.85f;h.row.animate().alpha(1f).setDuration(150).start()};play(t)};h.row.setOnLongClickListener{trackMenu(t);true}}
  }
 }
