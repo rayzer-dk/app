@@ -50,8 +50,8 @@ object Catalog{
   is org.json.JSONException->"Некорректный формат ответа"
   else->e.message?.take(600)?: "Ошибка сети"
  }
- private fun pack(rows:List<Track>):JSONArray=JSONArray().apply{rows.forEach{t->put(JSONObject().put("id",t.id).put("title",t.title).put("artist",t.artist).put("uri",t.uri).put("source",t.source).put("artwork",t.artwork).put("license",t.license).put("sourcePage",t.sourcePage).put("licenseUrl",t.licenseUrl).put("downloadUrl",t.downloadUrl))}}
- private fun unpack(arr:JSONArray):List<Track> = (0 until arr.length()).mapNotNull{i->val o=arr.optJSONObject(i)?:return@mapNotNull null;val id=o.str("id");val u=o.str("uri");if(id.isBlank()||(!Rules.https(u)&&!(id.startsWith("z3:")&&u.isEmpty()&&o.str("source")=="Z3.FM")))null else Track(id,o.str("title"),o.str("artist"),u,o.str("source"),o.str("artwork"),o.str("license"),o.str("sourcePage"),o.str("licenseUrl"),downloadUrl=o.str("downloadUrl"))}
+ private fun pack(rows:List<Track>):JSONArray=JSONArray().apply{rows.forEach{t->put(JSONObject().put("id",t.id).put("title",t.title).put("artist",t.artist).put("uri",t.uri).put("source",t.source).put("artwork",t.artwork).put("license",t.license).put("sourcePage",t.sourcePage).put("licenseUrl",t.licenseUrl).put("downloadUrl",t.downloadUrl).put("durationLabel",t.durationLabel))}}
+ private fun unpack(arr:JSONArray):List<Track> = (0 until arr.length()).mapNotNull{i->val o=arr.optJSONObject(i)?:return@mapNotNull null;val id=o.str("id");val u=o.str("uri");if(id.isBlank()||(!Rules.https(u)&&!(id.startsWith("z3:")&&u.isEmpty()&&o.str("source")=="Z3.FM")))null else Track(id,o.str("title"),o.str("artist"),u,o.str("source"),o.str("artwork"),o.str("license"),o.str("sourcePage"),o.str("licenseUrl"),downloadUrl=o.str("downloadUrl"),durationLabel=o.str("durationLabel"))}
  private fun diskKey(key:String)="c_"+java.security.MessageDigest.getInstance("SHA-256").digest(key.toByteArray()).joinToString(""){"%02x".format(it)}
  private fun readDisk(c:Context,key:String):Cached?=runCatching{val p=c.getSharedPreferences("catalog_cache",Context.MODE_PRIVATE);val o=JSONObject(p.getString(diskKey(key),null)?:return null);val at=o.optLong("at");if(System.currentTimeMillis()-at>7*86_400_000L)return null;Cached(at,unpack(o.getJSONArray("rows")),o.str("provider"),o.str("next").takeIf{it.isNotBlank()})}.getOrNull()
  private fun writeDisk(c:Context,key:String,item:Cached){
@@ -87,7 +87,7 @@ object Catalog{
  private fun keyword(q:String,mode:String)=if(q.isNotBlank()&&mode in setOf("uk","ru"))q.trim()+" "+(if(mode=="uk")"Ukrainian" else "Russian") else q.trim().ifBlank{when(mode){"rock"->"rock";"jazz"->"jazz";"electronic"->"electronic";"classic","classical"->"classical";"pop"->"pop";"new"->"music";"uk"->"Ukrainian music";"ru"->"Russian music";"international"->"international music";else->"music"}}
  private fun z3(q:String,mode:String,cursor:String?):Page{
   val page=Z3Catalog.load(q,mode,cursor)
-  return Page(page.entries.map{e->Track(e.id,e.title,e.artist,e.stream,"Z3.FM",license=Rules.archiveLicense(e.licenseUrl).orEmpty(),sourcePage=e.page,licenseUrl=e.licenseUrl)},page.next)
+  return Page(page.entries.map{e->Track(e.id,e.title,e.artist,e.stream,"Z3.FM",artwork=e.artwork,license=Rules.archiveLicense(e.licenseUrl).orEmpty(),sourcePage=e.page,licenseUrl=e.licenseUrl,durationLabel=e.duration)},page.next)
  }
  private fun audius(q:String,mode:String,cursor:String?,apiKey:String):Page{
   val base="https://api.audius.co/v1/tracks/"
