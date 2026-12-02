@@ -29,6 +29,9 @@ class WebPlayerActivity:AppCompatActivity(){
   val browser=ImageButton(this).apply{setImageResource(R.drawable.lucide_external);contentDescription="Открыть в браузере";setOnClickListener{runCatching{startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(web.url?.takeIf{permitted(Uri.parse(it))}?:initial)))}}}
   val refresh=ImageButton(this).apply{setImageResource(R.drawable.lucide_refresh);contentDescription="Обновить";setOnClickListener{web.reload()}}
   toolbar.addView(back);toolbar.addView(title,LinearLayout.LayoutParams(0,-1,1f));toolbar.addView(refresh);toolbar.addView(browser);root.addView(toolbar)
+  val status=TextView(this).apply{text="";visibility=android.view.View.GONE;setPadding(16,8,16,8)}
+  root.addView(status)
+  fun problem(message:String){status.text=message+" · Откройте в браузере кнопкой сверху";status.visibility=android.view.View.VISIBLE}
   web=WebView(this)
   web.settings.apply{
    javaScriptEnabled=true;domStorageEnabled=true
@@ -41,11 +44,14 @@ class WebPlayerActivity:AppCompatActivity(){
   CookieManager.getInstance().setAcceptCookie(true)
   CookieManager.getInstance().setAcceptThirdPartyCookies(web,false)
   web.webViewClient=object:WebViewClient(){
-   override fun onReceivedHttpError(view:WebView,request:WebResourceRequest,errorResponse:WebResourceResponse){if(request.isForMainFrame)Toast.makeText(this@WebPlayerActivity,"Сайт: HTTP "+errorResponse.statusCode,Toast.LENGTH_LONG).show()}
-   override fun onReceivedError(view:WebView,request:WebResourceRequest,error:WebResourceError){if(request.isForMainFrame)Toast.makeText(this@WebPlayerActivity,"Сайт: "+error.description,Toast.LENGTH_LONG).show()}
+   override fun onPageStarted(view:WebView,url:String?,favicon:android.graphics.Bitmap?){status.visibility=android.view.View.GONE}
+   override fun onReceivedHttpError(view:WebView,request:WebResourceRequest,errorResponse:WebResourceResponse){if(request.isForMainFrame)problem("Страница: HTTP "+errorResponse.statusCode) else if(request.url.path.orEmpty().lowercase(java.util.Locale.ROOT).let{it.endsWith(".mp3")||it.endsWith(".m4a")||it.endsWith(".m3u8")||it.endsWith(".aac")})problem("Аудиоресурс: HTTP "+errorResponse.statusCode)}
+   override fun onReceivedError(view:WebView,request:WebResourceRequest,error:WebResourceError){if(request.isForMainFrame)problem("Страница: "+error.description)}
    override fun shouldOverrideUrlLoading(view:WebView,request:WebResourceRequest):Boolean{
     if(!request.isForMainFrame)return false
-    return !permitted(request.url)
+    if(permitted(request.url))return false
+    if(request.url.scheme=="https")problem("Сайт перенаправляет на другой домен")
+    return true
    }
   }
   web.webChromeClient=WebChromeClient()
