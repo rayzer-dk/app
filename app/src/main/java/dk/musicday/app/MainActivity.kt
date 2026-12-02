@@ -88,7 +88,7 @@ class MainActivity:AppCompatActivity(){
   override fun onEvents(player:Player,events:Player.Events){if(visible)updatePlayer()}
   override fun onPlayerError(error:PlaybackException){
    val http=generateSequence<Throwable>(error){it.cause}.filterIsInstance<androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException>().firstOrNull()
-   val message=when{http?.responseCode==503->"HTTP 503 · сервер аудио временно недоступен. Повторите позже или выберите другой источник.";http?.responseCode==429->"HTTP 429 · лимит запросов. Повторите позже.";http?.responseCode==401||http?.responseCode==403->"HTTP ${http.responseCode} · источник не разрешил воспроизведение";http!=null->"HTTP ${http.responseCode} · сервер отклонил аудиопоток";error.errorCode==PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED->"Формат аудио не поддерживается";else->error.errorCodeName}
+   val message=when{http?.responseCode==503->"HTTP 503 · сервер аудио временно недоступен. Повторите позже или выберите другой источник.";http?.responseCode==429->"HTTP 429 · лимит запросов. Повторите позже.";http!=null&&http.responseCode in setOf(401,403)->"HTTP ${http.responseCode} · источник не разрешил воспроизведение";http!=null->"HTTP ${http.responseCode} · сервер отклонил аудиопоток";error.errorCode==PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED->"Формат аудио не поддерживается";else->error.errorCodeName}
    if(visible){status.text=if(http?.responseCode==503)"Аудиопоток временно недоступен (503). Выберите другой источник." else message;toast(message);updatePlayer()}
   }
  }
