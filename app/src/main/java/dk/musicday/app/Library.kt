@@ -51,6 +51,13 @@ abstract class Library:RoomDatabase(){
 object Rules{
  fun https(s:String)=s.startsWith("https://",true)&&s.length<=4096
  fun licensed(s:String)=s.lowercase() in setOf("cc0","pdm","by","by-sa","by-nc","by-nc-sa","by-nd","by-nc-nd")
- fun canSave(t:Track)=t.source=="Openverse"&&licensed(t.license)&&https(t.uri)&&https(t.sourcePage)
+ fun canSave(t:Track)=t.source in setOf("Openverse","Wikimedia Commons")&&licensed(t.license)&&https(t.uri)&&https(t.sourcePage)
+ fun commonsLicense(name:String,url:String):String?{
+  val n=name.trim().lowercase(java.util.Locale.ROOT)
+  if(n=="public domain")return "pdm"
+  if(n.startsWith("cc0"))return "cc0"
+  if(!url.startsWith("https://creativecommons.org/licenses/")&&!url.startsWith("http://creativecommons.org/licenses/"))return null
+  return url.substringAfter("/licenses/").substringBefore('/').takeIf{licensed(it)}
+ }
  fun duration(ms:Long):String {val sec=ms.coerceAtLeast(0)/1000;return "%d:%02d".format(java.util.Locale.ROOT,sec/60,sec%60)}
 }

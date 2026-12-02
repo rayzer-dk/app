@@ -46,6 +46,8 @@ class MainActivity:AppCompatActivity(){
  private var controllerFuture:ListenableFuture<MediaController>?=null
  private var tab="music"
  private var category="all"
+ private var provider="auto"
+ private var catalogNotice=""
  private var collection="local"
  private var query=""
  private var generation=0
@@ -92,7 +94,7 @@ class MainActivity:AppCompatActivity(){
  private fun download(t:Track){
   io.execute{val result=runCatching{Downloads.enqueue(this,t,prefs.getBoolean("wifi_download",false))};ui.post{if(!isDestroyed)toast(if(result.isSuccess)"Загрузка добавлена в шторку" else "Ошибка загрузки: ${result.exceptionOrNull()?.message}")}}
  }
- override fun onCreate(state:Bundle?){super.onCreate(state);tab=state?.getString("tab")?: "music";collection=state?.getString("collection")?:"local";category=state?.getString("category")?:"all";query=state?.getString("query").orEmpty();readMediaSearch(intent);render()}
+ override fun onCreate(state:Bundle?){super.onCreate(state);tab=state?.getString("tab")?: "music";collection=state?.getString("collection")?:"local";category=state?.getString("category")?:"all";query=state?.getString("query").orEmpty();provider=prefs.getString("provider","auto")?:"auto";readMediaSearch(intent);render()}
  override fun onNewIntent(intent:Intent){super.onNewIntent(intent);setIntent(intent);if(readMediaSearch(intent))render()}
  private fun readMediaSearch(i:Intent?):Boolean{
   if(i?.action!="android.media.action.MEDIA_PLAY_FROM_SEARCH")return false
@@ -142,9 +144,9 @@ class MainActivity:AppCompatActivity(){
   tools=horizontal().apply{setPadding(dp(12),0,dp(4),0)}
   titleView=label("",15,fg,true);weight(tools,titleView)
   if(tab=="library"){addIcon(tools,R.drawable.lucide_plus,"Добавить файлы"){importFiles.launch(arrayOf("audio/*"))};addIcon(tools,R.drawable.lucide_list,"Плейлисты и разделы"){libraryMenu()}}
-  else{addIcon(tools,R.drawable.lucide_list,"Жанры и подборки"){genres()};addIcon(tools,R.drawable.lucide_refresh,"Обновить список"){load()}}
+  else{if(tab=="music")addIcon(tools,R.drawable.lucide_library,"Источники музыки"){sources()};addIcon(tools,R.drawable.lucide_list,"Жанры и подборки"){genres()};addIcon(tools,R.drawable.lucide_refresh,"Обновить список"){load(true)}}
   wide(screen,tools,0)
-  status=label("",11,muted).apply{setPadding(dp(14),dp(2),dp(14),dp(6))};wide(screen,status,0)
+  status=label("",11,muted).apply{setPadding(dp(14),dp(2),dp(14),dp(6));setOnClickListener{if(tab=="music")sources()else if(tab=="radio")genres()}};wide(screen,status,0)
   recycler=RecyclerView(this).apply{layoutManager=LinearLayoutManager(this@MainActivity);itemAnimator=null;setPadding(dp(8),0,dp(8),dp(4));clipToPadding=false}
   adapter=Rows();recycler.adapter=adapter;screen.addView(recycler,LinearLayout.LayoutParams(-1,0,1f))
   miniBar=horizontal().apply{background=glass(24,true);setPadding(dp(8),dp(6),dp(4),dp(6))}
@@ -160,17 +162,22 @@ class MainActivity:AppCompatActivity(){
   if(android.os.Build.VERSION.SDK_INT>=30){val mask=WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;window.insetsController?.setSystemBarsAppearance(if(dark)0 else mask,mask)}
   artKey="";updatePlayer();load()
  }
- private fun load(){
-  val token=++generation;val t=tab;val q=query;val cat=category;val col=collection
-  titleView.text=when(t){"music"->if(q.isBlank())"Открытая музыка" else q;"radio"->if(q.isBlank())"Интернет-радио" else q;else->when(col){"local"->"Моя музыка";"favorites"->"Избранное";"history"->"История";"downloads"->"Загрузки";else->col.removePrefix("list:")}}
+ private fun load(force:Boolean=false){
+  val token=++generation;val t=tab;val q=query;val cat=category;val col=collection;val selectedProvider=provider
+  titleView.text=when(t){"music"->if(q.isBlank())"Музыка · "+when(selectedProvider){"audius"->"Audius";"openverse"->"Openverse";"commons"->"Commons";else->"Автовыбор"} else q;"radio"->if(q.isBlank())"Интернет-радио" else q;else->when(col){"local"->"Моя музыка";"favorites"->"Избранное";"history"->"История";"downloads"->"Загрузки";else->col.removePrefix("list:")}}
   status.text="Загрузка…"
   val pool=if(t=="library")io else network
   pool.execute{
+   var notice=""
    val res=runCatching{
     if(t=="library"){val list=when(col){"local"->dao.local();"favorites"->dao.favorites();"history"->dao.history();"downloads"->dao.local().filter{it.id.startsWith("download:")};else->dao.items(col.removePrefix("list:"))};list.filter{q.isBlank()||it.title.contains(q,true)||it.artist.contains(q,true)}}
-    else Catalog.search(t,q,cat).map{row->val old=dao.track(row.id);row.copy(favorite=old?.favorite?:false,lastPlayed=old?.lastPlayed?:0,savedAt=old?.savedAt?:0)}
+    else {val result=Catalog.search(applicationContext,t,q,cat,selectedProvider,force);notice=result.notice;result.rows.map{row->val old=dao.track(row.id);row.copy(favorite=old?.favorite?:false,lastPlayed=old?.lastPlayed?:0,savedAt=old?.savedAt?:0)}}
    }
-   ui.post{if(isDestroyed||token!=generation)return@post;res.onSuccess{displayed=it;adapter?.submitList(it);status.text=if(it.isEmpty())"Нет результатов" else "${it.size} композиций · "+when(t){"music"->"Openverse";"radio"->"Radio Browser";else->"На устройстве"}}.onFailure{status.text="Источник недоступен. Нажмите обновить."}}
+   ui.post{
+    if(isDestroyed||token!=generation)return@post
+    res.onSuccess{displayed=it;adapter?.submitList(it);catalogNotice=notice;status.text=(if(it.isEmpty())"Нет результатов" else "${it.size} · "+it.map{row->row.source}.distinct().joinToString())+(if(notice.isNotBlank())"\n"+notice else "")}
+    .onFailure{catalogNotice=Catalog.describe(it);status.text=catalogNotice+"\nНажмите для выбора источника";displayed=emptyList();adapter?.submitList(emptyList())}
+   }
   }
  }
  private fun dialog(name:String):Pair<BottomSheetDialog,LinearLayout>{
@@ -187,8 +194,16 @@ class MainActivity:AppCompatActivity(){
   choice(c,"Найти",R.drawable.lucide_search){query=input.text?.toString()?.trim().orEmpty();d.dismiss();load()}
   choice(c,"Сбросить",R.drawable.lucide_close){query="";d.dismiss();load()}
  }
- private fun genres(){val(d,c)=dialog("Жанры и подборки");val modes=if(tab=="radio")listOf("all" to "Популярные станции","pop" to "Поп","rock" to "Рок","jazz" to "Джаз","electronic" to "Электронная","classical" to "Классика")else listOf("all" to "Все направления","rock" to "Рок","jazz" to "Джаз","electronic" to "Электронная","classic" to "Классика")
+ private fun sources(){val(d,c)=dialog("Источники музыки")
+  for((key,name) in listOf("auto" to "Автоматический выбор","audius" to "Audius · музыка","openverse" to "Openverse · открытые лицензии","commons" to "Wikimedia Commons · скачивание"))choice(c,name,if(key==provider)R.drawable.lucide_check else R.drawable.lucide_music){provider=key;prefs.edit().putString("provider",key).apply();d.dismiss();load()}
+  if(catalogNotice.isNotBlank())wide(c,label(catalogNotice,12,muted),8)
+  choice(c,"Zaycev.NET · официальный сайт",R.drawable.lucide_external){open("https://zaycev.net/")}
+  choice(c,"Z3.FM · официальный сайт",R.drawable.lucide_external){open("https://z3.fm/")}
+  choice(c,"Jamendo · официальный сайт",R.drawable.lucide_external){open("https://www.jamendo.com/")}
+ }
+ private fun genres(){val(d,c)=dialog("Жанры и подборки");val modes=if(tab=="radio")listOf("all" to "Популярные станции","pop" to "Поп","rock" to "Рок","jazz" to "Джаз","electronic" to "Электронная","classical" to "Классика")else listOf("all" to "Популярное","new" to "Новинки Audius","rock" to "Рок","jazz" to "Джаз","electronic" to "Электронная","classic" to "Классика")
   for((key,name) in modes)choice(c,name,if(key==category)R.drawable.lucide_check else R.drawable.lucide_music){category=key;query="";d.dismiss();load()}
+  if(tab=="radio"){choice(c,"Зайцев.FM · найти станции",R.drawable.lucide_radio){query="Zaycev";category="all";d.dismiss();load()};choice(c,"Зайцев.FM · сайт",R.drawable.lucide_external){open("https://www.zaycev.fm/")}}
   choice(c,"Открыть Z3.FM в браузере",R.drawable.lucide_external){open("https://z3.fm/")}
  }
  private fun libraryMenu(){val(d,c)=dialog("Медиатека")
@@ -234,8 +249,8 @@ class MainActivity:AppCompatActivity(){
  }
  private fun queue(){val(d,c)=dialog("Очередь");val p=controller?:return;for(i in 0 until p.mediaItemCount){val item=p.getMediaItemAt(i);choice(c,(if(i==p.currentMediaItemIndex)"Сейчас: " else "")+item.mediaMetadata.title?.toString().orEmpty(),R.drawable.lucide_music){p.seekTo(i,0);p.play();d.dismiss()}}}
  private fun sleep(){val(d,c)=dialog("Таймер сна");for(minutes in listOf(0,15,30,45,60,90,120))choice(c,if(minutes==0)"Выключить" else "$minutes мин",R.drawable.lucide_clock){controller?.sendCustomCommand(SessionCommand("dk.musicday.SLEEP",Bundle.EMPTY),Bundle().apply{putInt("minutes",minutes)});d.dismiss();toast(if(minutes==0)"Таймер выключен" else "Остановка через $minutes мин")}}
- private fun settings(){val(d,c)=dialog("Настройки");choice(c,if(dark)"Светлая тема" else "Тёмная тема",if(dark)R.drawable.lucide_sun else R.drawable.lucide_moon){prefs.edit().putBoolean("dark",!dark).apply();d.dismiss();render()};choice(c,"Добавить музыку с телефона",R.drawable.lucide_plus){d.dismiss();importFiles.launch(arrayOf("audio/*"))};choice(c,"Z3.FM · сайт",R.drawable.lucide_external){open("https://z3.fm/")};choice(c,"Openverse · источник",R.drawable.lucide_external){open("https://openverse.org/")};choice(c,"Radio Browser · источник",R.drawable.lucide_external){open("https://www.radio-browser.info/")};choice(c,if(prefs.getBoolean("wifi_download",false))"Загрузки: только Wi-Fi" else "Загрузки: Wi-Fi и мобильная сеть",R.drawable.lucide_download){prefs.edit().putBoolean("wifi_download",!prefs.getBoolean("wifi_download",false)).apply();d.dismiss();settings()};choice(c,"Остановить воспроизведение",R.drawable.lucide_pause){controller?.pause();controller?.stop();d.dismiss()}
-  wide(c,label("MusicDay 0.1.1 · Media3 / Material 3\nВоспроизведение в фоне только по необходимости. Z3.FM пока открывается в браузере.",12,muted),4)}
+ private fun settings(){val(d,c)=dialog("Настройки");choice(c,if(dark)"Светлая тема" else "Тёмная тема",if(dark)R.drawable.lucide_sun else R.drawable.lucide_moon){prefs.edit().putBoolean("dark",!dark).apply();d.dismiss();render()};choice(c,"Добавить музыку с телефона",R.drawable.lucide_plus){d.dismiss();importFiles.launch(arrayOf("audio/*"))};choice(c,"Z3.FM · сайт",R.drawable.lucide_external){open("https://z3.fm/")};choice(c,"Источники музыки",R.drawable.lucide_library){d.dismiss();sources()};choice(c,"Radio Browser · источник",R.drawable.lucide_external){open("https://www.radio-browser.info/")};choice(c,if(prefs.getBoolean("wifi_download",false))"Загрузки: только Wi-Fi" else "Загрузки: Wi-Fi и мобильная сеть",R.drawable.lucide_download){prefs.edit().putBoolean("wifi_download",!prefs.getBoolean("wifi_download",false)).apply();d.dismiss();settings()};choice(c,"Остановить воспроизведение",R.drawable.lucide_pause){controller?.pause();controller?.stop();d.dismiss()}
+  wide(c,label("MusicDay 0.1.3 · Media3 / Material 3\nВоспроизведение в фоне только по необходимости. Z3.FM пока открывается в браузере.",12,muted),4)}
  private fun updatePlayer(){
   if(!::miniTitle.isInitialized)return;val p=controller;val md=p?.mediaMetadata
   val title=md?.title?.toString()?.takeIf{it.isNotBlank()}?:"Нет воспроизведения";val artist=md?.artist?.toString().orEmpty()
