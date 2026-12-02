@@ -130,3 +130,41 @@ with concurrent.futures.ThreadPoolExecutor(max_workers=3) as executor:
     report.extend(executor.map(z3_probe,[("z3-popular","https://z3.fm/?sort=views"),("z3-page2","https://z3.fm/?sort=views&page=2"),("z3-search","https://z3.fm/mp3/search?keywords=jazz")]))
 pathlib.Path("source-report.json").write_text(json.dumps(report,indent=2,ensure_ascii=False),encoding="utf-8")
 print(json.dumps(report[-3:],indent=2))
+
+# Validate public track-page links for each native metadata adapter; never fetch audio.
+import re
+from urllib.parse import urljoin, urlsplit
+class TrackLinks(HTMLParser):
+    def __init__(self, base, pattern):
+        super().__init__()
+        self.base=base
+        self.pattern=re.compile(pattern)
+        self.links=set()
+    def handle_starttag(self, tag, attrs):
+        if tag!="a": return
+        href=dict(attrs).get("href","")
+        url=urlsplit(urljoin(self.base,href))
+        if url.scheme=="https" and url.netloc==urlsplit(self.base).netloc and self.pattern.fullmatch(url.path):
+            self.links.add(url.path)
+def metadata_probe(item):
+    name,url,pattern=item
+    result={"source":name,"playback_verified":False}
+    try:
+        req=urllib.request.Request(url,headers={"User-Agent":"MusicDay/0.1.9 (Android; https://github.com/rayzer-dk/app)","Accept":"text/html"})
+        with urllib.request.urlopen(req,timeout=10) as res:
+            html=res.read(2_000_001)
+            parser=TrackLinks(url,pattern)
+            if len(html)<=2_000_000: parser.feed(html.decode(res.headers.get_content_charset() or "utf-8",errors="replace"))
+            result.update(http=res.status,track_links=len(parser.links),metadata_links_verified=bool(parser.links))
+    except urllib.error.HTTPError as e:
+        result.update(http=e.code,metadata_links_verified=False)
+    except Exception as e:
+        result.update(error=type(e).__name__,metadata_links_verified=False)
+    return result
+with concurrent.futures.ThreadPoolExecutor(max_workers=3) as executor:
+    report.extend(executor.map(metadata_probe,[
+        ("pisniua-catalog","https://pisniua.com/novi-pisni",r"/vykonavtsi/[^/]+/[^/]+/[^/]+/?"),
+        ("muzportal-catalog","https://muzportal.net/ru/novinki/",r"/ru/[0-9]+-[^/]+\.html"),
+        ("zaycev-catalog","https://zaycev.net/new/index.html",r"/pages/[0-9]+/[0-9]+\.shtml")]))
+pathlib.Path("source-report.json").write_text(json.dumps(report,indent=2,ensure_ascii=False),encoding="utf-8")
+print(json.dumps(report[-3:],indent=2))
