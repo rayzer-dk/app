@@ -16,7 +16,7 @@ data class Track(
  fun media():MediaItem {
   val meta=MediaMetadata.Builder().setTitle(title).setArtist(artist.ifBlank{source}).setIsPlayable(true).setIsBrowsable(false)
   if(artwork.startsWith("https://"))meta.setArtworkUri(Uri.parse(artwork))
-  return MediaItem.Builder().setMediaId(id).setUri(uri).setMediaMetadata(meta.build()).build()
+  return MediaItem.Builder().setMediaId(id).setUri(uri).setMediaMetadata(meta.build()).apply{if(source=="SoundCloud")setMimeType(androidx.media3.common.MimeTypes.APPLICATION_M3U8)}.build()
  }
 }
 @Entity(tableName="playlists") data class Playlist(@PrimaryKey val name:String)
@@ -55,7 +55,7 @@ abstract class Library:RoomDatabase(){
 object Rules{
  fun https(s:String)=s.startsWith("https://",true)&&s.length<=4096
  fun catalogOnlyId(id:String,source:String)=when(source){"Z3.FM"->id.startsWith("z3:");"PisniUA"->id.startsWith("pisniua:");"Музпортал"->id.startsWith("muzportal:");"Зайцев.NET"->id.startsWith("zaycev:");else->false}
- fun playable(t:Track)=if(catalogOnlyId(t.id,t.source))https(t.uri)&&archiveLicense(t.licenseUrl)!=null else https(t.uri)||t.uri.startsWith("content://")
+ fun playable(t:Track)=if(t.source=="SoundCloud")SoundCloudProvider.isStreamEndpoint(t.uri) else if(catalogOnlyId(t.id,t.source))https(t.uri)&&archiveLicense(t.licenseUrl)!=null else https(t.uri)||t.uri.startsWith("content://")
  fun licensed(s:String)=s.lowercase() in setOf("cc0","pdm","by","by-sa","by-nc","by-nc-sa","by-nd","by-nc-nd")
  fun canSave(t:Track)=https(t.sourcePage)&&when(t.source){
   "Jamendo"->https(t.downloadUrl)

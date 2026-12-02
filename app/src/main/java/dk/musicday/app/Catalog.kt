@@ -25,7 +25,7 @@ object Catalog{
  private fun enc(s:String)=URLEncoder.encode(s.take(120),"UTF-8")
  private fun JSONObject.str(k:String)=optString(k,"").takeUnless{it=="null"}.orEmpty()
  private fun get(url:String,audiusKey:String?=null):String{
-  val request=Request.Builder().url(url).header("User-Agent","MusicDay/0.2.2 (Android; https://github.com/rayzer-dk/app)").header("Accept","application/json")
+  val request=Request.Builder().url(url).header("User-Agent","MusicDay/0.2.3 (Android; https://github.com/rayzer-dk/app)").header("Accept","application/json")
   if(audiusKey!=null){require(request.build().url.host=="api.audius.co");if(audiusKey.isNotBlank())request.header("x-api-key",audiusKey)}
   val http=if(audiusKey==null)client else audiusClient
   val req=request.build()
@@ -68,7 +68,7 @@ object Catalog{
  }
  private fun searchAll(c:Context,q:String,mode:String,force:Boolean,cursor:String?):CatalogResult{
   val configured=c.getSharedPreferences("ui",Context.MODE_PRIVATE).getString("jamendo_client","").orEmpty().isNotBlank()
-  val providers=listOf("openverse","commons","audius","archive")+(if(configured)listOf("jamendo") else emptyList())
+  val providers=listOf("openverse","commons","audius","archive")+(if(configured)listOf("jamendo") else emptyList())+(if(SoundCloudProvider.enabled(c))listOf("soundcloud") else emptyList())
   val state=cursor?.let{JSONObject(it)}
   val active=providers.filter{state==null||state.has(it)}
   val jobs=active.map{p->java.util.concurrent.Callable{
@@ -90,9 +90,10 @@ object Catalog{
   return searchAll(c,q,"all",false,null).rows.filter{it.source!=track.source&&SearchFusion.exact(track,it)&&Rules.playable(it)}
  }
  private fun searchSingle(c:Context,source:String,q:String,mode:String,provider:String,force:Boolean,cursor:String?):CatalogResult=synchronized(providerLocks.computeIfAbsent(if(source=="radio")"radio" else provider){Any()}){
+  if(provider=="soundcloud"&&source=="music")return@synchronized SoundCloudProvider.search(c,keyword(q,mode),cursor)
   val audiusKey=c.getSharedPreferences("ui",Context.MODE_PRIVATE).getString("audius_key","").orEmpty().trim()
   val authScope=diskKey(audiusKey)
-  val key="v7|$source|$provider|${if(provider in setOf("audius","auto"))authScope else ""}|${q.trim().lowercase(Locale.ROOT)}|$mode|${cursor.orEmpty()}";val now=System.currentTimeMillis()
+  val key="v8|$source|$provider|${if(provider in setOf("audius","auto"))authScope else ""}|${q.trim().lowercase(Locale.ROOT)}|$mode|${cursor.orEmpty()}";val now=System.currentTimeMillis()
   val previous=synchronized(lock){cache[key]?:readDisk(c,key)}
   if(!force&&previous!=null&&now-previous.at<300000)return@synchronized CatalogResult(previous.rows,if(PublicMusicCatalog.supports(previous.provider))"Поиск по загруженной странице; без потока доступен поиск в других источниках" else "",provider=previous.provider,next=previous.next)
   val order=if(source=="radio")listOf("radio") else when(provider){"z3","pisniua","muzportal","zaycev"->listOf(provider);"audius"->listOf("audius");"openverse"->listOf("openverse");"commons"->listOf("commons");"jamendo"->listOf("jamendo");"archive"->listOf("archive");else->listOf("openverse","commons","archive","audius")}
@@ -226,7 +227,7 @@ object Catalog{
  }
  private fun encLong(s:String)=URLEncoder.encode(s,"UTF-8")
  private fun radio(q:String,mode:String,cursor:String?):Page{
-  val offset=Paging.offset(cursor);val args="hidebroken=true&limit=40&offset=$offset&order=clickcount&reverse=true"+if(q.isNotBlank())"&name="+enc(q) else if(mode!="all")"&tag="+enc(mode) else ""
+  val offset=Paging.offset(cursor);val args="hidebroken=true&limit=40&offset=$offset&order=clickcount&reverse=true"+if(q.isNotBlank())"&name="+enc(q) else if(mode.startsWith("country:")&&mode.removePrefix("country:").matches(Regex("[A-Z]{2}")))"&countrycode="+mode.removePrefix("country:") else if(mode!="all")"&tag="+enc(mode) else ""
   var error:Exception?=null
   for(host in listOf("de1.api.radio-browser.info","nl1.api.radio-browser.info")){
    try{

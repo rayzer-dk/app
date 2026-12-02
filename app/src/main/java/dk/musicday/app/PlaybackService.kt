@@ -25,6 +25,19 @@ class PlaybackService:MediaLibraryService(){
  private var sleepEnd=0L
  private val timer=Runnable{player.pause();sleepEnd=0;updateWidget()}
  private val sleepCommand=SessionCommand("dk.musicday.SLEEP",android.os.Bundle.EMPTY)
+ private val eqCommand=SessionCommand("dk.musicday.EQUALIZER",android.os.Bundle.EMPTY)
+ private var equalizer:android.media.audiofx.Equalizer?=null
+ private var eqSession=0
+ private fun applyEqualizer(audioSessionId:Int,preset:Int):Boolean{
+  if(preset==0){runCatching{equalizer?.release()};equalizer=null;eqSession=0;return true}
+  if(audioSessionId<=0)return false
+  return runCatching{
+   if(equalizer==null||eqSession!=audioSessionId){equalizer?.release();equalizer=null;equalizer=android.media.audiofx.Equalizer(0,audioSessionId);eqSession=audioSessionId}
+   val eq=equalizer!!;val range=eq.bandLevelRange;val bands=eq.numberOfBands.toInt()
+   for(i in 0 until bands)eq.setBandLevel(i.toShort(),EqualizerPresets.level(preset,i,bands,range[0].toInt(),range[1].toInt()).toShort())
+   eq.enabled=true;true
+  }.getOrElse{runCatching{equalizer?.release()};equalizer=null;eqSession=0;false}
+ }
  private val dao get()=Library.of(this).dao()
  private val resumePrefs get()=getSharedPreferences("playback",MODE_PRIVATE)
  private var widgetSignature=""
@@ -37,7 +50,7 @@ class PlaybackService:MediaLibraryService(){
  private fun <T> task(block:()->T):ListenableFuture<T>{val future=SettableFuture.create<T>();io.execute{try{future.set(block())}catch(e:Exception){future.setException(e)}};return future}
  override fun onCreate(){
   super.onCreate()
-  val http=androidx.media3.datasource.DefaultHttpDataSource.Factory().setUserAgent("MusicDay/0.2.2 (Android; https://github.com/rayzer-dk/app)").setConnectTimeoutMs(8000).setReadTimeoutMs(15000).setAllowCrossProtocolRedirects(false)
+  val http=androidx.media3.datasource.DefaultHttpDataSource.Factory().setUserAgent("MusicDay/0.2.3 (Android; https://github.com/rayzer-dk/app)").setConnectTimeoutMs(8000).setReadTimeoutMs(15000).setAllowCrossProtocolRedirects(false)
   val upstream=androidx.media3.datasource.DefaultDataSource.Factory(this,http)
   val alternateStreams=java.util.concurrent.ConcurrentHashMap<String,Long>()
   val resolver=androidx.media3.datasource.ResolvingDataSource.Factory(upstream,object:androidx.media3.datasource.ResolvingDataSource.Resolver{
@@ -51,7 +64,7 @@ class PlaybackService:MediaLibraryService(){
      val target=uri.buildUpon().apply{if((alternateStreams[path]?:0L)>now)authority("discoveryprovider.audius.co");if(key.isNotBlank()&&uri.getQueryParameter("api_key")==null)appendQueryParameter("api_key",key)}.build()
      return spec.withUri(target)
     }
-    return spec
+    return StreamResolver.resolve(this@PlaybackService,spec)
    }
   })
   val renderers=androidx.media3.exoplayer.DefaultRenderersFactory(this).setEnableDecoderFallback(true).setExtensionRendererMode(androidx.media3.exoplayer.DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
@@ -77,10 +90,18 @@ class PlaybackService:MediaLibraryService(){
    override fun onConnect(session:MediaSession,controller:MediaSession.ControllerInfo):MediaSession.ConnectionResult{
     val result=super.onConnect(session,controller)
     if(controller.packageName!=packageName)return if(controller.isTrusted)result else MediaSession.ConnectionResult.reject()
-    return MediaSession.ConnectionResult.AcceptedResultBuilder(session).setAvailableSessionCommands(result.availableSessionCommands.buildUpon().add(sleepCommand).build()).setAvailablePlayerCommands(result.availablePlayerCommands).build()
+    return MediaSession.ConnectionResult.AcceptedResultBuilder(session).setAvailableSessionCommands(result.availableSessionCommands.buildUpon().add(sleepCommand).add(eqCommand).build()).setAvailablePlayerCommands(result.availablePlayerCommands).build()
    }
    override fun onCustomCommand(session:MediaSession,controller:MediaSession.ControllerInfo,customCommand:SessionCommand,args:android.os.Bundle):ListenableFuture<SessionResult>{
-    if(controller.packageName!=packageName||customCommand.customAction!=sleepCommand.customAction)return Futures.immediateFuture(SessionResult(SessionError.ERROR_PERMISSION_DENIED))
+    if(controller.packageName!=packageName)return Futures.immediateFuture(SessionResult(SessionError.ERROR_PERMISSION_DENIED))
+    if(customCommand.customAction==eqCommand.customAction){
+     val preset=args.getInt("preset",-1)
+     if(preset !in EqualizerPresets.names.indices)return Futures.immediateFuture(SessionResult(SessionError.ERROR_BAD_VALUE))
+     if(!applyEqualizer(player.audioSessionId,preset))return Futures.immediateFuture(SessionResult(SessionError.ERROR_NOT_SUPPORTED))
+     resumePrefs.edit().putInt("equalizer",preset).apply()
+     return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+    }
+    if(customCommand.customAction!=sleepCommand.customAction)return Futures.immediateFuture(SessionResult(SessionError.ERROR_PERMISSION_DENIED))
     val minutes=args.getInt("minutes").coerceIn(0,180);handler.removeCallbacks(timer);sleepEnd=if(minutes==0)0 else android.os.SystemClock.elapsedRealtime()+minutes*60000L
     if(minutes>0)handler.postDelayed(timer,minutes*60000L)
     return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
@@ -108,6 +129,7 @@ class PlaybackService:MediaLibraryService(){
    }
   }).setSessionActivity(open).build()
   player.addListener(object:Player.Listener{
+   override fun onAudioSessionIdChanged(audioSessionId:Int){applyEqualizer(audioSessionId,resumePrefs.getInt("equalizer",0))}
    override fun onPlayerError(error:PlaybackException){player.pause();updateWidget()}
    override fun onMediaItemTransition(mediaItem:MediaItem?,reason:Int){persist();mediaItem?.mediaId?.let{id->io.execute{dao.played(id,System.currentTimeMillis())}};updateWidget()}
    override fun onIsPlayingChanged(isPlaying:Boolean){if(!isPlaying)persist();updateWidget()}
@@ -118,5 +140,5 @@ class PlaybackService:MediaLibraryService(){
  }
  override fun onGetSession(controllerInfo:MediaSession.ControllerInfo):MediaLibrarySession=session
  private fun updateWidget(){val signature=listOf(player.mediaMetadata.title,player.mediaMetadata.artist,player.isPlaying).joinToString("|");if(signature==widgetSignature)return;widgetSignature=signature;val prefs=getSharedPreferences("widget",MODE_PRIVATE);prefs.edit().putString("title",player.mediaMetadata.title?.toString()?:"MusicDay").putString("artist",player.mediaMetadata.artist?.toString()?:"").putBoolean("playing",player.isPlaying).apply();MusicWidget.updateAll(this)}
- override fun onDestroy(){persist();handler.removeCallbacksAndMessages(null);session.release();player.release();io.shutdown();super.onDestroy()}
+ override fun onDestroy(){persist();handler.removeCallbacksAndMessages(null);session.release();runCatching{equalizer?.release()};equalizer=null;player.release();io.shutdown();super.onDestroy()}
 }
