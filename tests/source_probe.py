@@ -98,3 +98,35 @@ except Exception as e:
     report.append({"source":"zaycev-website","error":type(e).__name__,"playback_verified":False})
 pathlib.Path("source-report.json").write_text(json.dumps(report,indent=2),encoding="utf-8")
 print(json.dumps(report[-1],indent=2))
+
+# Metadata-only verification of the public Z3 catalog. Never fetch media or run page scripts.
+from html.parser import HTMLParser
+class CatalogMarkup(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.artists=0
+        self.titles=0
+    def handle_starttag(self, tag, attrs):
+        classes=dict(attrs).get("class","").split()
+        self.artists += "song-artist" in classes
+        self.titles += "song-name" in classes
+
+def z3_probe(item):
+    name,url=item
+    result={"source":name,"playback_verified":False}
+    try:
+        req=urllib.request.Request(url,headers={"User-Agent":"MusicDay/0.1.9 (Android; https://github.com/rayzer-dk/app)","Accept":"text/html"})
+        with urllib.request.urlopen(req,timeout=10) as res:
+            html=res.read(2_000_001)
+            parser=CatalogMarkup()
+            if len(html)<=2_000_000: parser.feed(html.decode(res.headers.get_content_charset() or "utf-8",errors="replace"))
+            result.update(http=res.status,artists=parser.artists,titles=parser.titles,metadata_verified=parser.artists>0 and parser.titles>0)
+    except urllib.error.HTTPError as e:
+        result.update(http=e.code,metadata_verified=False)
+    except Exception as e:
+        result.update(error=type(e).__name__,metadata_verified=False)
+    return result
+with concurrent.futures.ThreadPoolExecutor(max_workers=3) as executor:
+    report.extend(executor.map(z3_probe,[("z3-popular","https://z3.fm/?sort=views"),("z3-page2","https://z3.fm/?sort=views&page=2"),("z3-search","https://z3.fm/mp3/search?keywords=jazz")]))
+pathlib.Path("source-report.json").write_text(json.dumps(report,indent=2,ensure_ascii=False),encoding="utf-8")
+print(json.dumps(report[-3:],indent=2))
