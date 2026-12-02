@@ -66,6 +66,11 @@ class MainActivity:AppCompatActivity(){
  private lateinit var miniBar:LinearLayout
  private var adapter:Rows?=null
  private var displayed=emptyList<Track>()
+ private var nextCursor:String?=null
+ private var pageProvider=""
+ private var pageBusy=false
+ private lateinit var morePage:MaterialButton
+ private lateinit var miniProgress:ProgressBar
  private var sheet:BottomSheetDialog?=null
  private var playerTitle:TextView?=null
  private var playerArtist:TextView?=null
@@ -84,7 +89,7 @@ class MainActivity:AppCompatActivity(){
    if(visible){status.text=message;toast(message);updatePlayer()}
   }
  }
- private val progress=object:Runnable{override fun run(){if(!visible)return;updatePosition();if(controller?.isPlaying==true&&playerTitle!=null)ui.postDelayed(this,1000)}}
+ private val progress=object:Runnable{override fun run(){if(!visible)return;updatePosition();if(controller?.isPlaying==true)ui.postDelayed(this,1000)}}
  private val importFiles=registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()){uris->
   if(uris.isEmpty())return@registerForActivityResult
   uris.forEach{runCatching{contentResolver.takePersistableUriPermission(it,Intent.FLAG_GRANT_READ_URI_PERMISSION)}}
@@ -93,7 +98,7 @@ class MainActivity:AppCompatActivity(){
  }
  private val downloadEvents=object:BroadcastReceiver(){override fun onReceive(c:Context,i:Intent){if(i.action==android.app.DownloadManager.ACTION_DOWNLOAD_COMPLETE)syncDownloads()}}
  private fun syncDownloads(){
-  io.execute{val n=runCatching{Downloads.sync(this)}.getOrDefault(0);ui.post{if(visible&&n>0){toast("Загружено: $n");if(tab=="library")load()}}}
+  io.execute{val n=runCatching{Downloads.sync(this)}.getOrDefault(0);val state=getSharedPreferences("downloads",MODE_PRIVATE);val error=state.getString("last_error",null);state.edit().remove("last_error").apply();ui.post{if(visible){if(error!=null)toast(error);if(n>0){toast("Загружено: $n");if(tab=="library")load()}}}}
  }
  private fun download(t:Track){
   io.execute{val result=runCatching{Downloads.enqueue(this,t,prefs.getBoolean("wifi_download",false))};ui.post{if(!isDestroyed)toast(if(result.isSuccess)"Загрузка добавлена в шторку" else "Ошибка загрузки: ${result.exceptionOrNull()?.message}")}}
@@ -153,14 +158,22 @@ class MainActivity:AppCompatActivity(){
   status=label("",11,muted).apply{setPadding(dp(14),dp(2),dp(14),dp(6));setOnClickListener{if(tab=="music")sources()else if(tab=="radio")genres()}};wide(screen,status,0)
   recycler=RecyclerView(this).apply{layoutManager=LinearLayoutManager(this@MainActivity);itemAnimator=null;setPadding(dp(8),0,dp(8),dp(4));clipToPadding=false}
   adapter=Rows();recycler.adapter=adapter;screen.addView(recycler,LinearLayout.LayoutParams(-1,0,1f))
-  miniBar=horizontal().apply{background=glass(24,true);setPadding(dp(8),dp(6),dp(4),dp(6))}
-  miniArt=art(46);miniBar.addView(miniArt);val name=vertical().apply{setPadding(dp(8),0,0,0)}
+  recycler.addOnScrollListener(object:RecyclerView.OnScrollListener(){
+   override fun onScrolled(rv:RecyclerView,dx:Int,dy:Int){if(dy>0&&(rv.layoutManager as? LinearLayoutManager)?.findLastVisibleItemPosition()?.let{it>=displayed.size-5}==true)loadMore()}
+  })
+  morePage=button("Загрузить ещё",R.drawable.lucide_list){loadMore()}.apply{visibility=View.GONE;minimumHeight=dp(40)}
+  wide(screen,morePage,2)
+  val dock=vertical().apply{background=GradientDrawable(GradientDrawable.Orientation.TL_BR,intArrayOf(c(if(dark)"#24495A" else "#FFFFFF"),c(if(dark)"#142E3E" else "#DCEEEB"))).apply{cornerRadius=dp(20).toFloat();setStroke(dp(1).coerceAtLeast(1),c(if(dark)"#52998F" else "#80BDB1"))};elevation=dp(8).toFloat();setPadding(dp(8),dp(5),dp(6),dp(5))}
+  miniProgress=ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal).apply{max=1000;progressTintList=ColorStateList.valueOf(accent);progressBackgroundTintList=ColorStateList.valueOf(if(dark)c("#3E6270")else c("#C0DCD5"))}
+  dock.addView(miniProgress,LinearLayout.LayoutParams(-1,dp(3)).apply{bottomMargin=dp(5)})
+  miniBar=horizontal().apply{setPadding(0,0,0,0)}
+  miniArt=art(44);miniBar.addView(miniArt);val name=vertical().apply{setPadding(dp(8),0,0,0)}
   miniTitle=label("Нет воспроизведения",14,fg,true).apply{maxLines=1;ellipsize=TextUtils.TruncateAt.END};miniArtist=label("Выберите композицию",11,muted).apply{maxLines=1;ellipsize=TextUtils.TruncateAt.END};wide(name,miniTitle,3);wide(name,miniArtist,0);weight(miniBar,name)
   name.setOnClickListener{playerSheet()};miniArt.setOnClickListener{playerSheet()}
   addIcon(miniBar,R.drawable.lucide_skipback,"Предыдущая композиция"){controller?.seekToPreviousMediaItem()}
-  miniPlay=addIcon(miniBar,R.drawable.lucide_play,"Воспроизвести или приостановить"){toggle()}
+  miniPlay=addIcon(miniBar,R.drawable.lucide_play,"Воспроизвести или приостановить"){toggle()}.apply{backgroundTintList=ColorStateList.valueOf(accent);cornerRadius=dp(22)}
   addIcon(miniBar,R.drawable.lucide_skipnext,"Следующая композиция"){controller?.seekToNextMediaItem()}
-  wide(screen,miniBar,0);setContentView(screen)
+  wide(dock,miniBar,0);wide(screen,dock,0);setContentView(screen)
   screen.setOnApplyWindowInsetsListener{v,i->if(android.os.Build.VERSION.SDK_INT>=30){val a=i.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout());v.setPadding(a.left+dp(6),a.top+dp(4),a.right+dp(6),a.bottom+dp(4))}else{v.setPadding(i.systemWindowInsetLeft+dp(6),i.systemWindowInsetTop+dp(4),i.systemWindowInsetRight+dp(6),i.systemWindowInsetBottom+dp(4))};i}
   screen.requestApplyInsets()
   if(android.os.Build.VERSION.SDK_INT>=30){val mask=WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;window.insetsController?.setSystemBarsAppearance(if(dark)0 else mask,mask)}
@@ -168,19 +181,51 @@ class MainActivity:AppCompatActivity(){
  }
  private fun load(force:Boolean=false){
   val token=++generation;val t=tab;val q=query;val cat=category;val col=collection;val selectedProvider=provider
+  pageBusy=true;nextCursor=null;pageProvider="";displayed=emptyList();adapter?.submitList(emptyList());morePage.visibility=View.GONE
   titleView.text=when(t){"music"->if(q.isBlank())"Музыка · "+when(selectedProvider){"audius"->"Audius";"openverse"->"Openverse";"commons"->"Commons";"jamendo"->"Jamendo";else->"Автовыбор"} else q;"radio"->if(q.isBlank())"Интернет-радио" else q;else->when(col){"local"->"Моя музыка";"favorites"->"Избранное";"history"->"История";"downloads"->"Загрузки";else->col.removePrefix("list:")}}
   status.text="Загрузка…"
   val pool=if(t=="library")io else network
   pool.execute{
-   var notice=""
+   var notice="";var next:String?=null;var actualProvider=""
    val res=runCatching{
     if(t=="library"){val list=when(col){"local"->dao.local();"favorites"->dao.favorites();"history"->dao.history();"downloads"->dao.local().filter{it.id.startsWith("download:")};else->dao.items(col.removePrefix("list:"))};list.filter{q.isBlank()||it.title.contains(q,true)||it.artist.contains(q,true)}}
-    else {val result=Catalog.search(applicationContext,t,q,cat,selectedProvider,force);notice=result.notice;result.rows.map{row->val old=dao.track(row.id);row.copy(favorite=old?.favorite?:false,lastPlayed=old?.lastPlayed?:0,savedAt=old?.savedAt?:0)}}
+    else {val result=Catalog.search(applicationContext,t,q,cat,selectedProvider,force);notice=result.notice;next=result.next;actualProvider=result.provider;result.rows.map{row->val old=dao.track(row.id);row.copy(favorite=old?.favorite?:false,lastPlayed=old?.lastPlayed?:0,savedAt=old?.savedAt?:0)}}
    }
    ui.post{
     if(isDestroyed||token!=generation)return@post
-    res.onSuccess{displayed=it;adapter?.submitList(it);catalogNotice=notice;status.text=(if(it.isEmpty())"Нет результатов" else "${it.size} · "+it.map{row->row.source}.distinct().joinToString())+(if(notice.isNotBlank())"\n"+notice else "")}
+    pageBusy=false;res.onSuccess{displayed=it;nextCursor=next;pageProvider=actualProvider;adapter?.submitList(it);catalogNotice=notice;status.text=(if(it.isEmpty())"Нет результатов" else "${it.size} · "+it.map{row->row.source}.distinct().joinToString())+(if(notice.isNotBlank())"\n"+notice else "");updateMore()}
     .onFailure{catalogNotice=Catalog.describe(it);status.text=catalogNotice+"\nНажмите для выбора источника";displayed=emptyList();adapter?.submitList(emptyList())}
+   }
+  }
+ }
+ private fun updateMore(){
+  if(!::morePage.isInitialized)return
+  val available=tab!="library"&&nextCursor!=null&&displayed.size<Paging.MAX_ROWS
+  morePage.visibility=if(available)View.VISIBLE else View.GONE
+  morePage.isEnabled=available&&!pageBusy
+  morePage.text=if(pageBusy)"Загрузка…" else "Загрузить ещё"
+ }
+ private fun loadMore(){
+  val cursor=nextCursor?:return
+  if(pageBusy||tab=="library"||displayed.size>=Paging.MAX_ROWS||pageProvider.isBlank())return
+  val token=generation;val t=tab;val q=query;val cat=category;val actual=pageProvider
+  pageBusy=true;updateMore()
+  network.execute{
+   val result=runCatching{
+    val response=Catalog.search(applicationContext,t,q,cat,actual,false,cursor)
+    response.copy(rows=response.rows.map{row->val old=dao.track(row.id);row.copy(favorite=old?.favorite?:false,lastPlayed=old?.lastPlayed?:0,savedAt=old?.savedAt?:0)})
+   }
+   ui.post{
+    if(isDestroyed||token!=generation)return@post
+    pageBusy=false
+    result.onSuccess{page->
+     val previous=displayed;displayed=Paging.append(previous,page.rows){it.id};val added=displayed.size-previous.size
+     nextCursor=page.next?.takeIf{it!=cursor};adapter?.submitList(displayed)
+     status.text="${displayed.size} · "+displayed.map{it.source}.distinct().joinToString()+
+      (if(added==0&&nextCursor!=null)" · нет новых треков, нажмите ещё" else "")+
+      (if(page.notice.isNotBlank())"\n"+page.notice else "")
+    }.onFailure{status.text="Следующая страница: "+Catalog.describe(it)+"\nНажмите «Загрузить ещё» для повтора"}
+    updateMore()
    }
   }
  }
@@ -208,7 +253,7 @@ class MainActivity:AppCompatActivity(){
   choice(c,"Сохранить",R.drawable.lucide_check){prefs.edit().putString("audius_key",audius.text?.toString()?.trim().orEmpty()).putString("jamendo_client",jamendo.text?.toString()?.trim().orEmpty()).apply();d.dismiss();load(true)}
  }
  private fun sources(){val(d,c)=dialog("Источники музыки")
-  for((key,name) in listOf("auto" to "Автоматический выбор","audius" to "Audius · музыка","openverse" to "Openverse · открытые лицензии","commons" to "Wikimedia Commons · скачивание","jamendo" to "Jamendo · API"))choice(c,name,if(key==provider)R.drawable.lucide_check else R.drawable.lucide_music){provider=key;prefs.edit().putString("provider",key).apply();d.dismiss();load()}
+  for((key,name) in listOf("auto" to "Автоматический выбор","audius" to "Audius · поток нестабилен","openverse" to "Openverse · слушать и скачать","commons" to "Commons · слушать и скачать","jamendo" to "Jamendo · требуется Client ID"))choice(c,name,if(key==provider)R.drawable.lucide_check else R.drawable.lucide_music){provider=key;prefs.edit().putString("provider",key).apply();d.dismiss();load()}
   if(catalogNotice.isNotBlank())wide(c,label(catalogNotice,12,muted),8)
   choice(c,"Zaycev.NET · веб-плеер",R.drawable.lucide_music){d.dismiss();webPlayer("zaycev")}
   choice(c,"Z3.FM · веб-плеер",R.drawable.lucide_music){d.dismiss();webPlayer("z3")}
@@ -251,7 +296,7 @@ class MainActivity:AppCompatActivity(){
   if(tab=="library"&&collection.startsWith("list:"))choice(c,"Убрать из плейлиста",R.drawable.lucide_close){val name=collection.removePrefix("list:");io.execute{dao.remove(name,t.id);ui.post{d.dismiss();load()}}}
   if(Rules.https(t.sourcePage))choice(c,"Страница источника",R.drawable.lucide_external){open(t.sourcePage)}
   if(t.license.isNotBlank()){wide(c,label("Лицензия: ${t.license.uppercase()} · ${t.artist}",12,muted),4);if(Rules.https(t.licenseUrl))choice(c,"Условия лицензии",R.drawable.lucide_external){open(t.licenseUrl)}}
-  if(Rules.canSave(t))choice(c,"Скачать для офлайн",R.drawable.lucide_download){d.dismiss();download(t)}
+  if(Rules.canSave(t))choice(c,"Скачать для офлайн",R.drawable.lucide_download){d.dismiss();download(t)} else if(!t.local)wide(c,label("Скачивание не предоставлено источником для этого трека.",12,muted),4)
  }
  private fun playerSheet(){val(d,c)=dialog("Плеер");val art=art(200);art.layoutParams=LinearLayout.LayoutParams(-1,dp(224));art.scaleType=ImageView.ScaleType.FIT_CENTER;wide(c,art,10);playerArt=art
   var downX=0f;var downY=0f;art.setOnTouchListener{v,event->when(event.actionMasked){MotionEvent.ACTION_DOWN->{downX=event.x;downY=event.y;true};MotionEvent.ACTION_UP->{val dx=event.x-downX;val dy=event.y-downY;if(kotlin.math.abs(dx)>dp(48)&&kotlin.math.abs(dx)>kotlin.math.abs(dy)){if(dx<0)controller?.seekToNextMediaItem()else controller?.seekToPreviousMediaItem()}else v.performClick();true};else->true}};art.contentDescription="Обложка. Смахните влево или вправо для переключения трека"
@@ -265,24 +310,24 @@ class MainActivity:AppCompatActivity(){
  private fun queue(){val(d,c)=dialog("Очередь");val p=controller?:return;for(i in 0 until p.mediaItemCount){val item=p.getMediaItemAt(i);choice(c,(if(i==p.currentMediaItemIndex)"Сейчас: " else "")+item.mediaMetadata.title?.toString().orEmpty(),R.drawable.lucide_music){p.seekTo(i,0);p.play();d.dismiss()}}}
  private fun sleep(){val(d,c)=dialog("Таймер сна");for(minutes in listOf(0,15,30,45,60,90,120))choice(c,if(minutes==0)"Выключить" else "$minutes мин",R.drawable.lucide_clock){controller?.sendCustomCommand(SessionCommand("dk.musicday.SLEEP",Bundle.EMPTY),Bundle().apply{putInt("minutes",minutes)});d.dismiss();toast(if(minutes==0)"Таймер выключен" else "Остановка через $minutes мин")}}
  private fun settings(){val(d,c)=dialog("Настройки");choice(c,if(dark)"Светлая тема" else "Тёмная тема",if(dark)R.drawable.lucide_sun else R.drawable.lucide_moon){prefs.edit().putBoolean("dark",!dark).apply();d.dismiss();render()};choice(c,"Добавить музыку с телефона",R.drawable.lucide_plus){d.dismiss();importFiles.launch(arrayOf("audio/*"))};choice(c,"Z3.FM · веб-плеер",R.drawable.lucide_music){d.dismiss();webPlayer("z3")};choice(c,"Источники музыки",R.drawable.lucide_library){d.dismiss();sources()};choice(c,"Radio Browser · источник",R.drawable.lucide_external){open("https://www.radio-browser.info/")};choice(c,if(prefs.getBoolean("wifi_download",false))"Загрузки: только Wi-Fi" else "Загрузки: Wi-Fi и мобильная сеть",R.drawable.lucide_download){prefs.edit().putBoolean("wifi_download",!prefs.getBoolean("wifi_download",false)).apply();d.dismiss();settings()};choice(c,"Остановить воспроизведение",R.drawable.lucide_pause){controller?.pause();controller?.stop();d.dismiss()}
-  wide(c,label("MusicDay 0.1.5 · Media3 / Material 3\nВоспроизведение в фоне только по необходимости. Z3.FM пока открывается в браузере.",12,muted),4)}
+  wide(c,label("MusicDay 0.1.6 · Media3 / Material 3\nВоспроизведение в фоне только по необходимости. Z3.FM пока открывается в браузере.",12,muted),4)}
  private fun updatePlayer(){
   if(!::miniTitle.isInitialized)return;val p=controller;val md=p?.mediaMetadata
   val title=md?.title?.toString()?.takeIf{it.isNotBlank()}?:"Нет воспроизведения";val artist=md?.artist?.toString().orEmpty()
   miniTitle.text=title;miniArtist.text=artist;playerTitle?.text=title;playerArtist?.text=artist
   val a=md?.artworkUri?.toString().orEmpty();if(a!=artKey){artKey=a;setArt(miniArt,a);playerArt?.let{setArt(it,a)}}else if(a.isBlank())playerArt?.setImageResource(R.drawable.ic_musicday)
-  val res=if(p?.playWhenReady==true&&p.playbackState!=Player.STATE_ENDED)R.drawable.lucide_pause else R.drawable.lucide_play;icon(miniPlay,res);playerPlay?.let{icon(it,res,if(dark)bg else Color.WHITE,26)}
-  updatePosition();ui.removeCallbacks(progress);if(visible&&playerTitle!=null&&p?.isPlaying==true)ui.postDelayed(progress,1000)
+  val res=if(p?.playWhenReady==true&&p.playbackState!=Player.STATE_ENDED)R.drawable.lucide_pause else R.drawable.lucide_play;icon(miniPlay,res,if(dark)bg else Color.WHITE);playerPlay?.let{icon(it,res,if(dark)bg else Color.WHITE,26)}
+  updatePosition();ui.removeCallbacks(progress);if(visible&&p?.isPlaying==true)ui.postDelayed(progress,1000)
  }
- private fun updatePosition(){val p=controller?:return;val duration=p.duration;val pos=p.currentPosition;seek?.isEnabled=duration>0&&p.isCurrentMediaItemSeekable;if(!drag){seek?.progress=if(duration>0)(pos*1000/duration).toInt().coerceIn(0,1000)else 0;timeLabel?.text=if(duration>0)Rules.duration(pos)+" / "+Rules.duration(duration) else if(p.mediaItemCount>0)"Прямой эфир / неизвестная длительность" else "—"}}
+ private fun updatePosition(){val p=controller?:return;val duration=p.duration;val pos=p.currentPosition;if(::miniProgress.isInitialized){miniProgress.progress=if(duration>0)(pos*1000/duration).toInt().coerceIn(0,1000)else 0};seek?.isEnabled=duration>0&&p.isCurrentMediaItemSeekable;if(!drag){seek?.progress=if(duration>0)(pos*1000/duration).toInt().coerceIn(0,1000)else 0;timeLabel?.text=if(duration>0)Rules.duration(pos)+" / "+Rules.duration(duration) else if(p.mediaItemCount>0)"Прямой эфир / неизвестная длительность" else "—"}}
  private inner class Rows:ListAdapter<Track,Rows.Holder>(object:DiffUtil.ItemCallback<Track>(){override fun areItemsTheSame(a:Track,b:Track)=a.id==b.id;override fun areContentsTheSame(a:Track,b:Track)=a==b}){
-  inner class Holder(val row:LinearLayout,val img:ImageView,val title:TextView,val artist:TextView,val fav:MaterialButton,val more:MaterialButton):RecyclerView.ViewHolder(row)
+  inner class Holder(val row:LinearLayout,val img:ImageView,val title:TextView,val artist:TextView,val fav:MaterialButton,val save:MaterialButton,val more:MaterialButton):RecyclerView.ViewHolder(row)
   override fun onCreateViewHolder(parent:ViewGroup,type:Int):Holder{
    val row=horizontal().apply{background=glass(16);setPadding(dp(6),dp(3),dp(2),dp(3));layoutParams=RecyclerView.LayoutParams(-1,-2).apply{bottomMargin=dp(3)}}
    val img=art(44);row.addView(img);val texts=vertical().apply{setPadding(dp(8),0,0,0)}
    val title=label("",14,fg,true).apply{maxLines=1;ellipsize=TextUtils.TruncateAt.END};val artist=label("",11,muted).apply{maxLines=1;ellipsize=TextUtils.TruncateAt.END};wide(texts,title,4);wide(texts,artist,0);weight(row,texts)
-   val fav=addIcon(row,R.drawable.lucide_heart,"Избранное"){};val more=addIcon(row,R.drawable.lucide_more,"Действия"){};return Holder(row,img,title,artist,fav,more)
+   val fav=addIcon(row,R.drawable.lucide_heart,"Избранное"){};val save=addIcon(row,R.drawable.lucide_download,"Скачать"){};val more=addIcon(row,R.drawable.lucide_more,"Действия"){};return Holder(row,img,title,artist,fav,save,more)
   }
-  override fun onBindViewHolder(h:Holder,position:Int){val t=getItem(position);h.title.text=t.title;h.artist.text=t.artist.ifBlank{t.source}+(if(t.license.isNotBlank())" · "+t.license.uppercase() else "");setArt(h.img,t.artwork);icon(h.fav,R.drawable.lucide_heart,if(t.favorite)c("#D95C80") else muted);h.fav.setOnClickListener{favorite(t)};h.more.setOnClickListener{trackMenu(t)};h.row.setOnClickListener{if(android.animation.ValueAnimator.areAnimatorsEnabled()){h.row.animate().cancel();h.row.alpha=0.85f;h.row.animate().alpha(1f).setDuration(150).start()};play(t)};h.row.setOnLongClickListener{trackMenu(t);true}}
+  override fun onBindViewHolder(h:Holder,position:Int){val t=getItem(position);h.title.text=t.title;h.artist.text=t.artist.ifBlank{t.source}+(if(t.license.isNotBlank())" · "+t.license.uppercase() else "");setArt(h.img,t.artwork);icon(h.fav,R.drawable.lucide_heart,if(t.favorite)c("#D95C80") else muted);h.fav.setOnClickListener{favorite(t)};h.save.visibility=if(Rules.canSave(t))View.VISIBLE else View.GONE;h.save.setOnClickListener{download(t)};h.more.setOnClickListener{trackMenu(t)};h.row.setOnClickListener{if(android.animation.ValueAnimator.areAnimatorsEnabled()){h.row.animate().cancel();h.row.alpha=0.85f;h.row.animate().alpha(1f).setDuration(150).start()};play(t)};h.row.setOnLongClickListener{trackMenu(t);true}}
  }
 }

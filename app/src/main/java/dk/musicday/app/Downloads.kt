@@ -21,9 +21,9 @@ object Downloads{
   val dao=Library.of(c).dao()
   if(dao.local().any{it.id=="download:"+t.id})error("Композиция уже сохранена")
   dao.remember(t)
-  val ext=Uri.parse(t.uri).lastPathSegment?.substringAfterLast('.', "audio")?.lowercase()?.takeIf{it in setOf("mp3","ogg","oga","wav","flac","m4a","opus","aac")}?: "audio"
+  val ext=Uri.parse(t.uri).lastPathSegment?.substringAfterLast('.', "audio")?.lowercase()?.takeIf{it in setOf("mp3","ogg","oga","wav","flac","m4a","m4b","opus","aac","mid","midi","mp2","amr","webm","mka")}?: "audio"
   val filename=t.title.replace(Regex("[^\\p{L}\\p{N} ._-]"),"_").take(80).ifBlank{"MusicDay"}+"-"+UUID.randomUUID().toString().take(8)+"."+(if(t.source=="Jamendo")"mp3" else ext)
-  val request=DownloadManager.Request(Uri.parse(if(t.source=="Jamendo")t.downloadUrl else t.uri)).setTitle(t.title).setDescription(t.artist.ifBlank{"MusicDay · "+t.license}).setAllowedOverMetered(!wifiOnly).setAllowedOverRoaming(false).setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED).setDestinationInExternalFilesDir(c,Environment.DIRECTORY_MUSIC,filename)
+  val request=DownloadManager.Request(Uri.parse(if(t.source=="Jamendo")t.downloadUrl else t.uri)).setTitle(t.title).setDescription(t.artist.ifBlank{"MusicDay · "+t.license}).setAllowedOverMetered(!wifiOnly).setAllowedOverRoaming(false).addRequestHeader("User-Agent","MusicDay/0.1.6 (Android)").setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED).setDestinationInExternalFilesDir(c,Environment.DIRECTORY_MUSIC,filename)
   val id=dm.enqueue(request);p.edit().putString(id.toString(),t.id).apply();return id
  }
  @Synchronized fun sync(c:Context):Int{
@@ -37,7 +37,7 @@ object Downloads{
       if(uri!=null&&track!=null){val mime=dm.getMimeTypeForDownloadedFile(id).orEmpty();if(!mime.contains("text/html",true)&&!mime.contains("application/json",true)){dao.remember(track.copy(id="download:"+track.id,uri=uri.toString(),source="Офлайн",local=true));count++}else dm.remove(id)}
       p.edit().remove(key).apply()
      }
-     DownloadManager.STATUS_FAILED->p.edit().remove(key).apply()
+     DownloadManager.STATUS_FAILED->{val reason=cur.getInt(cur.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON));p.edit().remove(key).putString("last_error","Не удалось скачать · код $reason").apply()}
     }
    }
   };return count
