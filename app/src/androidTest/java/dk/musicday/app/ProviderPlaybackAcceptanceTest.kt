@@ -28,7 +28,7 @@ class ProviderPlaybackAcceptanceTest {
    val track=rows.filter{it.source==source}.take(5).asSequence().mapNotNull{t->
     if(Rules.playable(t))t else {
      try{
-      val result=LiveNetworkRetry.dns{PublicTrackStream.resolveInspection(t)}
+      val result=LiveNetworkRetry.dns{ProviderNetworkAdapter.resolveInspection(c,t,"all")}
       if(result.track==null)diagnostics.add(result.summary())
       result.track
      }catch(e:Exception){

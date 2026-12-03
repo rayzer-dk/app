@@ -35,9 +35,9 @@ object Downloads{
   val dao=Library.of(c).dao()
   if(dao.local().any{it.id=="download:"+t.id})error("Композиция уже сохранена")
   dao.remember(t)
-  val ext=Uri.parse(t.uri).lastPathSegment?.substringAfterLast('.', "audio")?.lowercase()?.takeIf{it in setOf("mp3","ogg","oga","wav","flac","m4a","m4b","opus","aac","mid","midi","mp2","amr","webm","mka")}?: "audio"
+  val ext=Uri.parse(if(ProviderNetworkAdapter.canDownload(t))t.downloadUrl else t.uri).lastPathSegment?.substringAfterLast('.', "audio")?.lowercase()?.takeIf{it in setOf("mp3","ogg","oga","wav","flac","m4a","m4b","opus","aac","mid","midi","mp2","amr","webm","mka")}?: "audio"
   val filename=t.title.replace(Regex("[^\\p{L}\\p{N} ._-]"),"_").take(80).ifBlank{"MusicDay"}+"-"+UUID.randomUUID().toString().take(8)+"."+(if(t.source=="Jamendo")"mp3" else extension?:ext)
-  val request=DownloadManager.Request(Uri.parse(if(t.source=="Jamendo")t.downloadUrl else t.uri)).setTitle(t.title).setDescription(t.artist.ifBlank{"MusicDay · "+t.license}).setAllowedOverMetered(!wifiOnly).setAllowedOverRoaming(c.getSharedPreferences("ui",Context.MODE_PRIVATE).getBoolean("roaming_download",false)).addRequestHeader("User-Agent","MusicDay/0.3.3 (Android)").setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED).setDestinationInExternalFilesDir(c,Environment.DIRECTORY_MUSIC,filename)
+  val request=DownloadManager.Request(Uri.parse(if(t.source=="Jamendo"||ProviderNetworkAdapter.canDownload(t))t.downloadUrl else t.uri)).setTitle(t.title).setDescription(t.artist.ifBlank{"MusicDay · "+t.license}).setAllowedOverMetered(!wifiOnly).setAllowedOverRoaming(c.getSharedPreferences("ui",Context.MODE_PRIVATE).getBoolean("roaming_download",false)).addRequestHeader("User-Agent","MusicDay/0.3.3 (Android)").setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED).setDestinationInExternalFilesDir(c,Environment.DIRECTORY_MUSIC,filename)
   val id=dm.enqueue(request);p.edit().putString(id.toString(),t.id).apply();return id
  }
  @Synchronized fun sync(c:Context):Int{

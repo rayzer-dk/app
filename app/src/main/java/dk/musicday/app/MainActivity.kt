@@ -422,7 +422,7 @@ class MainActivity:AppCompatActivity(){
   val resultBox=vertical();wide(c,resultBox,4)
   wide(resultBox,label("Проверяем воспроизведение только в "+t.source+"…",13,muted),6)
   network.execute{
-   val direct=runCatching{PublicTrackStream.resolve(t)}
+   val direct=runCatching{ProviderNetworkAdapter.resolve(applicationContext,t,musicLanguage)}
    ui.post{
     if(isDestroyed||!visible||token!=alternativeRequest||!d.isShowing)return@post
     val resolved=direct.getOrNull()
@@ -472,7 +472,19 @@ class MainActivity:AppCompatActivity(){
  private fun musicLanguageDialog(){val(d,c)=dialog("Язык музыки");wide(c,label("Подборка по названиям песен. Язык интерфейса не меняется. Если язык неизвестен, песня доступна в режиме «Вся музыка».",12,muted),6)
   for((key,name) in MusicLanguage.options)choice(c,name,if(key==musicLanguage)R.drawable.lucide_check else R.drawable.lucide_music){d.dismiss();selectMusicLanguage(key);if(tab!="music")settings()}
  }
- private fun settings(){val(d,c)=dialog("Настройки");wide(c,label(AppVersion.installedLabel(this),14,fg,true),8);choice(c,"Язык музыки: "+MusicLanguage.label(musicLanguage),R.drawable.lucide_music){d.dismiss();musicLanguageDialog()};choice(c,if(dark)"Светлая тема" else "Тёмная тема",if(dark)R.drawable.lucide_sun else R.drawable.lucide_moon){prefs.edit().putBoolean("dark",!dark).apply();d.dismiss();render()};choice(c,"Добавить музыку с телефона",R.drawable.lucide_plus){d.dismiss();importFiles.launch(arrayOf("audio/*"))};choice(c,"Источники музыки",R.drawable.lucide_library){d.dismiss();sources()};choice(c,"Эквалайзер",R.drawable.lucide_settings){d.dismiss();equalizerDialog()};choice(c,if(prefs.getBoolean("wifi_download",false))"Загрузки: только Wi-Fi" else "Загрузки: Wi-Fi и мобильная сеть",R.drawable.lucide_download){prefs.edit().putBoolean("wifi_download",!prefs.getBoolean("wifi_download",false)).apply();d.dismiss();settings()};choice(c,if(prefs.getBoolean("roaming_download",false))"Загрузки в роуминге: разрешены" else "Загрузки в роуминге: выключены",R.drawable.lucide_download){prefs.edit().putBoolean("roaming_download",!prefs.getBoolean("roaming_download",false)).apply();d.dismiss();settings()};choice(c,"Остановить воспроизведение",R.drawable.lucide_pause){controller?.pause();controller?.stop();d.dismiss()}
+ private fun providerAdapterSettings(){
+  val(d,c)=dialog("Сетевой адаптер")
+  wide(c,label("Экспериментальная интеграция. Введите только адрес API, предоставленный самим музыкальным сервисом для стороннего плеера. Пока подтверждённого адреса нет.",13,muted),8)
+  val z3=field(c,"Z3.FM — HTTPS API",ProviderNetworkAdapter.configuredEndpoint(this,"z3").orEmpty())
+  val zaycev=field(c,"Зайцев.NET — HTTPS API",ProviderNetworkAdapter.configuredEndpoint(this,"zaycev").orEmpty())
+  choice(c,"Сохранить",R.drawable.lucide_check){
+   val values=mapOf("z3" to z3.text.toString().trim(),"zaycev" to zaycev.text.toString().trim())
+   if(values.any{(site,url)->url.isNotBlank()&&ProviderNetworkAdapter.endpoint(url,site)==null}){toast("Нужен HTTPS-адрес соответствующего сервиса без ключей и параметров");return@choice}
+   val editor=prefs.edit();values.forEach{(site,url)->editor.putString("provider_api_"+site,url)};editor.apply()
+   d.dismiss();settings()
+  }
+ }
+ private fun settings(){val(d,c)=dialog("Настройки");wide(c,label(AppVersion.installedLabel(this),14,fg,true),8);choice(c,"Язык музыки: "+MusicLanguage.label(musicLanguage),R.drawable.lucide_music){d.dismiss();musicLanguageDialog()};choice(c,if(dark)"Светлая тема" else "Тёмная тема",if(dark)R.drawable.lucide_sun else R.drawable.lucide_moon){prefs.edit().putBoolean("dark",!dark).apply();d.dismiss();render()};choice(c,"Добавить музыку с телефона",R.drawable.lucide_plus){d.dismiss();importFiles.launch(arrayOf("audio/*"))};choice(c,"Источники музыки",R.drawable.lucide_library){d.dismiss();sources()};choice(c,"Сетевой адаптер",R.drawable.lucide_settings){d.dismiss();providerAdapterSettings()};choice(c,"Эквалайзер",R.drawable.lucide_settings){d.dismiss();equalizerDialog()};choice(c,if(prefs.getBoolean("wifi_download",false))"Загрузки: только Wi-Fi" else "Загрузки: Wi-Fi и мобильная сеть",R.drawable.lucide_download){prefs.edit().putBoolean("wifi_download",!prefs.getBoolean("wifi_download",false)).apply();d.dismiss();settings()};choice(c,if(prefs.getBoolean("roaming_download",false))"Загрузки в роуминге: разрешены" else "Загрузки в роуминге: выключены",R.drawable.lucide_download){prefs.edit().putBoolean("roaming_download",!prefs.getBoolean("roaming_download",false)).apply();d.dismiss();settings()};choice(c,"Остановить воспроизведение",R.drawable.lucide_pause){controller?.pause();controller?.stop();d.dismiss()}
   wide(c,label("Media3 / Material 3\nКаталоги Z3.FM и Зайцев.NET подключены. Доступность аудио зависит от источника.",12,muted),4)}
  private fun updatePlayer(){
   if(!::miniTitle.isInitialized)return;val p=controller;val md=p?.mediaMetadata

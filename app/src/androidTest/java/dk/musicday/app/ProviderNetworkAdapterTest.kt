@@ -1,0 +1,53 @@
+package dk.musicday.app
+
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class ProviderNetworkAdapterTest {
+ private val t=Track("z3:fixture","Test song","Test artist","","Z3.FM",sourcePage="https://z3.fm/song/123")
+ private fun record()=JSONObject().put("version",1).put("source","Z3.FM")
+  .put("sourcePage",t.sourcePage).put("title",t.title).put("singer",t.artist)
+  .put("url","https://z3.fm/test/audio.mp3").put("playbackAllowed",true)
+  .put("downloadUrl","https://z3.fm/test/download.mp3").put("downloadAllowed",false)
+
+ @Test fun permitsExplicitSameProviderAudioWithoutGrantingDownload(){
+  val row=ProviderNetworkAdapter.decode(t,record().toString())!!
+  assertTrue(Rules.playable(row))
+  assertFalse(Rules.canSave(row))
+  assertEquals("",row.downloadUrl)
+  assertEquals(t.id,row.id)
+  assertEquals(t.source,row.source)
+ }
+
+ @Test fun onlyExplicitSeparateDownloadIsAccepted(){
+  val row=ProviderNetworkAdapter.decode(t,record().put("downloadAllowed",true).toString())!!
+  assertTrue(Rules.canSave(row))
+  assertEquals("https://z3.fm/test/download.mp3",row.downloadUrl)
+  val denied=ProviderNetworkAdapter.decode(t,record().put("downloadAllowed",true).put("downloadUrl","https://outside.example/test.mp3").toString())!!
+  assertFalse(Rules.canSave(denied))
+ }
+
+ @Test fun rejectsOtherSongAndProviderAndAccessDenial(){
+  assertNull(ProviderNetworkAdapter.decode(t,record().put("sourcePage","https://z3.fm/song/999").toString()))
+  assertNull(ProviderNetworkAdapter.decode(t,record().put("title","Another song").toString()))
+  assertNull(ProviderNetworkAdapter.decode(t,record().put("source","Зайцев.NET").toString()))
+  assertNull(ProviderNetworkAdapter.decode(t,record().put("playbackAllowed",false).toString()))
+  assertNull(ProviderNetworkAdapter.decode(t,record().put("url","https://outside.example/a.mp3").toString()))
+  assertNull(ProviderNetworkAdapter.decode(t,record().put("url","https://z3.fm/test/audio.mp3?token=example").toString()))
+  assertNull(ProviderNetworkAdapter.decode(t,record().put("version",2).toString()))
+ }
+
+ @Test fun requestKeepsLanguageAndExactSource(){
+  val endpoint=ProviderNetworkAdapter.endpoint("https://z3.fm/authorized-api","z3")!!
+  val request=ProviderNetworkAdapter.requestUrl(t,endpoint,"uk")
+  assertEquals("uk",request.queryParameter("language"))
+  assertEquals(t.sourcePage,request.queryParameter("sourcePage"))
+  assertNull(ProviderNetworkAdapter.endpoint("https://zaycev.net/authorized-api","z3"))
+  assertNull(ProviderNetworkAdapter.endpoint("https://z3.fm/authorized-api?token=example","z3"))
+  assertNull(ProviderNetworkAdapter.endpoint("http://z3.fm/authorized-api","z3"))
+ }
+}

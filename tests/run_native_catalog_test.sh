@@ -24,6 +24,7 @@ run_check() {
   fi
 }
 run_check AppVersionTest app-version.txt 1
+run_check ProviderNetworkAdapterTest provider-adapter-test.txt 4
 run_check Z3LiveCatalogTest native-instrumentation.txt 1
 run_check NativePlaybackTest native-playback.txt 1
 run_check ProviderPlaybackAcceptanceTest provider-playback.txt 2
