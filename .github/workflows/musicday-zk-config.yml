@@ -1,0 +1,22 @@
+name: MusicDay public configuration check
+on:
+  push:
+    branches: ['musicday/v0.3.3']
+    paths:
+      - 'tests/zk_public_config_probe.py'
+      - '.github/workflows/musicday-zk-config.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  public-config:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 tests/zk_public_config_probe.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zk-public-config-report
+          path: zk-config-report.json
+          if-no-files-found: error
