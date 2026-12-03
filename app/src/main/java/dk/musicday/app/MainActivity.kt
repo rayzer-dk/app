@@ -52,7 +52,6 @@ class MainActivity:AppCompatActivity(){
  private var query=""
  private var generation=0
  private var visible=false
- private var lastZ3Automatic=""
  private var dark=false
  private var bg=0;private var surface=0;private var fg=0;private var muted=0;private var accent=0
  private lateinit var screen:LinearLayout
@@ -205,7 +204,6 @@ class MainActivity:AppCompatActivity(){
   artKey="";updatePlayer();load()
  }
  private fun load(force:Boolean=false){
-  if(force)lastZ3Automatic=""
   val token=++generation;val t=tab;val q=query;val cat=category;val col=collection;val selectedProvider=provider
   pageBusy=true;nextCursor=null;pageProvider="";displayed=emptyList();adapter?.submitList(emptyList());morePage.visibility=View.GONE
   titleView.text=when(t){"music"->if(q.isBlank())"Музыка · "+when(selectedProvider){"audius"->"Audius";"openverse"->"Openverse";"commons"->"Commons";"jamendo"->"Jamendo";"archive"->"Internet Archive";"soundcloud"->"SoundCloud";"z3"->"Z3.FM · каталог";"pisniua"->"PisniUA · каталог";"muzportal"->"Музпортал · каталог";"zaycev"->"Зайцев.NET · каталог";else->"Автовыбор"} else q;"radio"->if(q.isBlank())"Интернет-радио" else q;else->when(col){"local"->"Моя музыка";"favorites"->"Избранное";"history"->"История";"downloads"->"Загрузки";else->col.removePrefix("list:")}}
@@ -225,12 +223,8 @@ class MainActivity:AppCompatActivity(){
      catalogNotice=Catalog.describe(error)
      displayed=emptyList();adapter?.submitList(emptyList())
      if(t=="music"&&selectedProvider=="z3"){
-      status.text=catalogNotice+"\nНажмите для загрузки каталога через страницу Z3.FM."
-      status.setOnClickListener{openZ3Catalog(q,cat)}
-      val key=q+"|"+cat
-      if(visible&&controller?.isPlaying!=true&&lastZ3Automatic!=key&&catalogNotice.contains("Каталог не распознан",true)){
-       lastZ3Automatic=key;openZ3Catalog(q,cat)
-      }
+      status.text=catalogNotice.take(240)+"\nНажмите для повторной загрузки каталога."
+      status.setOnClickListener{load(true)}
      }else{
       status.text=catalogNotice+"\n"+(if(t=="music"&&selectedProvider=="zaycev")"Нажмите для открытия плеера источника." else "Нажмите для выбора источника")
       if(t=="music"&&selectedProvider=="zaycev")status.setOnClickListener{openWebPlayer("zaycev",WebPlaybackRoute.home("zaycev").orEmpty(),"Зайцев.NET")}

@@ -16,7 +16,7 @@ internal data class Z3Page(val entries:List<Z3Entry>,val next:String?)
 
 internal object Z3Catalog {
  private const val BASE="https://z3.fm/"
- private class LayoutChanged(message:String):IOException(message)
+ internal class LayoutChanged(message:String):IOException(message)
  private val songPath=Regex("/song/[0-9]+/?")
  private val artistPath=Regex("/artist/[0-9]+/?")
  private val timePattern=Regex("(?<![0-9])[0-9]{1,3}:[0-5][0-9](?![0-9])")
@@ -48,7 +48,7 @@ internal object Z3Catalog {
     if(e.text().length>1000)return@firstOrNull false
     val links=e.select("a[href]")
     val trackIds=links.mapNotNull{trackLink(it)?.encodedPath?.trimEnd('/')}.distinct()
-    trackIds.size==1&&links.any{artistLink(it)!=null&&it.text().isNotBlank()}&&timePattern.containsMatchIn(e.text())
+    trackIds.size==1&&links.any{artistLink(it)!=null&&it.text().isNotBlank()}
    }?:return@mapNotNull null
    val artist=normalize(row.select("a[href]").firstOrNull{artistLink(it)!=null&&it.text().isNotBlank()}?.text().orEmpty()).take(300)
    if(artist.isBlank()||artist==title)return@mapNotNull null
@@ -74,16 +74,19 @@ internal object Z3Catalog {
    val art=site(row.selectFirst("img.song-img[src], .song-img img[src]")?.absUrl("src").orEmpty())?.takeIf{it.encodedPath.substringAfterLast('.', "").lowercase(java.util.Locale.ROOT) in setOf("jpg","jpeg","png","webp")}?.toString().orEmpty()
    Z3Entry(id(title,artist),title,artist,duration,page,stream,license.takeIf{stream.isNotBlank()}.orEmpty(),art)
   }.distinctBy{it.id}.take(200)
-  val mobile=doc.select("li, article").asSequence().filter{it.text().length<=1000}.mapNotNull{row->
-   val img=row.select("img[alt]").firstOrNull{it.attr("alt").contains(" — ")}?:return@mapNotNull null
-   val pieces=img.attr("alt").split(" — ");if(pieces.size!=2)return@mapNotNull null
-   val artist=normalize(pieces[0]);val title=normalize(pieces[1]);val text=row.text()
-   val duration=timePattern.find(text)?.value?:return@mapNotNull null
-   if(artist.isBlank()||title.isBlank()||artist==title||!text.contains(artist)||!text.contains(title))return@mapNotNull null
-   val links=row.select("a[href]").mapNotNull{trackLink(it)}.distinctBy{it.encodedPath.trimEnd('/')}
-   if(links.size>1)return@mapNotNull null
-   val page=links.firstOrNull()?.toString()?:current.toString()
-   val art=site(img.absUrl("src"))?.takeIf{it.encodedPath.substringAfterLast('.',"").lowercase(java.util.Locale.ROOT) in setOf("jpg","jpeg","png","webp")}?.toString().orEmpty()
+  val mobile=doc.select("img[alt]").asSequence().take(1000).mapNotNull{img->
+   val parts=img.attr("alt").split(" — ",limit=2);if(parts.size!=2)return@mapNotNull null
+   val artist=normalize(parts[0]).take(300);val title=normalize(parts[1]).take(300)
+   if(artist.isBlank()||title.isBlank()||artist==title)return@mapNotNull null
+   val row=generateSequence(img.parent()){it.parent()}.take(7).firstOrNull{e->
+    val txt=e.text()
+    val times=timePattern.findAll(txt).take(2).count()
+    txt.length<=1000&&txt.contains(artist,true)&&txt.contains(title,true)&&times==1&&
+     e.select("a[href]").mapNotNull{trackLink(it)?.encodedPath?.trimEnd('/')}.distinct().size<=1
+   }?:return@mapNotNull null
+   val duration=timePattern.find(row.text())?.value.orEmpty()
+   val page=row.select("a[href]").mapNotNull{trackLink(it)}.firstOrNull()?.toString()?:initial("$artist $title".take(120),"all")
+   val art=sequenceOf("data-src","data-lazy-src","src").mapNotNull{site(img.absUrl(it))}.firstOrNull{it.encodedPath.substringAfterLast('.',"").lowercase(java.util.Locale.ROOT) in setOf("jpg","jpeg","png","webp")}?.toString().orEmpty()
    Z3Entry(id(title,artist),title,artist,duration,page,artwork=art)
   }.take(200).toList()
   val rows=(primary+fallbackRows(doc)+mobile).distinctBy{it.id}.take(200)
@@ -96,7 +99,7 @@ internal object Z3Catalog {
   return try{fetch(url)}catch(e:LayoutChanged){
    // A second public representation is only tried after a successful HTML response with changed markup.
    // Explicit HTTP denials, rate limits and connection failures are not bypassed.
-   val alternate=url.newBuilder().host(if(url.host=="m.z3.fm")"z3.fm" else "m.z3.fm").build()
+   val alternate=url.newBuilder().host(if(url.host=="m.z3.fm")"z3.fm" else "m.z3.fm").apply{if(url.encodedPath=="/"&&url.queryParameter("sort")=="views"&&url.queryParameter("page")==null)removeAllQueryParameters("sort")}.build()
    fetch(alternate)
   }
  }
@@ -108,7 +111,11 @@ internal object Z3Catalog {
    if(b.contentType()?.subtype?.contains("html")!=true)throw IOException("Z3.FM: ожидался HTML")
    val input=b.source()
    if(input.request(2_000_001L))throw IOException("Z3.FM: слишком большой ответ")
-   parse(input.readString(b.contentType()?.charset(Charsets.UTF_8)?:Charsets.UTF_8),r.request.url.toString())
+   val html=input.readString(b.contentType()?.charset(Charsets.UTF_8)?:Charsets.UTF_8)
+   val doc=Jsoup.parse(html,r.request.url.toString())
+   val report="host="+r.request.url.host+" path="+r.request.url.encodedPath+" http="+r.code+" chars="+html.length+" title="+doc.title().take(120)+" classicRows="+doc.select(".song,.song-xl").size+" songLinks="+doc.select("a[href]").count{trackLink(it)!=null}+" artistLinks="+doc.select("a[href]").count{artistLink(it)!=null}+" coverLabels="+doc.select("img[alt]").count{it.attr("alt").contains(" — ")}
+   android.util.Log.i("MusicDayZ3",report)
+   try{parse(html,r.request.url.toString()).also{android.util.Log.i("MusicDayZ3","parsed="+it.entries.size)}}catch(e:LayoutChanged){throw LayoutChanged(e.message.orEmpty()+" · "+report)}
   }
  }
 }

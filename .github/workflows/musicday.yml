@@ -84,14 +84,14 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Real Android WebView Z3 catalog acceptance test
+      - name: Real Android native Z3 catalog acceptance test
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
           target: google_apis
           arch: x86_64
           disable-animations: true
-          script: gradle --no-daemon :app:connectedDebugAndroidTest
+          script: bash -c 'gradle --no-daemon :app:connectedDebugAndroidTest; rc=$?; adb logcat -d -s MusicDayZ3:I > z3-native-diagnostics.txt || true; exit $rc'
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -99,6 +99,7 @@ jobs:
           path: |
             app/build/reports/androidTests/
             app/build/outputs/androidTest-results/
+            z3-native-diagnostics.txt
   publish:
     if: github.ref == 'refs/heads/musicday/v0.3.0' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     needs: [build, z3-live]
@@ -139,7 +140,7 @@ jobs:
             dist/MusicDay_Android_v0.3.0.apk dist/MusicDay_Android_v0.3.0.zip dist/SHA256SUMS.txt \
             --target "$BUILD_SHA" \
             --title "MusicDay Android 0.3.0" \
-            --notes "Android preview build with automatic visible Z3 catalog fallback and mandatory live Android WebView catalog acceptance test. Native audio streams remain unverified. Website playback and availability require on-device verification. Unit tests, lint, APK signing and integrity checks passed. Live catalog and playback availability are not guaranteed. Debug-signed APK; device and upgrade compatibility require verification." \
+            --notes "Android preview build with native Z3 catalog restoration with public metadata parsing and mandatory real native Android catalog acceptance test. Native audio streams remain unverified. Website playback and availability require on-device verification. Unit tests, lint, APK signing and integrity checks passed. Live catalog and playback availability are not guaranteed. Debug-signed APK; device and upgrade compatibility require verification." \
             --prerelease 2>&1)
           result=$?
           set -e
