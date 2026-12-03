@@ -10,7 +10,7 @@ def probe(item):
     name,url=item
     result={"source":name}
     try:
-        req=urllib.request.Request(url,headers={"User-Agent":"MusicDay/0.3.0 (Android; https://github.com/rayzer-dk/app)","Accept":"application/json"})
+        req=urllib.request.Request(url,headers={"User-Agent":"MusicDay/0.3.1 (Android; https://github.com/rayzer-dk/app)","Accept":"application/json"})
         with urllib.request.urlopen(req,timeout=12) as res:
             result.update(status=res.status,content_type=res.headers.get("Content-Type",""),server=res.headers.get("Server",""))
             data=json.loads(res.read(2_000_000))
@@ -31,7 +31,7 @@ print(text)
 
 # Test actual public audio transport, not only catalog JSON.
 def stream_probe():
-    req=urllib.request.Request(URLS["audius"],headers={"User-Agent":"MusicDay/0.3.0 (Android; https://github.com/rayzer-dk/app)"})
+    req=urllib.request.Request(URLS["audius"],headers={"User-Agent":"MusicDay/0.3.1 (Android; https://github.com/rayzer-dk/app)"})
     try:
         with urllib.request.urlopen(req,timeout=12) as res:
             rows=json.load(res)["data"]
@@ -40,7 +40,7 @@ def stream_probe():
             if not row.get("is_streamable") or row.get("is_stream_gated") or row.get("is_unlisted") or row.get("is_delete") or row.get("is_scheduled_release") or row.get("stream_conditions") is not None or row.get("access_authorities") or row.get("allowed_api_keys"): continue
             url="https://api.audius.co/v1/tracks/"+row["id"]+"/stream?app_name=MusicDay"
             try:
-                request=urllib.request.Request(url,headers={"User-Agent":"MusicDay/0.3.0 (Android; https://github.com/rayzer-dk/app)","Range":"bytes=0-63"})
+                request=urllib.request.Request(url,headers={"User-Agent":"MusicDay/0.3.1 (Android; https://github.com/rayzer-dk/app)","Range":"bytes=0-63"})
                 with urllib.request.urlopen(request,timeout=12) as res:
                     sample=res.read(64)
                     mime=res.headers.get("Content-Type","").split(";")[0].lower()
@@ -62,7 +62,7 @@ def page_probe():
     output=[]
     for page in [1,2]:
         try:
-            req=urllib.request.Request(base+str(page),headers={"User-Agent":"MusicDay/0.3.0 (Android; https://github.com/rayzer-dk/app)","Accept":"application/json"})
+            req=urllib.request.Request(base+str(page),headers={"User-Agent":"MusicDay/0.3.1 (Android; https://github.com/rayzer-dk/app)","Accept":"application/json"})
             with urllib.request.urlopen(req,timeout=12) as res:
                 obj=json.load(res)
                 output.append({"page":obj.get("page"),"page_count":obj.get("page_count"),"ids":[row["id"] for row in obj.get("results",[])]})
@@ -79,7 +79,7 @@ def archive_probe():
     query="mediatype:audio AND licenseurl:* AND (title:\"Ukrainian music\" OR subject:\"Ukrainian music\" OR creator:\"Ukrainian music\")"
     url="https://archive.org/advancedsearch.php?"+urlencode({"q":query,"fl[]":"identifier","rows":5,"page":1,"output":"json"})
     try:
-        req=urllib.request.Request(url,headers={"User-Agent":"MusicDay/0.3.0 (Android; https://github.com/rayzer-dk/app)"})
+        req=urllib.request.Request(url,headers={"User-Agent":"MusicDay/0.3.1 (Android; https://github.com/rayzer-dk/app)"})
         with urllib.request.urlopen(req,timeout=12) as res: obj=json.load(res)["response"]
         return {"source":"internet-archive","matches":obj.get("numFound"),"rows":len(obj.get("docs",[]))}
     except Exception as e: return {"source":"internet-archive","error":type(e).__name__+": "+str(e)[:160]}
@@ -89,7 +89,7 @@ print(json.dumps(report[-1],indent=2))
 
 # Website reachability is not evidence that the embedded site player works.
 try:
-    req=urllib.request.Request("https://zaycev.net/",headers={"User-Agent":"MusicDay/0.3.0 (Android; https://github.com/rayzer-dk/app)"})
+    req=urllib.request.Request("https://zaycev.net/",headers={"User-Agent":"MusicDay/0.3.1 (Android; https://github.com/rayzer-dk/app)"})
     with urllib.request.urlopen(req,timeout=12) as res:
         report.append({"source":"zaycev-website","http":res.status,"type":res.headers.get("Content-Type",""),"playback_verified":False})
 except urllib.error.HTTPError as e:
@@ -115,7 +115,7 @@ def z3_probe(item):
     name,url=item
     result={"source":name,"playback_verified":False}
     try:
-        req=urllib.request.Request(url,headers={"User-Agent":"MusicDay/0.3.0 (Android; https://github.com/rayzer-dk/app)","Accept":"text/html"})
+        req=urllib.request.Request(url,headers={"User-Agent":"MusicDay/0.3.1 (Android; https://github.com/rayzer-dk/app)","Accept":"text/html"})
         with urllib.request.urlopen(req,timeout=10) as res:
             html=res.read(2_000_001)
             parser=CatalogMarkup()
@@ -150,7 +150,7 @@ def metadata_probe(item):
     name,url,pattern=item
     result={"source":name,"playback_verified":False}
     try:
-        req=urllib.request.Request(url,headers={"User-Agent":"MusicDay/0.3.0 (Android; https://github.com/rayzer-dk/app)","Accept":"text/html"})
+        req=urllib.request.Request(url,headers={"User-Agent":"MusicDay/0.3.1 (Android; https://github.com/rayzer-dk/app)","Accept":"text/html"})
         with urllib.request.urlopen(req,timeout=10) as res:
             html=res.read(2_000_001)
             parser=TrackLinks(url,pattern)

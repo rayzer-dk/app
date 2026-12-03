@@ -47,6 +47,23 @@ internal object Z3Catalog {
   return sequenceOf(a.text(),a.attr("title"),a.attr("aria-label"),a.attr("data-title"),a.attr("data-name"),a.selectFirst("img[alt]")?.attr("alt").orEmpty())
    .map{normalize(it).take(300)}.firstOrNull{it.isNotBlank()&&it.lowercase(java.util.Locale.ROOT) !in skip} .orEmpty()
  }
+ private fun mobileRows(doc:Document):List<Z3Entry>{
+  return doc.select("li.tracks-item").asSequence().take(200).mapNotNull{row->
+   val description=row.selectFirst(".tracks-description")?:return@mapNotNull null
+   val songs=description.select("a[href]").filter{trackLink(it)!=null}
+   val artists=description.select("a[href]").filter{artistLink(it)!=null}
+   val page=songs.mapNotNull{trackLink(it)}.distinct().singleOrNull()?:return@mapNotNull null
+   if(artists.mapNotNull{artistLink(it)}.distinct().size!=1)return@mapNotNull null
+   fun field(links:List<Element>,selector:String):String=links.asSequence().map{label(it)}.firstOrNull{it.isNotBlank()}
+    ?:row.select(selector).asSequence().map{label(it)}.firstOrNull{it.isNotBlank()}.orEmpty()
+   val title=field(songs,".tracks-name,.tracks-title,.track-name,.track-title,[itemprop=name],[class*=track-name],[class*=track-title]")
+   val artist=field(artists,".tracks-artist,.tracks-author,.tracks-performer,.track-artist,[itemprop=byArtist],[class*=artist],[class*=performer],[class*=author]")
+   if(title.isBlank()||artist.isBlank()||title==artist)return@mapNotNull null
+   val duration=timePattern.find(row.text())?.value.orEmpty()
+   val art=row.select("img").asSequence().flatMap{img->sequenceOf("data-src","data-lazy-src","src").map{img.absUrl(it)}}.mapNotNull{site(it)}.firstOrNull{it.encodedPath.substringAfterLast('.',"").lowercase(java.util.Locale.ROOT) in setOf("jpg","jpeg","png","webp")}?.toString().orEmpty()
+   Z3Entry(id(title,artist),title,artist,duration,page.toString(),artwork=art)
+  }.distinctBy{it.id}.toList()
+ }
  private fun fallbackRows(doc:Document):List<Z3Entry>{
   return doc.select("a[href]").asSequence().take(5000).mapNotNull{a->
    val page=trackLink(a)?:return@mapNotNull null
@@ -127,7 +144,7 @@ internal object Z3Catalog {
    val art=sequenceOf("data-src","data-lazy-src","src").mapNotNull{site(img.absUrl(it))}.firstOrNull{it.encodedPath.substringAfterLast('.',"").lowercase(java.util.Locale.ROOT) in setOf("jpg","jpeg","png","webp")}?.toString().orEmpty()
    Z3Entry(id(title,artist),title,artist,duration,page,artwork=art)
   }.take(200).toList()
-  val rows=(primary+fallbackRows(doc)+mobile).distinctBy{it.id}.take(200)
+  val rows=(primary+mobileRows(doc)+fallbackRows(doc)+mobile).distinctBy{it.id}.take(200)
   if(rows.isEmpty()&&!doc.text().contains("не найдено",true)&&!doc.text().contains("нет результатов",true)&&!doc.text().contains("ничего не найдено",true))throw LayoutChanged("Каталог не распознан: сайт изменил разметку или не предоставил список песен")
   return Z3Page(rows,next(doc,current))
  }
@@ -143,7 +160,7 @@ internal object Z3Catalog {
  }
  private fun diagnostic(message:String){System.err.println("MusicDayZ3: "+message);runCatching{android.util.Log.i("MusicDayZ3",message)}}
  private fun fetch(url:HttpUrl):Z3Page{
-  val req=Request.Builder().url(url).header("User-Agent","MusicDay/0.3.0 (Android; https://github.com/rayzer-dk/app)").header("Accept","text/html").build()
+  val req=Request.Builder().url(url).header("User-Agent","MusicDay/0.3.1 (Android; https://github.com/rayzer-dk/app)").header("Accept","text/html").build()
   return CatalogRedirect.execute(client,req,setOf("z3.fm","m.z3.fm","www.z3.fm")).use{r->
    if(!r.isSuccessful)throw CatalogHttp(r.code,AudiusNetwork.retryAfter(r.header("Retry-After")))
    val b=r.body?:throw IOException("Пустой ответ Z3.FM")
@@ -154,7 +171,7 @@ internal object Z3Catalog {
    val doc=Jsoup.parse(html,r.request.url.toString())
    val report="host="+r.request.url.host+" path="+r.request.url.encodedPath+" http="+r.code+" chars="+html.length+" title="+doc.title().take(120)+" classicRows="+doc.select(".song,.song-xl").size+" songLinks="+doc.select("a[href]").count{trackLink(it)!=null}+" artistLinks="+doc.select("a[href]").count{artistLink(it)!=null}+" coverLabels="+doc.select("img[alt]").count{it.attr("alt").contains(" — ")}
    diagnostic(report)
-   try{parse(html,r.request.url.toString()).also{diagnostic("parsed="+it.entries.size+" next="+(it.next!=null))}}catch(e:LayoutChanged){val detail=shape(doc);diagnostic(detail);throw LayoutChanged(e.message.orEmpty()+" · "+report+" · "+detail)}
+   try{parse(html,r.request.url.toString()).also{diagnostic("parsed="+it.entries.size+" next="+(it.next!=null))}}catch(e:LayoutChanged){val detail=shape(doc);diagnostic(detail);diagnostic("mobile metadata shape="+doc.select("li.tracks-item").take(2).joinToString(" | "){row->row.select(".tracks-description, .tracks-description *").take(24).joinToString(";"){e->e.tagName()+"."+e.className().take(80)+" text="+e.ownText().take(100)+" attrs="+e.attributes().asList().map{it.key}.joinToString(",")}});throw LayoutChanged(e.message.orEmpty()+" · "+report+" · "+detail)}
   }
  }
 }
