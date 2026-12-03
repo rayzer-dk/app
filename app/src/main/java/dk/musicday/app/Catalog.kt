@@ -25,7 +25,7 @@ object Catalog{
  private fun enc(s:String)=URLEncoder.encode(s.take(120),"UTF-8")
  private fun JSONObject.str(k:String)=optString(k,"").takeUnless{it=="null"}.orEmpty()
  private fun get(url:String,audiusKey:String?=null):String{
-  val request=Request.Builder().url(url).header("User-Agent","MusicDay/0.2.7 (Android; https://github.com/rayzer-dk/app)").header("Accept","application/json")
+  val request=Request.Builder().url(url).header("User-Agent","MusicDay/0.2.8 (Android; https://github.com/rayzer-dk/app)").header("Accept","application/json")
   if(audiusKey!=null){require(request.build().url.host=="api.audius.co");if(audiusKey.isNotBlank())request.header("x-api-key",audiusKey)}
   val http=if(audiusKey==null)client else audiusClient
   val req=request.build()
@@ -93,9 +93,9 @@ object Catalog{
   if(provider=="soundcloud"&&source=="music")return@synchronized SoundCloudProvider.search(c,keyword(q,mode),cursor)
   val audiusKey=c.getSharedPreferences("ui",Context.MODE_PRIVATE).getString("audius_key","").orEmpty().trim()
   val authScope=diskKey(audiusKey)
-  val key="v9|$source|$provider|${if(provider in setOf("audius","auto"))authScope else ""}|${q.trim().lowercase(Locale.ROOT)}|$mode|${cursor.orEmpty()}";val now=System.currentTimeMillis()
+  val key="v10|$source|$provider|${if(provider in setOf("audius","auto"))authScope else ""}|${q.trim().lowercase(Locale.ROOT)}|$mode|${cursor.orEmpty()}";val now=System.currentTimeMillis()
   val previous=synchronized(lock){cache[key]?:readDisk(c,key)}
-  if(!force&&previous!=null&&now-previous.at<300000)return@synchronized CatalogResult(previous.rows,if(PublicMusicCatalog.supports(previous.provider))"Поиск по загруженной странице; без потока доступен поиск в других источниках" else "",provider=previous.provider,next=previous.next)
+  if(!force&&previous!=null&&now-previous.at<300000)return@synchronized CatalogResult(previous.rows,if(previous.provider in setOf("z3","zaycev"))"Нажмите на песню для запуска плеера источника" else if(PublicMusicCatalog.supports(previous.provider))"Поиск по загруженной странице" else "",provider=previous.provider,next=previous.next)
   val order=if(source=="radio")listOf("radio") else when(provider){"z3","pisniua","muzportal","zaycev"->listOf(provider);"audius"->listOf("audius");"openverse"->listOf("openverse");"commons"->listOf("commons");"jamendo"->listOf("jamendo");"archive"->listOf("archive");else->listOf("openverse","commons","archive","audius")}
   val notes=mutableListOf<String>();var successfulEmpty=false
   for(p in order){
@@ -107,7 +107,7 @@ object Catalog{
     val page=when(p){"pisniua","muzportal","zaycev"->{val result=PublicMusicCatalog.load(p,q,mode,cursor);Page(result.tracks,result.next)};"z3"->z3(q,mode,cursor);"audius"->audius(q,mode,cursor,audiusKey);"openverse"->openverse(q,mode,cursor);"commons"->commons(q,mode,cursor);"jamendo"->jamendo(c,q,mode,cursor);"archive"->archive(q,mode,cursor);else->radio(q,mode,cursor)};val rows=page.rows
     if(rows.isEmpty()&&cursor==null&&page.next==null){successfulEmpty=true;notes.add("$name: нет результатов");continue}
     val item=Cached(now,rows,p,page.next);synchronized(lock){cache[key]=item;writeDisk(c,key,item)};cooldown.remove(cooldownKey)
-    return@synchronized CatalogResult(rows,(notes+if(p=="z3"&&rows.any{it.uri.isBlank()})listOf("Z3.FM: каталог; без разрешённого потока можно найти запись в других источниках") else if(PublicMusicCatalog.supports(p))listOf("$name: поиск по загруженной странице; без потока доступен поиск в других источниках") else emptyList()).joinToString(" · "),p,page.next)
+    return@synchronized CatalogResult(rows,(notes+if(p in setOf("z3","zaycev"))listOf("Нажмите на песню для запуска плеера источника") else if(PublicMusicCatalog.supports(p))listOf("$name: поиск по загруженной странице; без потока доступен поиск в других источниках") else emptyList()).joinToString(" · "),p,page.next)
    }catch(e:Exception){if(e is InterruptedException||Thread.currentThread().isInterrupted)throw e;val message=describe(e);cooldown[cooldownKey]=(System.currentTimeMillis()+maxOf(if(e is CatalogHttp&&e.code==429)15*60_000L else 60_000L,(e as? CatalogHttp)?.retryAfterMs?:0L)) to message;notes.add("$name: $message")}
   }
   if(previous!=null&&previous.rows.isNotEmpty())return@synchronized CatalogResult(previous.rows,"Сохранённый каталог · "+notes.joinToString(" · "),previous.provider,previous.next)

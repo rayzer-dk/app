@@ -28,6 +28,15 @@ class Z3CatalogTest {
   val entry=Z3Catalog.parse(song.replace("<audio", """<a rel="license" href="https://creativecommons.org/licenses/by/4.0/">CC BY</a><audio""").replace("/media/example.mp3","https://evil.example/a.mp3"),base).entries.single()
   assertEquals("",entry.stream)
  }
+ @Test fun alternateMarkupUsesOnlySingleTrackAndArtist(){
+  val html="""<article><a href="/artist/42">Example Artist</a><a href="/song/123">Example Song</a><span>3:20</span></article>"""
+  val entry=Z3Catalog.parse(html,base).entries.single()
+  assertEquals("Example Artist",entry.artist)
+  assertEquals("Example Song",entry.title)
+  assertEquals("https://z3.fm/song/123",entry.page)
+  assertEquals("3:20",entry.duration)
+  assertEquals("",entry.stream)
+ }
  @Test fun invalidLayoutIsNotSilentlyEmpty(){
   try{Z3Catalog.parse("<html><body>Unrelated page</body></html>",base);fail("Expected changed layout error")}catch(_:java.io.IOException){}
   assertTrue(Z3Catalog.parse("<p>Ничего не найдено</p>",base).entries.isEmpty())

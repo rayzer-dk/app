@@ -23,16 +23,23 @@ class WebPlayerActivity:AppCompatActivity(){
   domain=WebPlaybackRoute.domain(site)?:run{finish();return}
   val requested=intent.getStringExtra("url")
   initial=if(requested.isNullOrBlank())WebPlaybackRoute.home(site)?:run{finish();return} else WebPlaybackRoute.trusted(requested,site)?.toString()?:run{finish();return}
-  val root=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL}
-  val toolbar=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL}
+  val dark=getSharedPreferences("ui",MODE_PRIVATE).getBoolean("dark",false)
+  val toolbarBg=android.graphics.Color.parseColor(if(dark)"#173440" else "#E1F0EE")
+  val toolbarFg=android.graphics.Color.parseColor(if(dark)"#E4F2F1" else "#173440")
+  fun dp(n:Int)=(n*resources.displayMetrics.density+0.5f).toInt()
+  val root=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setBackgroundColor(toolbarBg)}
+  val toolbar=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;gravity=android.view.Gravity.CENTER_VERTICAL;setBackgroundColor(toolbarBg)}
   val back=ImageButton(this).apply{setImageResource(R.drawable.lucide_close);contentDescription="Закрыть веб-плеер";setOnClickListener{finish()}}
-  val title=TextView(this).apply{text=intent.getStringExtra("title")?.take(180)?.takeIf{it.isNotBlank()}?:domain;textSize=15f;maxLines=2;ellipsize=android.text.TextUtils.TruncateAt.END;gravity=android.view.Gravity.CENTER_VERTICAL}
+  val title=TextView(this).apply{text=intent.getStringExtra("title")?.take(180)?.takeIf{it.isNotBlank()}?:domain;textSize=14f;setTextColor(toolbarFg);maxLines=2;ellipsize=android.text.TextUtils.TruncateAt.END;gravity=android.view.Gravity.CENTER_VERTICAL}
   val browser=ImageButton(this).apply{setImageResource(R.drawable.lucide_external);contentDescription="Открыть в браузере";setOnClickListener{runCatching{startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(web.url?.takeIf{permitted(Uri.parse(it))}?:initial)))}}}
   val refresh=ImageButton(this).apply{setImageResource(R.drawable.lucide_refresh);contentDescription="Обновить";setOnClickListener{if(!rendererGone)web.reload()}}
-  toolbar.addView(back);toolbar.addView(title,LinearLayout.LayoutParams(0,-1,1f));toolbar.addView(refresh);toolbar.addView(browser);root.addView(toolbar)
-  val status=TextView(this).apply{text="";visibility=android.view.View.GONE;setPadding(16,8,16,8)}
+  for(b in listOf(back,refresh,browser)){b.setColorFilter(toolbarFg);b.setBackgroundColor(android.graphics.Color.TRANSPARENT);b.scaleType=ImageView.ScaleType.CENTER_INSIDE;b.setPadding(dp(10),dp(10),dp(10),dp(10))}
+  toolbar.addView(back,LinearLayout.LayoutParams(dp(44),dp(44)));toolbar.addView(title,LinearLayout.LayoutParams(0,dp(44),1f));toolbar.addView(refresh,LinearLayout.LayoutParams(dp(44),dp(44)));toolbar.addView(browser,LinearLayout.LayoutParams(dp(44),dp(44)));root.addView(toolbar)
+  androidx.core.view.WindowCompat.getInsetsController(window,window.decorView).apply{isAppearanceLightStatusBars=!dark;isAppearanceLightNavigationBars=!dark}
+  val status=TextView(this).apply{text="";setTextColor(toolbarFg);visibility=android.view.View.GONE;setPadding(dp(12),dp(6),dp(12),dp(6))}
   root.addView(status)
-  root.addView(TextView(this).apply{text="Плеер "+domain+" · нажмите кнопку воспроизведения на странице";textSize=12f;setPadding(16,6,16,6)})
+  val progress=ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal).apply{max=100;visibility=android.view.View.GONE;progressTintList=android.content.res.ColorStateList.valueOf(android.graphics.Color.parseColor("#79DABD"))}
+  root.addView(progress,LinearLayout.LayoutParams(-1,dp(2)))
   fun problem(message:String){status.text=message+" · Откройте в браузере кнопкой сверху";status.visibility=android.view.View.VISIBLE}
   web=WebView(this)
   web.settings.apply{
@@ -62,7 +69,10 @@ class WebPlayerActivity:AppCompatActivity(){
     return true
    }
   }
-  web.webChromeClient=WebChromeClient()
+  web.webChromeClient=object:WebChromeClient(){
+   override fun onProgressChanged(view:WebView,newProgress:Int){progress.progress=newProgress;progress.visibility=if(newProgress<100)android.view.View.VISIBLE else android.view.View.GONE}
+  }
+  onBackPressedDispatcher.addCallback(this,object:androidx.activity.OnBackPressedCallback(true){override fun handleOnBackPressed(){if(!rendererGone&&web.canGoBack())web.goBack() else finish()}})
   web.setDownloadListener{url,_,disposition,mime,length->
    val uri=Uri.parse(url.orEmpty());val filename=URLUtil.guessFileName(url.orEmpty(),disposition,mime)
    val page=web.url.orEmpty()
@@ -84,6 +94,7 @@ class WebPlayerActivity:AppCompatActivity(){
   root.addView(web,LinearLayout.LayoutParams(-1,0,1f))
   androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(root){v,insets->val b=insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars() or androidx.core.view.WindowInsetsCompat.Type.displayCutout());v.setPadding(b.left,b.top,b.right,b.bottom);insets}
   setContentView(root)
+  androidx.core.view.ViewCompat.requestApplyInsets(root)
   if(state==null||web.restoreState(state)==null||web.url?.let{permitted(Uri.parse(it))}!=true)web.loadUrl(initial)
  }
  override fun onSaveInstanceState(outState:Bundle){super.onSaveInstanceState(outState);if(::web.isInitialized&&!rendererGone)web.saveState(outState)}

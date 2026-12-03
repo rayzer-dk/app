@@ -50,7 +50,7 @@ internal object SoundCloudProvider {
   if(android.os.SystemClock.elapsedRealtime()<nextRequestAt)throw IOException("SoundCloud: пауза после ошибки API")
   val auth=token(c)?:throw IOException("SoundCloud: требуется OAuth токен зарегистрированного приложения")
   if(url.host!=HOST||!url.isHttps)throw IOException("Недопустимый адрес API SoundCloud")
-  val req=Request.Builder().url(url).header("Authorization","OAuth "+auth).header("Accept","application/json").header("User-Agent","MusicDay/0.2.7").build()
+  val req=Request.Builder().url(url).header("Authorization","OAuth "+auth).header("Accept","application/json").header("User-Agent","MusicDay/0.2.8").build()
   return client.newCall(req).execute().use{r->
    if(!r.isSuccessful){val retry=AudiusNetwork.retryAfter(r.header("Retry-After"));if(r.code in setOf(401,403,429,502,503,504))nextRequestAt=android.os.SystemClock.elapsedRealtime()+maxOf(retry?:0L,if(r.code==429)60_000L else 15_000L);throw CatalogHttp(r.code,retry)}
    val b=r.body?:throw IOException("Пустой ответ SoundCloud")

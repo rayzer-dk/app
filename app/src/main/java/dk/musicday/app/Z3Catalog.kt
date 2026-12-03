@@ -6,6 +6,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
+import org.jsoup.nodes.Element
 import java.io.IOException
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
@@ -15,6 +16,12 @@ internal data class Z3Page(val entries:List<Z3Entry>,val next:String?)
 
 internal object Z3Catalog {
  private const val BASE="https://z3.fm/"
+ private class LayoutChanged(message:String):IOException(message)
+ private val songPath=Regex("/song/[0-9]+/?")
+ private val artistPath=Regex("/artist/[0-9]+/?")
+ private val timePattern=Regex("(?<![0-9])[0-9]{1,3}:[0-5][0-9](?![0-9])")
+ private fun trackLink(a:Element)=site(a.absUrl("href"))?.takeIf{it.encodedPath.matches(songPath)&&it.querySize==0}
+ private fun artistLink(a:Element)=site(a.absUrl("href"))?.takeIf{it.encodedPath.matches(artistPath)}
  private val client=OkHttpClient.Builder().connectTimeout(6,TimeUnit.SECONDS).readTimeout(8,TimeUnit.SECONDS).callTimeout(12,TimeUnit.SECONDS).followRedirects(false).followSslRedirects(false).build()
  private fun site(raw:String):HttpUrl?=raw.toHttpUrlOrNull()?.takeIf{it.isHttps&&it.host in setOf("z3.fm","m.z3.fm","www.z3.fm")&&it.port==443&&it.username.isEmpty()&&it.password.isEmpty()}
  private fun listUrl(raw:String):HttpUrl?=site(raw)?.takeIf{it.encodedPath in setOf("/","/new","/new/","/mp3/search","/mp3/search/")&&it.queryParameterNames.all{key->key in setOf("keywords","page","sort")}&&(it.queryParameter("page")?.let{value->value.toIntOrNull()?:0}?:1) in 1..100}
@@ -32,10 +39,28 @@ internal object Z3Catalog {
    .mapNotNull{a->listUrl(a.absUrl("href"))}
    .firstOrNull{u->u.encodedPath.trimEnd('/')==current.encodedPath.trimEnd('/')&&u.queryParameter("keywords")==current.queryParameter("keywords")&&u.queryParameter("sort")==current.queryParameter("sort")&&u.queryParameter("page")?.toIntOrNull()==page+1}?.toString()
  }
+ private fun fallbackRows(doc:Document):List<Z3Entry>{
+  return doc.select("a[href]").asSequence().take(5000).mapNotNull{a->
+   val page=trackLink(a)?:return@mapNotNull null
+   val title=normalize(a.text()).take(300)
+   if(title.isBlank()||title.equals("скачать",true)||title.equals("слушать",true)||title.equals("подробнее",true))return@mapNotNull null
+   val row=generateSequence(a.parent()){it.parent()}.take(5).firstOrNull{e->
+    if(e.text().length>1000)return@firstOrNull false
+    val links=e.select("a[href]")
+    val trackIds=links.mapNotNull{trackLink(it)?.encodedPath?.trimEnd('/')}.distinct()
+    trackIds.size==1&&links.any{artistLink(it)!=null&&it.text().isNotBlank()}&&timePattern.containsMatchIn(e.text())
+   }?:return@mapNotNull null
+   val artist=normalize(row.select("a[href]").firstOrNull{artistLink(it)!=null&&it.text().isNotBlank()}?.text().orEmpty()).take(300)
+   if(artist.isBlank()||artist==title)return@mapNotNull null
+   val duration=timePattern.find(row.text())?.value.orEmpty()
+   val art=row.select("img[src], img[data-src], img[data-lazy-src]").asSequence().flatMap{img->sequenceOf("data-src","data-lazy-src","src").map{img.absUrl(it)}}.mapNotNull{site(it)}.firstOrNull{it.encodedPath.substringAfterLast('.',"").lowercase(java.util.Locale.ROOT) in setOf("jpg","jpeg","png","webp")}?.toString().orEmpty()
+   Z3Entry(id(title,artist),title,artist,duration,page.toString(),artwork=art)
+  }.distinctBy{it.id}.take(200).toList()
+ }
  internal fun parse(html:String,url:String):Z3Page {
   val current=listUrl(url)?:throw IOException("Недопустимый адрес каталога")
   val doc=Jsoup.parse(html,current.toString())
-  val rows=doc.select(".song, .song-xl").mapNotNull{row->
+  val primary=doc.select(".song, .song-xl").mapNotNull{row->
    val title=normalize(row.selectFirst(".song-name")?.text().orEmpty()).take(300)
    val artist=normalize(row.selectFirst(".song-artist")?.text().orEmpty()).take(300)
    if(title.isBlank()||artist.isBlank())return@mapNotNull null
@@ -49,14 +74,22 @@ internal object Z3Catalog {
    val art=site(row.selectFirst("img.song-img[src], .song-img img[src]")?.absUrl("src").orEmpty())?.takeIf{it.encodedPath.substringAfterLast('.', "").lowercase(java.util.Locale.ROOT) in setOf("jpg","jpeg","png","webp")}?.toString().orEmpty()
    Z3Entry(id(title,artist),title,artist,duration,page,stream,license.takeIf{stream.isNotBlank()}.orEmpty(),art)
   }.distinctBy{it.id}.take(200)
-  if(rows.isEmpty()&&doc.select(".song, .song-xl").isNotEmpty())throw IOException("Z3.FM: структура карточек изменилась")
-  if(rows.isEmpty()&&!doc.text().contains("не найдено",true)&&!doc.text().contains("нет результатов",true)&&!doc.text().contains("ничего не найдено",true))throw IOException("Z3.FM: каталог отсутствует или изменён")
+  val rows=(primary+fallbackRows(doc)).distinctBy{it.id}.take(200)
+  if(rows.isEmpty()&&!doc.text().contains("не найдено",true)&&!doc.text().contains("нет результатов",true)&&!doc.text().contains("ничего не найдено",true))throw LayoutChanged("Каталог не распознан: сайт изменил разметку или не предоставил список песен")
   return Z3Page(rows,next(doc,current))
  }
  fun load(query:String,mode:String,cursor:String?):Z3Page{
   val start=listUrl(initial(query,mode))!!
   val url=if(cursor==null)start else listUrl(cursor)?.takeIf{it.encodedPath.trimEnd('/')==start.encodedPath.trimEnd('/')&&it.queryParameter("keywords")==start.queryParameter("keywords")&&it.queryParameter("sort")==start.queryParameter("sort")}?:throw IOException("Некорректная следующая страница Z3.FM")
-  val req=Request.Builder().url(url).header("User-Agent","MusicDay/0.2.7 (Android; https://github.com/rayzer-dk/app)").header("Accept","text/html").build()
+  return try{fetch(url)}catch(e:LayoutChanged){
+   // A second public representation is only tried after a successful HTML response with changed markup.
+   // Explicit HTTP denials, rate limits and connection failures are not bypassed.
+   val alternate=url.newBuilder().host(if(url.host=="m.z3.fm")"z3.fm" else "m.z3.fm").build()
+   fetch(alternate)
+  }
+ }
+ private fun fetch(url:HttpUrl):Z3Page{
+  val req=Request.Builder().url(url).header("User-Agent","MusicDay/0.2.8 (Android; https://github.com/rayzer-dk/app)").header("Accept","text/html").build()
   return CatalogRedirect.execute(client,req,setOf("z3.fm","m.z3.fm","www.z3.fm")).use{r->
    if(!r.isSuccessful)throw CatalogHttp(r.code,AudiusNetwork.retryAfter(r.header("Retry-After")))
    val b=r.body?:throw IOException("Пустой ответ Z3.FM")
