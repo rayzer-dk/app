@@ -33,3 +33,7 @@ The settings entry allows configuring a documented provider endpoint; it is disa
 ## Blocker
 
 There is no verified endpoint that implements this contract for either Z3.FM or Zaycev.NET. Do not interpret the adapter or its fixture tests as successful source integration. The remaining requirement is a documented permitted source API and a source-specific mapping to its actual response.
+
+## Device network observations, 2026-12-03
+
+See [zk network research and continuation plan](zk-network-research-2026-12-03.md) for user-provided PCAPdroid observations, confirmed host names, traffic volumes, public references, previous test results and unresolved integration requirements. No real API is established by these observations.
