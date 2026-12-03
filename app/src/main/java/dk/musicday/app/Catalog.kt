@@ -25,7 +25,7 @@ object Catalog{
  private fun enc(s:String)=URLEncoder.encode(s.take(120),"UTF-8")
  private fun JSONObject.str(k:String)=optString(k,"").takeUnless{it=="null"}.orEmpty()
  private fun get(url:String,audiusKey:String?=null):String{
-  val request=Request.Builder().url(url).header("User-Agent","MusicDay/0.3.2 (Android; https://github.com/rayzer-dk/app)").header("Accept","application/json")
+  val request=Request.Builder().url(url).header("User-Agent","MusicDay/0.3.3 (Android; https://github.com/rayzer-dk/app)").header("Accept","application/json")
   if(audiusKey!=null){require(request.build().url.host=="api.audius.co");if(audiusKey.isNotBlank())request.header("x-api-key",audiusKey)}
   val http=if(audiusKey==null)client else audiusClient
   val req=request.build()
@@ -91,6 +91,7 @@ object Catalog{
   return CatalogResult(SearchFusion.rank(rows,q),notes.distinct().joinToString(" · ").take(600),"auto",if(next.length()>0)next.toString()else null)
  }
  fun alternatives(c:Context,track:Track):List<Track>{
+  if(WebPlaybackRoute.key(track.source)!=null)return emptyList()
   val q=listOf(track.artist,track.title).filter{it.isNotBlank()}.joinToString(" ").take(120)
   return searchAll(c,q,"all",false,null).rows.filter{it.source!=track.source&&SearchFusion.exact(track,it)&&Rules.playable(it)}
  }

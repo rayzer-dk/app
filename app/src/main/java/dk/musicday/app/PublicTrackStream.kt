@@ -44,7 +44,7 @@ internal object PublicTrackStream {
  }
  fun resolve(t:Track):Track?{
   val start=page(t)?:return null
-  val request=Request.Builder().url(start).header("Accept","text/html").header("User-Agent","MusicDay/0.3.2 (Android; https://github.com/rayzer-dk/app)").build()
+  val request=Request.Builder().url(start).header("Accept","text/html").header("User-Agent","MusicDay/0.3.3 (Android; https://github.com/rayzer-dk/app)").build()
   return CatalogRedirect.execute(client,request,hosts(t)).use{r->
    if(!r.isSuccessful)throw CatalogHttp(r.code,AudiusNetwork.retryAfter(r.header("Retry-After")))
    val b=r.body?:throw IOException("Пустой ответ источника")
