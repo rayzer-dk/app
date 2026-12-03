@@ -25,7 +25,7 @@ object Catalog{
  private fun enc(s:String)=URLEncoder.encode(s.take(120),"UTF-8")
  private fun JSONObject.str(k:String)=optString(k,"").takeUnless{it=="null"}.orEmpty()
  private fun get(url:String,audiusKey:String?=null):String{
-  val request=Request.Builder().url(url).header("User-Agent","MusicDay/0.2.9 (Android; https://github.com/rayzer-dk/app)").header("Accept","application/json")
+  val request=Request.Builder().url(url).header("User-Agent","MusicDay/0.3.0 (Android; https://github.com/rayzer-dk/app)").header("Accept","application/json")
   if(audiusKey!=null){require(request.build().url.host=="api.audius.co");if(audiusKey.isNotBlank())request.header("x-api-key",audiusKey)}
   val http=if(audiusKey==null)client else audiusClient
   val req=request.build()
@@ -63,9 +63,9 @@ object Catalog{
   old.drop(23).forEach{edit.remove(it.key)};edit.apply()
  }
  fun search(c:Context,source:String,q:String,mode:String,provider:String="auto",force:Boolean=false,cursor:String?=null):CatalogResult{
-  if(source=="music"&&provider=="z3"&&cursor==null&&mode=="all"){
-   if(!force)Z3RenderedCatalog.read(c,q)?.let{return it}
-   return try{searchSingle(c,source,q,mode,provider,force,cursor)}catch(e:Exception){Z3RenderedCatalog.read(c,q)?:throw e}
+  if(source=="music"&&provider=="z3"&&cursor==null){
+   if(!force)Z3RenderedCatalog.read(c,q,mode)?.let{return it}
+   return try{searchSingle(c,source,q,mode,provider,force,cursor)}catch(e:Exception){Z3RenderedCatalog.read(c,q,mode)?:throw e}
   }
   if(source=="music"&&provider=="auto"&&q.isNotBlank())return searchAll(c,q,mode,force,cursor)
   return searchSingle(c,source,q,mode,provider,force,cursor)

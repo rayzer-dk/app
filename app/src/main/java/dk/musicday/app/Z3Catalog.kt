@@ -101,7 +101,7 @@ internal object Z3Catalog {
   }
  }
  private fun fetch(url:HttpUrl):Z3Page{
-  val req=Request.Builder().url(url).header("User-Agent","MusicDay/0.2.9 (Android; https://github.com/rayzer-dk/app)").header("Accept","text/html").build()
+  val req=Request.Builder().url(url).header("User-Agent","MusicDay/0.3.0 (Android; https://github.com/rayzer-dk/app)").header("Accept","text/html").build()
   return CatalogRedirect.execute(client,req,setOf("z3.fm","m.z3.fm","www.z3.fm")).use{r->
    if(!r.isSuccessful)throw CatalogHttp(r.code,AudiusNetwork.retryAfter(r.header("Retry-After")))
    val b=r.body?:throw IOException("Пустой ответ Z3.FM")
