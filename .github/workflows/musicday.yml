@@ -86,19 +86,37 @@ jobs:
           unzip -t MusicDay_Android_v0.2.7.zip
       - name: Publish versioned Android preview release
         env:
-          GH_TOKEN: ${{ github.token }}
+          # For tags on commits modifying workflow files, GitHub requires
+          # an authorized token with Contents and Workflows write access.
+          GH_TOKEN: ${{ secrets.MUSICDAY_RELEASE_TOKEN || github.token }}
+          RELEASE_TOKEN_CONFIGURED: ${{ secrets.MUSICDAY_RELEASE_TOKEN != '' }}
           GH_REPO: ${{ github.repository }}
           BUILD_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
           TAG=musicday-v0.2.7
+          if [[ "$RELEASE_TOKEN_CONFIGURED" != "true" ]]; then
+            echo "::warning::MUSICDAY_RELEASE_TOKEN is not configured. GitHub may reject release creation for commits that modify workflows. APK and ZIP remain available in the build artifacts."
+          fi
           if gh release view "$TAG" >/dev/null 2>&1; then
             echo "Release already exists; refusing to overwrite its files."
             exit 1
           fi
-          gh release create "$TAG" \
+          set +e
+          release_output=$(gh release create "$TAG" \
             dist/MusicDay_Android_v0.2.7.apk dist/MusicDay_Android_v0.2.7.zip dist/SHA256SUMS.txt \
             --target "$BUILD_SHA" \
             --title "MusicDay Android 0.2.7" \
             --notes "Android preview build prioritizing Z3.FM and Zaycev.NET, with WebView recovery and navigation safeguards, improved source switching and verified APK ZIP. Website playback and availability require on-device verification. Unit tests, lint, APK signing and integrity checks passed. Live catalog and playback availability are not guaranteed. Debug-signed APK; device and upgrade compatibility require verification." \
-            --prerelease
+            --prerelease 2>&1)
+          result=$?
+          set -e
+          printf '%s\n' "$release_output"
+          if [[ "$result" -ne 0 ]]; then
+            if [[ "$release_output" == *"HTTP 403"* || "$release_output" == *"HTTP 404"* ]]; then
+              echo "::error::Release authorization failed. Configure MUSICDAY_RELEASE_TOKEN with Contents and Workflows write permissions for this repository. Do not paste credentials into source code."
+            fi
+            printf '%s\n' "APK build and checks passed; release publication failed. Download the MusicDay_Android_v0.2.7_APK artifact from this workflow run." >> "$GITHUB_STEP_SUMMARY"
+            exit "$result"
+          fi
+          printf '%s\n' "MusicDay release published successfully." >> "$GITHUB_STEP_SUMMARY"
