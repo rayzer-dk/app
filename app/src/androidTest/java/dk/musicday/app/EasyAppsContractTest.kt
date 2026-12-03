@@ -1,0 +1,41 @@
+package dk.musicday.app
+
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class EasyAppsContractTest {
+ private val sample="""[{"id":123,"singer":"Test artist","title":"Test song","duration":"03:21","image":"https://static.hitmcdn.com/covers/test.jpg","url":"https://labs.easyapps.kz/apps/z3/data/stream.mp3?id=123"}]"""
+ @Test fun exactObservedRecordDoesNotGrantOffline(){
+  val row=EasyAppsCatalog.decode(sample,"ru").single()
+  assertEquals("easyapps:ru:123",row.id)
+  assertEquals("Test artist",row.artist)
+  assertEquals("Test song",row.title)
+  assertEquals("03:21",row.durationLabel)
+  assertTrue(Rules.playable(row))
+  assertFalse(Rules.canSave(row))
+  assertTrue(row.uri.endsWith("data/stream.mp3?id=123"))
+ }
+ @Test fun validatesDomainsAndExplicitAccessFlags(){
+  val cross=EasyAppsCatalog.decode(sample.replace("https://labs.easyapps.kz","https://example.org"),"ru").single()
+  assertFalse(Rules.playable(cross))
+  val denied=EasyAppsCatalog.decode(sample.replace("\"id\":123","\"id\":123,\"playbackAllowed\":false"),"ru").single()
+  assertFalse(Rules.playable(denied))
+ }
+ @Test fun downloadMustBeExplicitAndSeparate(){
+  val row=EasyAppsCatalog.decode(sample.replace("\"id\":123","\"id\":123,\"downloadAllowed\":true,\"downloadUrl\":\"https://labs.easyapps.kz/apps/z3/file.mp3\""),"uk").single()
+  assertTrue(Rules.canSave(row))
+  assertNotEquals(row.uri,row.downloadUrl)
+  assertFalse(Rules.canSave(row.copy(downloadUrl="http://labs.easyapps.kz/apps/z3/file.mp3")))
+ }
+ @Test fun languageRoutesAndPagination(){
+  assertEquals("/apps/z3/data/popular",EasyAppsCatalog.requestUrl("ru","all",2,"").encodedPath)
+  assertEquals("2",EasyAppsCatalog.requestUrl("ru","all",2,"").queryParameter("page"))
+  assertEquals("/apps/z3/uk/new/page/3",EasyAppsCatalog.requestUrl("uk","new",3,"").encodedPath)
+  val search=EasyAppsCatalog.requestUrl("ru","all",1,"A/B ?")
+  assertTrue(search.encodedPath.contains("A%2FB%20%3F"))
+  assertEquals("/apps/z3/uk/popular/page/1",EasyAppsCatalog.requestUrl("uk","all",1,"song").encodedPath)
+ }
+}

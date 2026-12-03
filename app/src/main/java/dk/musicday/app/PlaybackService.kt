@@ -74,6 +74,7 @@ class PlaybackService:MediaLibraryService(){
     val error=generateSequence<Throwable>(info.exception){it.cause}.filterIsInstance<androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException>().firstOrNull()
     val providerError=generateSequence<Throwable>(info.exception){it.cause}.filterIsInstance<CatalogHttp>().firstOrNull()
     if(providerError!=null)return C.TIME_UNSET
+    if(EasyAppsCatalog.mediaHost(uri.host.orEmpty())&&error?.responseCode in setOf(401,403,429))return C.TIME_UNSET
     if(uri.host=="api.audius.co"&&error!=null){
      val retryAfter=error.headerFields.entries.firstOrNull{it.key.equals("Retry-After",ignoreCase=true)}?.value?.firstOrNull()
      val delay=AudiusNetwork.retryDelay(error.responseCode,AudiusNetwork.retryAfter(retryAfter),info.errorCount)

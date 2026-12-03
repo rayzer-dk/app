@@ -63,6 +63,7 @@ object Catalog{
   old.drop(23).forEach{edit.remove(it.key)};edit.apply()
  }
  fun search(c:Context,source:String,q:String,mode:String,provider:String="auto",force:Boolean=false,cursor:String?=null,language:String="all"):CatalogResult{
+  if(source=="music"&&provider=="easyapps")return EasyAppsCatalog.load(q,mode,cursor,language,force)
   if(source=="music"&&provider=="ukrtone"){
    if(language=="ru")return CatalogResult(emptyList(),"UKRtone — украинский каталог. Выберите другую площадку для русской музыки.","ukrtone")
    return searchRaw(c,source,q,if(language=="uk")"uk" else mode,provider,force,cursor)
@@ -99,7 +100,7 @@ object Catalog{
   return CatalogResult(SearchFusion.rank(rows,q),notes.distinct().joinToString(" · ").take(600),"auto",if(next.length()>0)next.toString()else null)
  }
  fun alternatives(c:Context,track:Track):List<Track>{
-  if(WebPlaybackRoute.key(track.source)!=null)return emptyList()
+  if(WebPlaybackRoute.key(track.source)!=null||track.source=="Easy Apps")return emptyList()
   val q=listOf(track.artist,track.title).filter{it.isNotBlank()}.joinToString(" ").take(120)
   return searchAll(c,q,"all",false,null).rows.filter{it.source!=track.source&&SearchFusion.exact(track,it)&&Rules.playable(it)}
  }

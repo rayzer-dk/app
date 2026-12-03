@@ -1,0 +1,120 @@
+package dk.musicday.app
+
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+
+/**
+ * Experimental direct catalog client, based on the observed request and record
+ * structure in zk 50.0. Does not impersonate that app or use its credentials.
+ * Only ordinary successful HTTPS responses are usable. Media URLs are taken as
+ * returned, not generated, rewritten, or resolved through a different provider.
+ */
+internal object EasyAppsCatalog {
+ private const val BASE="https://labs.easyapps.kz/apps/z3/"
+ private const val SOURCE="Easy Apps"
+ private const val BASIS="easyapps-json-v1"
+ private const val MAX=1_000_000L
+ private val client=OkHttpClient.Builder()
+  .connectTimeout(6,TimeUnit.SECONDS).readTimeout(8,TimeUnit.SECONDS)
+  .callTimeout(12,TimeUnit.SECONDS).followRedirects(false).followSslRedirects(false).build()
+ private data class Cached(val at:Long,val rows:List<Track>)
+ private val cache=object:LinkedHashMap<String,Cached>(16,0.75f,true){
+  override fun removeEldestEntry(eldest:MutableMap.MutableEntry<String,Cached>?)=size>16
+ }
+ private val cooldown=mutableMapOf<String,Pair<Long,String>>()
+ // The external host occurs in the original serialized track fixture.
+ // Other domains must be separately established; no wildcard hosts.
+ fun mediaHost(host:String)=host in setOf("labs.easyapps.kz","eu.hitmotop.com")
+ private fun safe(s:String):HttpUrl?=s.takeIf{it.length<=4096}?.toHttpUrlOrNull()?.takeIf{
+  it.isHttps&&it.port==443&&it.username.isEmpty()&&it.password.isEmpty()&&it.fragment==null
+ }
+ private fun audio(s:String,forDownload:Boolean=false):HttpUrl?=safe(s)?.takeIf{
+  mediaHost(it.host)&& (if(it.host=="labs.easyapps.kz")it.encodedPath.startsWith("/apps/z3/") else it.encodedPath.startsWith("/get/music/"))&&
+  (if(forDownload)Rules.archiveAudioName(it.encodedPath)else Rules.supportedAudio("",it.encodedPath))
+ }
+ private fun image(s:String)=safe(s)?.takeIf{it.host in setOf("static.hitmcdn.com","hitmcdn.com","labs.easyapps.kz")&&it.encodedPath.substringAfterLast('.',"").lowercase(java.util.Locale.ROOT) in setOf("jpg","jpeg","png","webp")}?.toString().orEmpty()
+ fun playable(t:Track)=t.source==SOURCE&&t.playbackBasis==BASIS&&t.id.startsWith("easyapps:")&&t.sourcePage==BASE&&audio(t.uri)!=null
+ fun downloadable(t:Track)=t.source==SOURCE&&t.playbackBasis==BASIS&&t.id.startsWith("easyapps:")&&t.sourcePage==BASE&&audio(t.downloadUrl,true)!=null
+
+ internal fun requestUrl(language:String,mode:String,page:Int,query:String):HttpUrl{
+  require(language in setOf("ru","uk")&&page in 1..100)
+  val b=BASE.toHttpUrlOrNull()!!.newBuilder()
+  // RU search is present in the DEX. UK-specific server search has not been
+  // established, so do not silently substitute the Russian search route.
+  if(language=="ru"&&query.isNotBlank()){
+   return b.addPathSegments("data/searchTracks").addPathSegment(query.trim().take(120))
+    .addPathSegment("page").addPathSegment(page.toString()).build()
+  }
+  val section=if(mode=="new")"new" else "popular"
+  return if(language=="uk")b.addPathSegments("uk/$section/page/$page").build()
+  else b.addPathSegments("data/$section").addQueryParameter("page",page.toString()).build()
+ }
+ private fun JSONObject.text(key:String)=optString(key,"").takeUnless{it=="null"}.orEmpty().trim()
+ internal fun decode(raw:String,language:String):List<Track>{
+  require(language in setOf("ru","uk"))
+  val arr=JSONArray(raw)
+  if(arr.length()>500)throw IOException("Слишком большой список Easy Apps")
+  return (0 until arr.length()).mapNotNull{i->
+   val o=arr.optJSONObject(i)?:return@mapNotNull null
+   val id=o.optLong("id",-1);val title=o.text("title").take(300);val artist=o.text("singer").take(300)
+   if(id<=0||title.isBlank()||artist.isBlank())return@mapNotNull null
+   // Explicit denials are not ignored. The observed six-field record alone
+   // does not establish a separate offline/download grant.
+   val stream=if(o.opt("playbackAllowed")==false)"" else audio(o.text("url"))?.toString().orEmpty()
+   val download=if(o.opt("downloadAllowed")==true)audio(o.text("downloadUrl"),true)?.toString().orEmpty()else ""
+   Track("easyapps:$language:$id",title,artist,stream,SOURCE,artwork=image(o.text("image")),
+    sourcePage=BASE,downloadUrl=download,durationLabel=o.text("duration").take(16),playbackBasis=BASIS)
+  }.distinctBy{it.id}
+ }
+ @Synchronized private fun fetch(language:String,mode:String,page:Int,query:String,force:Boolean):List<Track>{
+  val url=requestUrl(language,mode,page,query)
+  val key=url.toString();val now=System.currentTimeMillis()
+  val previous=cache[key]
+  if(!force&&previous!=null&&now-previous.at<300000)return previous.rows
+  val wait=cooldown[language]
+  if(wait!=null&&now<wait.first)throw IOException(wait.second)
+  val request=Request.Builder().url(url).header("Accept","application/json")
+   .header("User-Agent","MusicDay/0.3.5 (Android)").build()
+  try{
+   return client.newCall(request).execute().use{r->
+    if(!r.isSuccessful)throw CatalogHttp(r.code,AudiusNetwork.retryAfter(r.header("Retry-After")))
+    val b=r.body?:throw IOException("Пустой ответ Easy Apps")
+    val type=b.contentType()?:throw IOException("Не указан формат ответа Easy Apps")
+    // Some public JSON endpoints use text/plain. Still require the exact
+    // observed array schema and reject HTML or binary data.
+    if(type.subtype!="json"&&!type.subtype.endsWith("+json")&&type.subtype!="plain")throw IOException("Easy Apps вернул не JSON")
+    val input=b.source();if(input.request(MAX+1))throw IOException("Слишком большой ответ Easy Apps")
+    val rows=try{decode(input.readString(type.charset(Charsets.UTF_8)?:Charsets.UTF_8),language)}
+     catch(_:org.json.JSONException){throw IOException("Не распознан формат каталога Easy Apps")}
+    cache[key]=Cached(now,rows);cooldown.remove(language);rows
+   }
+  }catch(e:Exception){
+   val delay=maxOf(if(e is CatalogHttp&&e.code==429)15*60_000L else 60_000L,(e as? CatalogHttp)?.retryAfterMs?:0L)
+   cooldown[language]=(now+delay) to Catalog.describe(e)
+   throw e
+  }
+ }
+ fun load(query:String,mode:String,cursor:String?,language:String,force:Boolean):CatalogResult{
+  val page=Paging.page(cursor)
+  val langs=when(MusicLanguage.normalize(language)){"uk"->listOf("uk");"ru"->listOf("ru");else->listOf("ru","uk")}
+  val rows=mutableListOf<Track>();val notes=mutableListOf<String>();var successes=0;var nonempty=false
+  for(lang in langs){
+   try{
+    val raw=fetch(lang,mode,page,query,force);successes++;nonempty=nonempty||raw.isNotEmpty()
+    val terms=query.trim().split(Regex("\\s+")).filter{it.isNotBlank()}
+    val selected=if(lang=="uk"&&query.isNotBlank())raw.filter{t->terms.all{(t.artist+" "+t.title).contains(it,true)}}else raw
+    rows.addAll(selected)
+   }catch(e:Exception){if(e is InterruptedException||Thread.currentThread().isInterrupted)throw e;notes.add(lang.uppercase(java.util.Locale.ROOT)+": "+Catalog.describe(e))}
+  }
+  if(successes==0)throw IOException("Easy Apps: "+notes.joinToString(" · "))
+  if("uk" in langs&&query.isNotBlank())notes.add("UK: поиск по загруженной странице")
+  notes.add("Easy Apps · доступность потока проверяется при запуске")
+  return CatalogResult(rows.distinctBy{it.id},notes.joinToString(" · "), "easyapps",if(nonempty&&page<100)(page+1).toString()else null)
+ }
+}
