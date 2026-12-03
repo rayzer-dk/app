@@ -99,10 +99,11 @@ internal object Z3Catalog {
   return try{fetch(url)}catch(e:LayoutChanged){
    // A second public representation is only tried after a successful HTML response with changed markup.
    // Explicit HTTP denials, rate limits and connection failures are not bypassed.
-   val alternate=url.newBuilder().host(if(url.host=="m.z3.fm")"z3.fm" else "m.z3.fm").apply{if(url.encodedPath=="/"&&url.queryParameter("sort")=="views"&&url.queryParameter("page")==null)removeAllQueryParameters("sort")}.build()
-   fetch(alternate)
+   val alternate=url.newBuilder().host(if(url.host=="m.z3.fm")"z3.fm" else "m.z3.fm").build()
+   try{fetch(alternate)}catch(second:LayoutChanged){throw LayoutChanged(e.message.orEmpty()+" | "+second.message.orEmpty())}
   }
  }
+ private fun diagnostic(message:String){System.err.println("MusicDayZ3: "+message);runCatching{android.util.Log.i("MusicDayZ3",message)}}
  private fun fetch(url:HttpUrl):Z3Page{
   val req=Request.Builder().url(url).header("User-Agent","MusicDay/0.3.0 (Android; https://github.com/rayzer-dk/app)").header("Accept","text/html").build()
   return CatalogRedirect.execute(client,req,setOf("z3.fm","m.z3.fm","www.z3.fm")).use{r->
@@ -114,8 +115,8 @@ internal object Z3Catalog {
    val html=input.readString(b.contentType()?.charset(Charsets.UTF_8)?:Charsets.UTF_8)
    val doc=Jsoup.parse(html,r.request.url.toString())
    val report="host="+r.request.url.host+" path="+r.request.url.encodedPath+" http="+r.code+" chars="+html.length+" title="+doc.title().take(120)+" classicRows="+doc.select(".song,.song-xl").size+" songLinks="+doc.select("a[href]").count{trackLink(it)!=null}+" artistLinks="+doc.select("a[href]").count{artistLink(it)!=null}+" coverLabels="+doc.select("img[alt]").count{it.attr("alt").contains(" — ")}
-   android.util.Log.i("MusicDayZ3",report)
-   try{parse(html,r.request.url.toString()).also{android.util.Log.i("MusicDayZ3","parsed="+it.entries.size)}}catch(e:LayoutChanged){throw LayoutChanged(e.message.orEmpty()+" · "+report)}
+   diagnostic(report)
+   try{parse(html,r.request.url.toString()).also{diagnostic("parsed="+it.entries.size+" next="+(it.next!=null))}}catch(e:LayoutChanged){throw LayoutChanged(e.message.orEmpty()+" · "+report)}
   }
  }
 }
