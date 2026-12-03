@@ -111,6 +111,7 @@ jobs:
             native-instrumentation.txt
             native-playback.txt
             provider-playback.txt
+            app-version.txt
   publish:
     if: github.ref == 'refs/heads/musicday/v0.3.3' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     needs: [build, z3-live]

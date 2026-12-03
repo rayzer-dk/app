@@ -22,12 +22,23 @@ class ProviderPlaybackAcceptanceTest {
   val ins=InstrumentationRegistry.getInstrumentation()
   val c=ins.targetContext
   ActivityScenario.launch(MainActivity::class.java).use{
-   val rows=Catalog.search(c,"music","","all",provider,true).rows
+   val rows=LiveNetworkRetry.dns{Catalog.search(c,"music","","all",provider,true)}.rows
    assertTrue("Empty catalog: "+source,rows.size>=5)
-   val track=rows.take(5).asSequence().filter{it.source==source}.mapNotNull{t->
-    if(Rules.playable(t))t else runCatching{PublicTrackStream.resolve(t)}.getOrNull()
+   val diagnostics=mutableListOf<String>()
+   val track=rows.filter{it.source==source}.take(5).asSequence().mapNotNull{t->
+    if(Rules.playable(t))t else {
+     try{
+      val result=LiveNetworkRetry.dns{PublicTrackStream.resolve(t)}
+      if(result==null)diagnostics.add("No permitted native audio in selected track page")
+      result
+     }catch(e:Exception){
+      // Report only exception type, never a URL, cookie, credential or token.
+      diagnostics.add(if(e is CatalogHttp)"HTTP "+e.code else e.javaClass.simpleName)
+      null
+     }
+    }
    }.firstOrNull{Rules.playable(it)&&it.source==source}
-   assertNotNull("No confirmed native audio from "+source+" among first five tracks; release blocked",track)
+   assertNotNull("No confirmed native audio from "+source+"; attempts: "+diagnostics.groupingBy{it}.eachCount()+"; release blocked",track)
    val selected=track!!
    assertEquals(source,selected.source)
    Library.of(c).dao().remember(selected)
