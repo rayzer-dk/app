@@ -73,6 +73,12 @@ class Z3CatalogTest {
   assertEquals("https://m.z3.fm/song/123",row.page)
   assertEquals("",row.stream)
  }
+ @Test fun nestedArtistIsNotRepeatedInTitle(){
+  val html="""<li class="tracks-item"><div class="tracks-description"><a href="/song/123">Example Song <span>Example Artist</span></a><a href="/artist/42">Example Artist</a></div></li>"""
+  val row=Z3Catalog.parse(html,"https://m.z3.fm/").entries.single()
+  assertEquals("Example Song",row.title)
+  assertEquals("Example Artist",row.artist)
+ }
  @Test fun invalidLayoutIsNotSilentlyEmpty(){
   try{Z3Catalog.parse("<html><body>Unrelated page</body></html>",base);fail("Expected changed layout error")}catch(_:java.io.IOException){}
   assertTrue(Z3Catalog.parse("<p>Ничего не найдено</p>",base).entries.isEmpty())

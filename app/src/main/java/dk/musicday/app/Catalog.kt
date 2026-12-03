@@ -25,7 +25,7 @@ object Catalog{
  private fun enc(s:String)=URLEncoder.encode(s.take(120),"UTF-8")
  private fun JSONObject.str(k:String)=optString(k,"").takeUnless{it=="null"}.orEmpty()
  private fun get(url:String,audiusKey:String?=null):String{
-  val request=Request.Builder().url(url).header("User-Agent","MusicDay/0.3.1 (Android; https://github.com/rayzer-dk/app)").header("Accept","application/json")
+  val request=Request.Builder().url(url).header("User-Agent","MusicDay/0.3.2 (Android; https://github.com/rayzer-dk/app)").header("Accept","application/json")
   if(audiusKey!=null){require(request.build().url.host=="api.audius.co");if(audiusKey.isNotBlank())request.header("x-api-key",audiusKey)}
   val http=if(audiusKey==null)client else audiusClient
   val req=request.build()
@@ -64,8 +64,9 @@ object Catalog{
  }
  fun search(c:Context,source:String,q:String,mode:String,provider:String="auto",force:Boolean=false,cursor:String?=null):CatalogResult{
   if(source=="music"&&provider=="z3"&&cursor==null){
-   if(!force)Z3RenderedCatalog.read(c,q,mode)?.let{return it}
-   return try{searchSingle(c,source,q,mode,provider,force,cursor)}catch(e:Exception){Z3RenderedCatalog.read(c,q,mode)?:throw e}
+   val result=if(!force)Z3RenderedCatalog.read(c,q,mode) else null
+   val loaded=result?:try{searchSingle(c,source,q,mode,provider,force,cursor)}catch(e:Exception){Z3RenderedCatalog.read(c,q,mode)?:throw e}
+   return loaded.copy(rows=loaded.rows.map{it.copy(title=Z3Catalog.cleanTitle(it.title,it.artist))}.distinctBy{Z3Catalog.id(it.title,it.artist)})
   }
   if(source=="music"&&provider=="auto"&&q.isNotBlank())return searchAll(c,q,mode,force,cursor)
   return searchSingle(c,source,q,mode,provider,force,cursor)
@@ -111,7 +112,7 @@ object Catalog{
     val page=when(p){"pisniua","muzportal","zaycev"->{val result=PublicMusicCatalog.load(p,q,mode,cursor);Page(result.tracks,result.next)};"z3"->z3(q,mode,cursor);"audius"->audius(q,mode,cursor,audiusKey);"openverse"->openverse(q,mode,cursor);"commons"->commons(q,mode,cursor);"jamendo"->jamendo(c,q,mode,cursor);"archive"->archive(q,mode,cursor);else->radio(q,mode,cursor)};val rows=page.rows
     if(rows.isEmpty()&&cursor==null&&page.next==null){successfulEmpty=true;notes.add("$name: нет результатов");continue}
     val item=Cached(now,rows,p,page.next);synchronized(lock){cache[key]=item;writeDisk(c,key,item)};cooldown.remove(cooldownKey)
-    return@synchronized CatalogResult(rows,(notes+if(p in setOf("z3","zaycev"))listOf("Нажмите на песню для запуска плеера источника") else if(PublicMusicCatalog.supports(p))listOf("$name: поиск по загруженной странице; без потока доступен поиск в других источниках") else emptyList()).joinToString(" · "),p,page.next)
+    return@synchronized CatalogResult(rows,(notes+if(p in setOf("z3","zaycev"))listOf("Нажмите на песню для проверки доступности аудио") else if(PublicMusicCatalog.supports(p))listOf("$name: поиск по загруженной странице; без потока доступен поиск в других источниках") else emptyList()).joinToString(" · "),p,page.next)
    }catch(e:Exception){if(e is InterruptedException||Thread.currentThread().isInterrupted)throw e;val message=describe(e);if(e !is Z3Catalog.LayoutChanged)cooldown[cooldownKey]=(System.currentTimeMillis()+maxOf(if(e is CatalogHttp&&e.code==429)15*60_000L else 60_000L,(e as? CatalogHttp)?.retryAfterMs?:0L)) to message;notes.add("$name: $message")}
   }
   if(previous!=null&&previous.rows.isNotEmpty())return@synchronized CatalogResult(previous.rows,"Сохранённый каталог · "+notes.joinToString(" · "),previous.provider,previous.next)

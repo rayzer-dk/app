@@ -60,6 +60,7 @@ object Rules{
  fun canSave(t:Track)=https(t.sourcePage)&&when(t.source){
   "Jamendo"->https(t.downloadUrl)
   "Openverse","Wikimedia Commons"->licensed(t.license)&&https(t.uri)
+  "Z3.FM","Зайцев.NET"->archiveLicense(t.licenseUrl)==t.license&&licensed(t.license)&&https(t.uri)&&archiveAudioName(t.uri)&&PublicTrackStream.supports(t)
   "Internet Archive"->archiveLicense(t.licenseUrl)==t.license&&licensed(t.license)&&https(t.uri)&&archiveAudioName(t.uri)&&t.uri.startsWith("https://archive.org/download/")
   else->false
  }
@@ -70,7 +71,7 @@ object Rules{
  }
  fun webAudioAttachment(name:String,mime:String,disposition:String,length:Long):Boolean{
   val type=mime.substringBefore(';').trim().lowercase(java.util.Locale.ROOT)
-  return name.length in 1..200&&archiveAudioName(name)&&type.startsWith("audio/")&&disposition.trim().startsWith("attachment",true)&&(length<0||length in 1..250L*1024*1024)
+  return name.length in 1..200&&archiveAudioName(name)&&(type.startsWith("audio/")||type=="application/octet-stream")&&disposition.trim().startsWith("attachment",true)&&(length<0||length in 1..250L*1024*1024)
  }
  fun archiveAudioName(name:String):Boolean=name.substringBefore('?').substringBefore('#').substringAfterLast('.',"").lowercase(java.util.Locale.ROOT) in setOf("mp3","ogg","oga","opus","flac","wav","m4a","aac","mid","midi","mp2")
  fun archiveLicense(url:String):String?{

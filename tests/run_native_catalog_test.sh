@@ -20,3 +20,8 @@ grep -Eq '^OK \(1 test\)[[:space:]]*$' native-instrumentation.txt
 if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED|Process crashed' native-instrumentation.txt; then
   exit 1
 fi
+
+# Verify actual playback of a generated, original local WAV through the app's MediaSession.
+adb shell am instrument -w -e class dk.musicday.app.NativePlaybackTest dk.musicday.app.test/androidx.test.runner.AndroidJUnitRunner | tee native-playback.txt
+grep -Eq '^OK \(1 test\)[[:space:]]*$' native-playback.txt
+if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED|Process crashed' native-playback.txt; then exit 1; fi

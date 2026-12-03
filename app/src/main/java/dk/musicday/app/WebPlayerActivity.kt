@@ -62,7 +62,7 @@ class WebPlayerActivity:AppCompatActivity(){
     else{status.text="Песни на странице не распознаны. Откройте список популярных или поиск, затем обновите каталог.";status.visibility=android.view.View.VISIBLE}
    }
   }
-  if(site=="z3"){
+  if(site=="z3"&&!initial.contains("/song/")){
    val importButton=com.google.android.material.button.MaterialButton(this).apply{
     text="Обновить каталог MusicDay";setTextColor(toolbarFg);setBackgroundColor(toolbarBg);textSize=13f
     setOnClickListener{importCatalog(false)}
@@ -117,7 +117,7 @@ class WebPlayerActivity:AppCompatActivity(){
      val context=applicationContext
      java.util.concurrent.Executors.newSingleThreadExecutor().let{executor->
       executor.execute{
-       val result=runCatching{Downloads.enqueueWebAttachment(context,url,filename,page,domain,length,context.getSharedPreferences("ui",MODE_PRIVATE).getBoolean("wifi_download",false))}
+       val result=runCatching{Downloads.enqueueWebAttachment(context,url,filename,page,domain,length,context.getSharedPreferences("ui",MODE_PRIVATE).getBoolean("wifi_download",false),intent.getStringExtra("track_title").orEmpty(),intent.getStringExtra("track_artist").orEmpty())}
        runOnUiThread{if(!isDestroyed)Toast.makeText(this,if(result.isSuccess)"Загрузка добавлена в шторку" else "Ошибка загрузки: "+result.exceptionOrNull()?.message,Toast.LENGTH_LONG).show()}
       };executor.shutdown()
      }
