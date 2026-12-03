@@ -9,7 +9,7 @@ import org.jsoup.nodes.Element
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
-/** Resolve explicitly licensed public HTML audio on the selected track page. */
+/** Resolve openly licensed media or an explicit public direct listening link on the selected track page. */
 internal object PublicTrackStream {
  private val z3Hosts=setOf("z3.fm","www.z3.fm","m.z3.fm")
  private val zaycevHosts=setOf("zaycev.net","www.zaycev.net","ru.zaycev.net")
@@ -21,6 +21,30 @@ internal object PublicTrackStream {
   return u.takeIf{it.querySize==0&&it.fragment==null&&when(t.source){"Z3.FM"->it.encodedPath.matches(Regex("/song/[0-9]+/?")); "Зайцев.NET"->it.encodedPath.matches(Regex("/pages/[0-9]+/[0-9]+\\.shtml"));else->false}}
  }
  fun supports(t:Track)=page(t)!=null
+ private const val PUBLIC_LISTEN="public-listen-link"
+ private fun publicAudio(t:Track,raw:String):HttpUrl?=valid(raw,hosts(t))?.takeIf{it.querySize==0&&it.fragment==null&&Rules.archiveAudioName(it.encodedPath)}
+ fun isPublicListenTrack(t:Track)=t.playbackBasis==PUBLIC_LISTEN&&supports(t)&&publicAudio(t,t.uri)!=null
+ private val listenLabels=setOf("слушать","слушать онлайн","слухати","слухати онлайн","listen","listen online","play")
+ private fun publicListenLinks(t:Track,scope:Element):List<HttpUrl> =
+  scope.select("a[href]:not([download])").asSequence()
+   .filter{a->generateSequence(a as Element?){it.parent()}.none{it.hasAttr("hidden")||it.attr("aria-hidden").equals("true",true)||it.attr("style").replace(" ","").contains("display:none",true)}}
+   .filter{a->sequenceOf(a.text(),a.attr("aria-label"),a.attr("title")).any{it.trim().lowercase(java.util.Locale.ROOT) in listenLabels}}
+   .mapNotNull{publicAudio(t,it.absUrl("href"))}.distinct().toList()
+ private fun publicTrack(t:Track,audio:HttpUrl)=t.copy(uri=audio.toString(),license="",licenseUrl="",downloadUrl="",playbackBasis=PUBLIC_LISTEN)
+ private fun publicHeadingLink(t:Track,doc:org.jsoup.nodes.Document):HttpUrl?{
+  if(t.source!="Z3.FM")return null
+  val artist=doc.select("h1").singleOrNull()?:return null
+  val titles=doc.select("h2").filter{SearchFusion.exact(t,t.copy(title=it.text(),artist=artist.text()))}
+  val title=titles.singleOrNull()?:return null
+  // Only accept one explicit direct listening link inside the common track section.
+  // Never treat links from a recommendation or another song as the selected track.
+  return generateSequence(title.parent()){it.parent()}.take(5)
+   .filter{it.tagName() !in setOf("body","html")&&it.select("h1").singleOrNull()===artist&&it.select("h2").singleOrNull()===title}
+   .mapNotNull{section->
+    if(section.select("a[href]").any{a->page(t,a.absUrl("href"))?.encodedPath?.trimEnd('/')?.let{it!=page(t)?.encodedPath?.trimEnd('/')}==true})null
+    else publicListenLinks(t,section).singleOrNull()
+   }.firstOrNull()
+ }
  private fun value(e:Element?,attr:String="content"):String=e?.attr(attr)?.takeIf{it.isNotBlank()}?:e?.text().orEmpty()
  internal data class Inspection(val track:Track?,val reason:String,val recordings:Int=0,val audioElements:Int=0,val audioSources:Int=0){
   fun summary()=reason+" [recordings="+recordings+", audio="+audioElements+", sources="+audioSources+"]"
@@ -35,6 +59,8 @@ internal object PublicTrackStream {
   val audioSources=doc.select("audio[src], audio source[src]").size
   fun outcome(track:Track?,reason:String)=Inspection(track,reason,scopes.size,audioElements,audioSources)
   var matched=false;var licensed=false
+  var publicCandidate:HttpUrl?=null
+  var publicConflict=false
   for(scope in scopes){
    if(scope.select("[itemscope][itemtype$=/MusicRecording], [itemscope][itemtype$=#MusicRecording]").any{it!==scope})continue
    val title=value(scope.selectFirst("[itemprop=name]"))
@@ -42,12 +68,22 @@ internal object PublicTrackStream {
    val artist=value(artistNode?.selectFirst("[itemprop=name]")).ifBlank{value(artistNode)}
    if(!SearchFusion.exact(t,t.copy(title=title,artist=artist)))continue
    matched=true
+   val links=publicListenLinks(t,scope)
+   if(links.size>1)publicConflict=true
+   if(links.size==1){
+    if(publicCandidate!=null&&publicCandidate!=links[0])publicConflict=true
+    publicCandidate=links[0]
+   }
    val license=scope.select("a[rel~=license][href], [itemprop=license][href]").asSequence()
     .map{it.absUrl("href")}.firstOrNull{it.startsWith("https://creativecommons.org/")&&Rules.archiveLicense(it)!=null}?:continue
    licensed=true
    val audio=scope.select("audio[src], audio source[src]").asSequence()
     .mapNotNull{valid(it.absUrl("src"),hosts(t))}.firstOrNull{it.fragment==null&&Rules.archiveAudioName(it.toString())}?:continue
-   return outcome(t.copy(uri=audio.toString(),license=Rules.archiveLicense(license).orEmpty(),licenseUrl=license,downloadUrl=""),"AVAILABLE")
+   return outcome(t.copy(uri=audio.toString(),license=Rules.archiveLicense(license).orEmpty(),licenseUrl=license,downloadUrl="",playbackBasis=""),"AVAILABLE")
+  }
+  if(!publicConflict){
+   val direct=publicCandidate?:if(!matched)publicHeadingLink(t,doc) else null
+   if(direct!=null)return outcome(publicTrack(t,direct),"PUBLIC_LISTEN_LINK")
   }
   return outcome(null,when{audioSources==0->"NO_HTML_AUDIO_SOURCE";scopes.isEmpty()->"NO_TRACK_METADATA_SCOPE";!matched->"TRACK_METADATA_MISMATCH";!licensed->"NO_CONFIRMED_NATIVE_PERMISSION";else->"NO_SUPPORTED_SAME_PROVIDER_AUDIO"})
  }

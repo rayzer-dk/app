@@ -11,7 +11,8 @@ data class Track(
  @PrimaryKey val id:String, val title:String, val artist:String="", val uri:String,
  val source:String, val artwork:String="", val license:String="", val sourcePage:String="",
  val licenseUrl:String="", val favorite:Boolean=false, val local:Boolean=false,
- val lastPlayed:Long=0, val savedAt:Long=0, @ColumnInfo(defaultValue="''") val downloadUrl:String="", @ColumnInfo(defaultValue="''") val durationLabel:String=""
+ val lastPlayed:Long=0, val savedAt:Long=0, @ColumnInfo(defaultValue="''") val downloadUrl:String="", @ColumnInfo(defaultValue="''") val durationLabel:String="",
+ @ColumnInfo(defaultValue="''") val playbackBasis:String=""
 ){
  fun media():MediaItem {
   val meta=MediaMetadata.Builder().setTitle(title).setArtist(artist.ifBlank{source}).setIsPlayable(true).setIsBrowsable(false)
@@ -40,7 +41,7 @@ data class Track(
  @Transaction fun add(name:String,t:Track){remember(t);playlist(Playlist(name));entry(Entry(name,t.id,System.currentTimeMillis()))}
  @Transaction fun delete(name:String){clearPlaylist(name);deletePlaylist(name)}
 }
-@Database(entities=[Track::class,Playlist::class,Entry::class],version=3,exportSchema=false)
+@Database(entities=[Track::class,Playlist::class,Entry::class],version=4,exportSchema=false)
 abstract class Library:RoomDatabase(){
  abstract fun dao():LibraryDao
  companion object{
@@ -49,13 +50,15 @@ abstract class Library:RoomDatabase(){
     override fun migrate(db:androidx.sqlite.db.SupportSQLiteDatabase){db.execSQL("ALTER TABLE tracks ADD COLUMN downloadUrl TEXT NOT NULL DEFAULT ''")}
    },object:androidx.room.migration.Migration(2,3){
     override fun migrate(db:androidx.sqlite.db.SupportSQLiteDatabase){db.execSQL("ALTER TABLE tracks ADD COLUMN durationLabel TEXT NOT NULL DEFAULT ''")}
+   },object:androidx.room.migration.Migration(3,4){
+    override fun migrate(db:androidx.sqlite.db.SupportSQLiteDatabase){db.execSQL("ALTER TABLE tracks ADD COLUMN playbackBasis TEXT NOT NULL DEFAULT ''")}
    }).build().also{instance=it}}
  }
 }
 object Rules{
  fun https(s:String)=s.startsWith("https://",true)&&s.length<=4096
  fun catalogOnlyId(id:String,source:String)=when(source){"Z3.FM"->id.startsWith("z3:");"PisniUA"->id.startsWith("pisniua:");"Музпортал"->id.startsWith("muzportal:");"Зайцев.NET"->id.startsWith("zaycev:");else->false}
- fun playable(t:Track)=if(t.source=="SoundCloud")SoundCloudProvider.isStreamEndpoint(t.uri) else if(catalogOnlyId(t.id,t.source))https(t.uri)&&archiveLicense(t.licenseUrl)!=null else https(t.uri)||t.uri.startsWith("content://")
+ fun playable(t:Track)=if(t.source=="SoundCloud")SoundCloudProvider.isStreamEndpoint(t.uri) else if(catalogOnlyId(t.id,t.source))((https(t.uri)&&archiveLicense(t.licenseUrl)!=null)||PublicTrackStream.isPublicListenTrack(t)) else https(t.uri)||t.uri.startsWith("content://")
  fun licensed(s:String)=s.lowercase() in setOf("cc0","pdm","by","by-sa","by-nc","by-nc-sa","by-nd","by-nc-nd")
  fun canSave(t:Track)=https(t.sourcePage)&&when(t.source){
   "Jamendo"->https(t.downloadUrl)

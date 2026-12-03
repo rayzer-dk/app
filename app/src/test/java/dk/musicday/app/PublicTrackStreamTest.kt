@@ -37,6 +37,30 @@ class PublicTrackStreamTest {
   assertEquals("NO_SUPPORTED_SAME_PROVIDER_AUDIO",PublicTrackStream.inspect(z3,html("example.org"),z3.sourcePage).reason)
   assertEquals("AVAILABLE",PublicTrackStream.inspect(z3,html("z3.fm"),z3.sourcePage).reason)
  }
+ @Test fun publicListeningLinksAreNotDownloadLicenses(){
+  for(t in listOf(z3,zaycev)){
+   val host=PublicTrackStream.page(t)!!.host
+   val link="""<a href="https://$host/song.mp3">Слушать</a>"""
+   val page="""<div itemscope itemtype="https://schema.org/MusicRecording"><span itemprop="name">Song</span><span itemprop="byArtist">Artist</span>$link</div>"""
+   val resolved=PublicTrackStream.parse(t,page,t.sourcePage)!!
+   assertTrue(Rules.playable(resolved))
+   assertFalse(Rules.canSave(resolved))
+   assertEquals("",resolved.licenseUrl)
+   assertNull(PublicTrackStream.parse(t,page.replace("Слушать","Скачать"),t.sourcePage))
+   assertNull(PublicTrackStream.parse(t,page.replace("/song.mp3","/song.mp3?token=test"),t.sourcePage))
+   assertNull(PublicTrackStream.parse(t,page.replace("https://$host/","https://example.org/"),t.sourcePage))
+   assertNull(PublicTrackStream.parse(t,page.replace(">Song<",">Different<"),t.sourcePage))
+   assertNull(PublicTrackStream.parse(t,page.replace("<a href=","<a hidden href="),t.sourcePage))
+   assertFalse(Rules.playable(resolved.copy(uri="https://example.org/song.mp3")))
+   assertFalse(Rules.playable(resolved.copy(playbackBasis="")))
+  }
+ }
+ @Test fun headingLinkMustBelongToExactTrack(){
+  val page="""<main><section><h1>Artist</h1><h2>Song</h2><a href="/music/record.mp3">Слушать</a></section></main>"""
+  assertTrue(Rules.playable(PublicTrackStream.parse(z3,page,z3.sourcePage)!!))
+  assertNull(PublicTrackStream.parse(z3,page.replace("<h2>Song</h2>","<h2>Other</h2>"),z3.sourcePage))
+  assertNull(PublicTrackStream.parse(z3,page.replace("</section>","<a href='/song/999'>Other song</a></section>"),z3.sourcePage))
+ }
  @Test fun rejectsUnexpectedPages(){
   assertFalse(PublicTrackStream.supports(z3.copy(sourcePage="https://z3.fm/")))
   assertFalse(PublicTrackStream.supports(z3.copy(sourcePage="https://example.org/song/123")))
