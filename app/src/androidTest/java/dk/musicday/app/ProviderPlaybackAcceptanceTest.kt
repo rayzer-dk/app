@@ -28,9 +28,9 @@ class ProviderPlaybackAcceptanceTest {
    val track=rows.filter{it.source==source}.take(5).asSequence().mapNotNull{t->
     if(Rules.playable(t))t else {
      try{
-      val result=LiveNetworkRetry.dns{PublicTrackStream.resolve(t)}
-      if(result==null)diagnostics.add("No permitted native audio in selected track page")
-      result
+      val result=LiveNetworkRetry.dns{PublicTrackStream.resolveInspection(t)}
+      if(result.track==null)diagnostics.add(result.summary())
+      result.track
      }catch(e:Exception){
       // Report only exception type, never a URL, cookie, credential or token.
       diagnostics.add(if(e is CatalogHttp)"HTTP "+e.code else e.javaClass.simpleName)

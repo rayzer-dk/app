@@ -12,7 +12,6 @@ class AppVersionTest {
  @Test fun labelMatchesInstalledPackage(){
   val c=InstrumentationRegistry.getInstrumentation().targetContext
   val info=c.packageManager.getPackageInfo(c.packageName,0)
-  val code=if(android.os.Build.VERSION.SDK_INT>=28)info.longVersionCode else info.versionCode.toLong()
-  assertTrue(AppVersion.installedLabel(c).contains("Версия "+info.versionName+" (сборка "+code+")"))
+  assertEquals("Версия "+info.versionName,AppVersion.installedLabel(c))
  }
 }

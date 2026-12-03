@@ -10,7 +10,6 @@ internal object AppVersion {
   val info=if(Build.VERSION.SDK_INT>=33)
    context.packageManager.getPackageInfo(context.packageName,PackageManager.PackageInfoFlags.of(0L))
   else context.packageManager.getPackageInfo(context.packageName,0)
-  val code=if(Build.VERSION.SDK_INT>=28)info.longVersionCode else info.versionCode.toLong()
-  return "MusicDay · Версия "+(info.versionName?:"неизвестна")+" (сборка "+code+")"
+  return "Версия "+(info.versionName?:"неизвестна")
  }
 }

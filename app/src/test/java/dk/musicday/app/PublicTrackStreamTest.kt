@@ -29,6 +29,14 @@ class PublicTrackStreamTest {
   assertNull(PublicTrackStream.parse(z3,html("z3.fm"),"https://z3.fm/song/999"))
   assertNull(PublicTrackStream.parse(z3,"""<a rel="license" href="https://creativecommons.org/licenses/by/4.0/">CC</a>"""+html("z3.fm",false),z3.sourcePage))
  }
+ @Test fun identifiesWhyNativeAudioIsUnavailable(){
+  assertEquals("NO_HTML_AUDIO_SOURCE",PublicTrackStream.inspect(z3,"<h1>Song</h1>",z3.sourcePage).reason)
+  assertEquals("NO_TRACK_METADATA_SCOPE",PublicTrackStream.inspect(z3,"<audio src='/song.mp3'></audio>",z3.sourcePage).reason)
+  assertEquals("TRACK_METADATA_MISMATCH",PublicTrackStream.inspect(z3,html("z3.fm",true,"Other"),z3.sourcePage).reason)
+  assertEquals("NO_CONFIRMED_NATIVE_PERMISSION",PublicTrackStream.inspect(z3,html("z3.fm",false),z3.sourcePage).reason)
+  assertEquals("NO_SUPPORTED_SAME_PROVIDER_AUDIO",PublicTrackStream.inspect(z3,html("example.org"),z3.sourcePage).reason)
+  assertEquals("AVAILABLE",PublicTrackStream.inspect(z3,html("z3.fm"),z3.sourcePage).reason)
+ }
  @Test fun rejectsUnexpectedPages(){
   assertFalse(PublicTrackStream.supports(z3.copy(sourcePage="https://z3.fm/")))
   assertFalse(PublicTrackStream.supports(z3.copy(sourcePage="https://example.org/song/123")))

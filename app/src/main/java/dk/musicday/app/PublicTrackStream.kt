@@ -22,28 +22,39 @@ internal object PublicTrackStream {
  }
  fun supports(t:Track)=page(t)!=null
  private fun value(e:Element?,attr:String="content"):String=e?.attr(attr)?.takeIf{it.isNotBlank()}?:e?.text().orEmpty()
- internal fun parse(t:Track,html:String,url:String):Track?{
-  val actual=page(t,url)?:return null
-  val expected=page(t)?:return null
-  if(actual.encodedPath.trimEnd('/')!=expected.encodedPath.trimEnd('/'))return null
+ internal data class Inspection(val track:Track?,val reason:String,val recordings:Int=0,val audioElements:Int=0,val audioSources:Int=0){
+  fun summary()=reason+" [recordings="+recordings+", audio="+audioElements+", sources="+audioSources+"]"
+ }
+ internal fun inspect(t:Track,html:String,url:String):Inspection{
+  val actual=page(t,url)?:return Inspection(null,"UNEXPECTED_TRACK_PAGE")
+  val expected=page(t)?:return Inspection(null,"INVALID_TRACK_PAGE")
+  if(actual.encodedPath.trimEnd('/')!=expected.encodedPath.trimEnd('/'))return Inspection(null,"TRACK_PAGE_MISMATCH")
   val doc=Jsoup.parse(html,actual.toString())
   val scopes=doc.select("[itemscope][itemtype$=/MusicRecording], [itemscope][itemtype$=#MusicRecording]")
+  val audioElements=doc.select("audio").size
+  val audioSources=doc.select("audio[src], audio source[src]").size
+  fun outcome(track:Track?,reason:String)=Inspection(track,reason,scopes.size,audioElements,audioSources)
+  var matched=false;var licensed=false
   for(scope in scopes){
    if(scope.select("[itemscope][itemtype$=/MusicRecording], [itemscope][itemtype$=#MusicRecording]").any{it!==scope})continue
    val title=value(scope.selectFirst("[itemprop=name]"))
    val artistNode=scope.selectFirst("[itemprop=byArtist], [itemprop=artist]")
    val artist=value(artistNode?.selectFirst("[itemprop=name]")).ifBlank{value(artistNode)}
    if(!SearchFusion.exact(t,t.copy(title=title,artist=artist)))continue
+   matched=true
    val license=scope.select("a[rel~=license][href], [itemprop=license][href]").asSequence()
     .map{it.absUrl("href")}.firstOrNull{it.startsWith("https://creativecommons.org/")&&Rules.archiveLicense(it)!=null}?:continue
+   licensed=true
    val audio=scope.select("audio[src], audio source[src]").asSequence()
     .mapNotNull{valid(it.absUrl("src"),hosts(t))}.firstOrNull{it.fragment==null&&Rules.archiveAudioName(it.toString())}?:continue
-   return t.copy(uri=audio.toString(),license=Rules.archiveLicense(license).orEmpty(),licenseUrl=license,downloadUrl="")
+   return outcome(t.copy(uri=audio.toString(),license=Rules.archiveLicense(license).orEmpty(),licenseUrl=license,downloadUrl=""),"AVAILABLE")
   }
-  return null
+  return outcome(null,when{audioSources==0->"NO_HTML_AUDIO_SOURCE";scopes.isEmpty()->"NO_TRACK_METADATA_SCOPE";!matched->"TRACK_METADATA_MISMATCH";!licensed->"NO_CONFIRMED_NATIVE_PERMISSION";else->"NO_SUPPORTED_SAME_PROVIDER_AUDIO"})
  }
- fun resolve(t:Track):Track?{
-  val start=page(t)?:return null
+ internal fun parse(t:Track,html:String,url:String):Track?=inspect(t,html,url).track
+ fun resolve(t:Track):Track?=resolveInspection(t).track
+ internal fun resolveInspection(t:Track):Inspection{
+  val start=page(t)?:return Inspection(null,"INVALID_TRACK_PAGE")
   val request=Request.Builder().url(start).header("Accept","text/html").header("User-Agent","MusicDay/0.3.3 (Android; https://github.com/rayzer-dk/app)").build()
   return CatalogRedirect.execute(client,request,hosts(t)).use{r->
    if(!r.isSuccessful)throw CatalogHttp(r.code,AudiusNetwork.retryAfter(r.header("Retry-After")))
@@ -51,7 +62,7 @@ internal object PublicTrackStream {
    if(b.contentType()?.subtype?.contains("html")!=true)throw IOException("Ожидалась страница песни")
    val input=b.source()
    if(input.request(2_000_001L))throw IOException("Слишком большая страница")
-   parse(t,input.readString(b.contentType()?.charset(Charsets.UTF_8)?:Charsets.UTF_8),r.request.url.toString())
+   inspect(t,input.readString(b.contentType()?.charset(Charsets.UTF_8)?:Charsets.UTF_8),r.request.url.toString())
   }
  }
 }
