@@ -101,6 +101,9 @@ class MainActivity:AppCompatActivity(){
   }
  }
  private val progress=object:Runnable{override fun run(){if(!visible)return;updatePosition();if(controller?.isPlaying==true)ui.postDelayed(this,1000)}}
+ private val webPlayer=registerForActivityResult(ActivityResultContracts.StartActivityForResult()){result->
+  if(result.resultCode==RESULT_OK&&result.data?.getBooleanExtra("z3_catalog_imported",false)==true){provider="z3";tab="music";category="all";query="";prefs.edit().putString("provider",provider).apply();render()}
+ }
  private val importFiles=registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()){uris->
   if(uris.isEmpty())return@registerForActivityResult
   uris.forEach{runCatching{contentResolver.takePersistableUriPermission(it,Intent.FLAG_GRANT_READ_URI_PERMISSION)}}
@@ -216,7 +219,7 @@ class MainActivity:AppCompatActivity(){
    ui.post{
     if(isDestroyed||token!=generation)return@post
     pageBusy=false;res.onSuccess{displayed=it;nextCursor=next;pageProvider=actualProvider;adapter?.submitList(it);catalogNotice=notice;status.text=(if(it.isEmpty())"Нет результатов" else "${it.size} · "+it.map{row->row.source}.distinct().joinToString())+(if(notice.isNotBlank())"\n"+notice else "");updateMore()}
-    .onFailure{catalogNotice=Catalog.describe(it);status.text=catalogNotice+"\n"+(if(t=="music"&&selectedProvider in setOf("z3","zaycev"))"Нажмите здесь, чтобы открыть плеер источника." else "Нажмите для выбора источника");if(t=="music"&&selectedProvider in setOf("z3","zaycev"))status.setOnClickListener{openWebPlayer(selectedProvider,WebPlaybackRoute.home(selectedProvider).orEmpty(),if(selectedProvider=="z3")"Z3.FM" else "Зайцев.NET")};displayed=emptyList();adapter?.submitList(emptyList())}
+    .onFailure{catalogNotice=Catalog.describe(it);status.text=catalogNotice+"\n"+(if(t=="music"&&selectedProvider in setOf("z3","zaycev"))"Нажмите здесь, чтобы открыть сайт и обновить каталог." else "Нажмите для выбора источника");if(t=="music"&&selectedProvider in setOf("z3","zaycev"))status.setOnClickListener{openWebPlayer(selectedProvider,WebPlaybackRoute.home(selectedProvider).orEmpty(),if(selectedProvider=="z3")"Z3.FM" else "Зайцев.NET")};displayed=emptyList();adapter?.submitList(emptyList())}
    }
   }
  }
@@ -348,7 +351,7 @@ class MainActivity:AppCompatActivity(){
  private fun openWebPlayer(site:String,url:String,title:String){
   val target=WebPlaybackRoute.trusted(url,site)?:run{toast("Недопустимый адрес источника");return}
   alternativeRequest++;controller?.pause()
-  runCatching{startActivity(Intent(this,WebPlayerActivity::class.java).putExtra("site",site).putExtra("url",target.toString()).putExtra("title",title))}.onFailure{toast("Не удалось открыть встроенный плеер")}
+  runCatching{webPlayer.launch(Intent(this,WebPlayerActivity::class.java).putExtra("site",site).putExtra("url",target.toString()).putExtra("title",title))}.onFailure{toast("Не удалось открыть встроенный плеер")}
  }
  private fun openTrackWeb(t:Track):Boolean{
   val site=WebPlaybackRoute.key(t.source)?:return false
@@ -415,7 +418,7 @@ class MainActivity:AppCompatActivity(){
  private fun sleep(){val(d,c)=dialog("Таймер сна");for(minutes in listOf(0,15,30,45,60,90,120))choice(c,if(minutes==0)"Выключить" else "$minutes мин",R.drawable.lucide_clock){controller?.sendCustomCommand(SessionCommand("dk.musicday.SLEEP",Bundle.EMPTY),Bundle().apply{putInt("minutes",minutes)});d.dismiss();toast(if(minutes==0)"Таймер выключен" else "Остановка через $minutes мин")}}
  private fun equalizerDialog(){val(d,c)=dialog("Эквалайзер");wide(c,label("Настройки применяются к активной аудиосессии Android. Доступность зависит от устройства.",12,muted),4);for((i,name) in EqualizerPresets.names.withIndex())choice(c,name,R.drawable.lucide_settings){val p=controller;if(p==null){toast("Сначала запустите музыку");return@choice};val future=p.sendCustomCommand(SessionCommand("dk.musicday.EQUALIZER",Bundle.EMPTY),Bundle().apply{putInt("preset",i)});future.addListener({if(!isDestroyed){val ok=runCatching{future.get().resultCode==0}.getOrDefault(false);toast(if(ok)"Эквалайзер: "+name else "Эквалайзер недоступен для этой аудиосессии");if(ok)d.dismiss()}},ContextCompat.getMainExecutor(this))}}
  private fun settings(){val(d,c)=dialog("Настройки");choice(c,if(dark)"Светлая тема" else "Тёмная тема",if(dark)R.drawable.lucide_sun else R.drawable.lucide_moon){prefs.edit().putBoolean("dark",!dark).apply();d.dismiss();render()};choice(c,"Добавить музыку с телефона",R.drawable.lucide_plus){d.dismiss();importFiles.launch(arrayOf("audio/*"))};choice(c,"Источники музыки",R.drawable.lucide_library){d.dismiss();sources()};choice(c,"Эквалайзер",R.drawable.lucide_settings){d.dismiss();equalizerDialog()};choice(c,if(prefs.getBoolean("wifi_download",false))"Загрузки: только Wi-Fi" else "Загрузки: Wi-Fi и мобильная сеть",R.drawable.lucide_download){prefs.edit().putBoolean("wifi_download",!prefs.getBoolean("wifi_download",false)).apply();d.dismiss();settings()};choice(c,if(prefs.getBoolean("roaming_download",false))"Загрузки в роуминге: разрешены" else "Загрузки в роуминге: выключены",R.drawable.lucide_download){prefs.edit().putBoolean("roaming_download",!prefs.getBoolean("roaming_download",false)).apply();d.dismiss();settings()};choice(c,"Остановить воспроизведение",R.drawable.lucide_pause){controller?.pause();controller?.stop();d.dismiss()}
-  wide(c,label("MusicDay 0.2.8 · Media3 / Material 3\nВоспроизведение в фоне только по необходимости. Внешние сайты скрыты; HTML-каталоги подключены.",12,muted),4)}
+  wide(c,label("MusicDay 0.2.9 · Media3 / Material 3\nВоспроизведение в фоне только по необходимости. Внешние сайты скрыты; HTML-каталоги подключены.",12,muted),4)}
  private fun updatePlayer(){
   if(!::miniTitle.isInitialized)return;val p=controller;val md=p?.mediaMetadata
   val title=md?.title?.toString()?.takeIf{it.isNotBlank()}?:"Нет воспроизведения";val artist=md?.artist?.toString().orEmpty()

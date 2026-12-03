@@ -40,6 +40,26 @@ class WebPlayerActivity:AppCompatActivity(){
   root.addView(status)
   val progress=ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal).apply{max=100;visibility=android.view.View.GONE;progressTintList=android.content.res.ColorStateList.valueOf(android.graphics.Color.parseColor("#79DABD"))}
   root.addView(progress,LinearLayout.LayoutParams(-1,dp(2)))
+  if(site=="z3"){
+   val importButton=com.google.android.material.button.MaterialButton(this).apply{
+    text="Обновить каталог MusicDay";setTextColor(toolbarFg);setBackgroundColor(toolbarBg);textSize=13f
+    setOnClickListener{
+     val current=web.url.orEmpty()
+     if(rendererGone||!permitted(Uri.parse(current))){Toast.makeText(this@WebPlayerActivity,"Откройте каталог Z3.FM",Toast.LENGTH_SHORT).show();return@setOnClickListener}
+     isEnabled=false
+     web.evaluateJavascript(Z3RenderedCatalog.SCRIPT){raw->
+      if(isFinishing||isDestroyed)return@evaluateJavascript
+      isEnabled=true
+      if(web.url!=current||!permitted(Uri.parse(current)))return@evaluateJavascript
+      val decoded=runCatching{org.json.JSONTokener(raw).nextValue() as? String}.getOrNull()
+      val count=runCatching{Z3RenderedCatalog.save(applicationContext,decoded.orEmpty())}.getOrDefault(0)
+      if(count>0){Toast.makeText(this@WebPlayerActivity,"Сохранено песен: "+count,Toast.LENGTH_SHORT).show();setResult(RESULT_OK,Intent().putExtra("z3_catalog_imported",true));finish()}
+      else Toast.makeText(this@WebPlayerActivity,"На видимой странице не найден список песен. Откройте популярные или поиск.",Toast.LENGTH_LONG).show()
+     }
+    }
+   }
+   root.addView(importButton,LinearLayout.LayoutParams(-1,dp(40)))
+  }
   fun problem(message:String){status.text=message+" · Откройте в браузере кнопкой сверху";status.visibility=android.view.View.VISIBLE}
   web=WebView(this)
   web.settings.apply{

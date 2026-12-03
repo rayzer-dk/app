@@ -26,7 +26,7 @@ internal object Z3Catalog {
  private fun site(raw:String):HttpUrl?=raw.toHttpUrlOrNull()?.takeIf{it.isHttps&&it.host in setOf("z3.fm","m.z3.fm","www.z3.fm")&&it.port==443&&it.username.isEmpty()&&it.password.isEmpty()}
  private fun listUrl(raw:String):HttpUrl?=site(raw)?.takeIf{it.encodedPath in setOf("/","/new","/new/","/mp3/search","/mp3/search/")&&it.queryParameterNames.all{key->key in setOf("keywords","page","sort")}&&(it.queryParameter("page")?.let{value->value.toIntOrNull()?:0}?:1) in 1..100}
  private fun normalize(raw:String):String=raw.trim().replace(Regex("\\s+")," ")
- private fun id(title:String,artist:String):String="z3:"+MessageDigest.getInstance("SHA-256").digest((normalize(artist).lowercase(java.util.Locale.ROOT)+"\u001f"+normalize(title).lowercase(java.util.Locale.ROOT)).toByteArray(Charsets.UTF_8)).joinToString(""){"%02x".format(it)}
+ internal fun id(title:String,artist:String):String="z3:"+MessageDigest.getInstance("SHA-256").digest((normalize(artist).lowercase(java.util.Locale.ROOT)+"\u001f"+normalize(title).lowercase(java.util.Locale.ROOT)).toByteArray(Charsets.UTF_8)).joinToString(""){"%02x".format(it)}
  internal fun initial(query:String,mode:String):String{
   val q=query.trim().take(120).ifBlank{when(mode){"uk"->"Українська музика";"ru"->"Русская музыка";"international"->"international music";"classic","classical"->"classical";"all","new"->"";else->mode}}
   val base=BASE.toHttpUrlOrNull()!!.newBuilder()
@@ -74,7 +74,19 @@ internal object Z3Catalog {
    val art=site(row.selectFirst("img.song-img[src], .song-img img[src]")?.absUrl("src").orEmpty())?.takeIf{it.encodedPath.substringAfterLast('.', "").lowercase(java.util.Locale.ROOT) in setOf("jpg","jpeg","png","webp")}?.toString().orEmpty()
    Z3Entry(id(title,artist),title,artist,duration,page,stream,license.takeIf{stream.isNotBlank()}.orEmpty(),art)
   }.distinctBy{it.id}.take(200)
-  val rows=(primary+fallbackRows(doc)).distinctBy{it.id}.take(200)
+  val mobile=doc.select("li, article").asSequence().filter{it.text().length<=1000}.mapNotNull{row->
+   val img=row.select("img[alt]").firstOrNull{it.attr("alt").contains(" — ")}?:return@mapNotNull null
+   val pieces=img.attr("alt").split(" — ");if(pieces.size!=2)return@mapNotNull null
+   val artist=normalize(pieces[0]);val title=normalize(pieces[1]);val text=row.text()
+   val duration=timePattern.find(text)?.value?:return@mapNotNull null
+   if(artist.isBlank()||title.isBlank()||artist==title||!text.contains(artist)||!text.contains(title))return@mapNotNull null
+   val links=row.select("a[href]").mapNotNull{trackLink(it)}.distinctBy{it.encodedPath.trimEnd('/')}
+   if(links.size>1)return@mapNotNull null
+   val page=links.firstOrNull()?.toString()?:current.toString()
+   val art=site(img.absUrl("src"))?.takeIf{it.encodedPath.substringAfterLast('.',"").lowercase(java.util.Locale.ROOT) in setOf("jpg","jpeg","png","webp")}?.toString().orEmpty()
+   Z3Entry(id(title,artist),title,artist,duration,page,artwork=art)
+  }.take(200).toList()
+  val rows=(primary+fallbackRows(doc)+mobile).distinctBy{it.id}.take(200)
   if(rows.isEmpty()&&!doc.text().contains("не найдено",true)&&!doc.text().contains("нет результатов",true)&&!doc.text().contains("ничего не найдено",true))throw LayoutChanged("Каталог не распознан: сайт изменил разметку или не предоставил список песен")
   return Z3Page(rows,next(doc,current))
  }
@@ -89,7 +101,7 @@ internal object Z3Catalog {
   }
  }
  private fun fetch(url:HttpUrl):Z3Page{
-  val req=Request.Builder().url(url).header("User-Agent","MusicDay/0.2.8 (Android; https://github.com/rayzer-dk/app)").header("Accept","text/html").build()
+  val req=Request.Builder().url(url).header("User-Agent","MusicDay/0.2.9 (Android; https://github.com/rayzer-dk/app)").header("Accept","text/html").build()
   return CatalogRedirect.execute(client,req,setOf("z3.fm","m.z3.fm","www.z3.fm")).use{r->
    if(!r.isSuccessful)throw CatalogHttp(r.code,AudiusNetwork.retryAfter(r.header("Retry-After")))
    val b=r.body?:throw IOException("Пустой ответ Z3.FM")
