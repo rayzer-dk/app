@@ -57,10 +57,11 @@ abstract class Library:RoomDatabase(){
 }
 object Rules{
  fun https(s:String)=s.startsWith("https://",true)&&s.length<=4096
- fun catalogOnlyId(id:String,source:String)=when(source){"Z3.FM"->id.startsWith("z3:");"PisniUA"->id.startsWith("pisniua:");"Музпортал"->id.startsWith("muzportal:");"Зайцев.NET"->id.startsWith("zaycev:");else->false}
- fun playable(t:Track)=if(t.source=="SoundCloud")SoundCloudProvider.isStreamEndpoint(t.uri) else if(catalogOnlyId(t.id,t.source))((https(t.uri)&&archiveLicense(t.licenseUrl)!=null)||PublicTrackStream.isPublicListenTrack(t)||ProviderNetworkAdapter.isPlayable(t)) else https(t.uri)||t.uri.startsWith("content://")
+ fun catalogOnlyId(id:String,source:String)=when(source){"UKRtone"->id.startsWith("ukrtone:");"Z3.FM"->id.startsWith("z3:");"PisniUA"->id.startsWith("pisniua:");"Музпортал"->id.startsWith("muzportal:");"Зайцев.NET"->id.startsWith("zaycev:");else->false}
+ fun playable(t:Track)=if(t.source=="UKRtone")UkrToneCatalog.playable(t) else if(t.source=="SoundCloud")SoundCloudProvider.isStreamEndpoint(t.uri) else if(catalogOnlyId(t.id,t.source))((https(t.uri)&&archiveLicense(t.licenseUrl)!=null)||PublicTrackStream.isPublicListenTrack(t)||ProviderNetworkAdapter.isPlayable(t)) else https(t.uri)||t.uri.startsWith("content://")
  fun licensed(s:String)=s.lowercase() in setOf("cc0","pdm","by","by-sa","by-nc","by-nc-sa","by-nd","by-nc-nd")
  fun canSave(t:Track)=https(t.sourcePage)&&when(t.source){
+  "UKRtone"->UkrToneCatalog.downloadable(t)
   "Jamendo"->https(t.downloadUrl)
   "Openverse","Wikimedia Commons"->licensed(t.license)&&https(t.uri)
   "Z3.FM","Зайцев.NET"->ProviderNetworkAdapter.canDownload(t)||(archiveLicense(t.licenseUrl)==t.license&&licensed(t.license)&&https(t.uri)&&archiveAudioName(t.uri)&&PublicTrackStream.supports(t)&&WebPlaybackRoute.key(t.source)?.let{WebPlaybackRoute.trusted(t.uri,it)!=null}==true)

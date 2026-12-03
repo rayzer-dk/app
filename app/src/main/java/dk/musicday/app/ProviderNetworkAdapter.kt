@@ -73,6 +73,7 @@ internal object ProviderNetworkAdapter {
 
  fun resolveInspection(c:Context,t:Track,language:String):PublicTrackStream.Inspection {
   val site=WebPlaybackRoute.key(t.source)?:return PublicTrackStream.resolveInspection(t)
+  if(site=="ukrtone")return PublicTrackStream.Inspection(UkrToneCatalog.resolve(t),"UKRTONE_PUBLIC_PAGE")
   val raw=configuredEndpoint(c,site)?:return PublicTrackStream.resolveInspection(t)
   val configured=endpoint(raw,site)?:throw IOException("Не подтверждён адрес сетевого адаптера")
   val request=Request.Builder().url(requestUrl(t,configured,language))

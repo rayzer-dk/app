@@ -36,8 +36,8 @@ object Downloads{
   if(dao.local().any{it.id=="download:"+t.id})error("Композиция уже сохранена")
   dao.remember(t)
   val ext=Uri.parse(if(ProviderNetworkAdapter.canDownload(t))t.downloadUrl else t.uri).lastPathSegment?.substringAfterLast('.', "audio")?.lowercase()?.takeIf{it in setOf("mp3","ogg","oga","wav","flac","m4a","m4b","opus","aac","mid","midi","mp2","amr","webm","mka")}?: "audio"
-  val filename=t.title.replace(Regex("[^\\p{L}\\p{N} ._-]"),"_").take(80).ifBlank{"MusicDay"}+"-"+UUID.randomUUID().toString().take(8)+"."+(if(t.source=="Jamendo")"mp3" else extension?:ext)
-  val request=DownloadManager.Request(Uri.parse(if(t.source=="Jamendo"||ProviderNetworkAdapter.canDownload(t))t.downloadUrl else t.uri)).setTitle(t.title).setDescription(t.artist.ifBlank{"MusicDay · "+t.license}).setAllowedOverMetered(!wifiOnly).setAllowedOverRoaming(c.getSharedPreferences("ui",Context.MODE_PRIVATE).getBoolean("roaming_download",false)).addRequestHeader("User-Agent","MusicDay/0.3.3 (Android)").setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED).setDestinationInExternalFilesDir(c,Environment.DIRECTORY_MUSIC,filename)
+  val filename=t.title.replace(Regex("[^\\p{L}\\p{N} ._-]"),"_").take(80).ifBlank{"MusicDay"}+"-"+UUID.randomUUID().toString().take(8)+"."+(if(t.source in setOf("Jamendo","UKRtone"))"mp3" else extension?:ext)
+  val request=DownloadManager.Request(Uri.parse(if(t.source=="Jamendo"||ProviderNetworkAdapter.canDownload(t)||UkrToneCatalog.downloadable(t))t.downloadUrl else t.uri)).setTitle(t.title).setDescription(t.artist.ifBlank{"MusicDay · "+t.license}).setAllowedOverMetered(!wifiOnly).setAllowedOverRoaming(c.getSharedPreferences("ui",Context.MODE_PRIVATE).getBoolean("roaming_download",false)).addRequestHeader("User-Agent","MusicDay/0.3.3 (Android)").setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED).setDestinationInExternalFilesDir(c,Environment.DIRECTORY_MUSIC,filename)
   val id=dm.enqueue(request);p.edit().putString(id.toString(),t.id).apply();return id
  }
  @Synchronized fun sync(c:Context):Int{
@@ -48,7 +48,7 @@ object Downloads{
     if(!cur.moveToFirst()){p.edit().remove(key).apply();return@use}
     when(cur.getInt(cur.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))){
      DownloadManager.STATUS_SUCCESSFUL->{val uri=dm.getUriForDownloadedFile(id);val track=dao.track(original)
-      if(uri!=null&&track!=null){val mime=dm.getMimeTypeForDownloadedFile(id).orEmpty();if(!mime.contains("text/html",true)&&!mime.contains("application/json",true)&& ((track.source!="Веб-загрузка"&&!ProviderNetworkAdapter.isPlayable(track))||verifyAudio(c,uri))){dao.remember(track.copy(id="download:"+track.id,uri=uri.toString(),source="Офлайн",local=true));count++}else{dm.remove(id);p.edit().putString("last_error","Источник вернул нераспознаваемый аудиофайл").apply()}}
+      if(uri!=null&&track!=null){val mime=dm.getMimeTypeForDownloadedFile(id).orEmpty();if(!mime.contains("text/html",true)&&!mime.contains("application/json",true)&& ((track.source !in setOf("Веб-загрузка","UKRtone")&&!ProviderNetworkAdapter.isPlayable(track))||verifyAudio(c,uri))){dao.remember(track.copy(id="download:"+track.id,uri=uri.toString(),source="Офлайн",local=true));count++}else{dm.remove(id);p.edit().putString("last_error","Источник вернул нераспознаваемый аудиофайл").apply()}}
       p.edit().remove(key).apply()
      }
      DownloadManager.STATUS_FAILED->{val reason=cur.getInt(cur.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON));p.edit().remove(key).putString("last_error","Не удалось скачать · код $reason").apply()}

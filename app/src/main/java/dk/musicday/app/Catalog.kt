@@ -63,6 +63,10 @@ object Catalog{
   old.drop(23).forEach{edit.remove(it.key)};edit.apply()
  }
  fun search(c:Context,source:String,q:String,mode:String,provider:String="auto",force:Boolean=false,cursor:String?=null,language:String="all"):CatalogResult{
+  if(source=="music"&&provider=="ukrtone"){
+   if(language=="ru")return CatalogResult(emptyList(),"UKRtone — украинский каталог. Выберите другую площадку для русской музыки.","ukrtone")
+   return searchRaw(c,source,q,if(language=="uk")"uk" else mode,provider,force,cursor)
+  }
   val result=searchRaw(c,source,q,mode,provider,force,cursor)
   return if(source=="music")MusicLanguage.apply(result,language) else result
  }
@@ -106,15 +110,15 @@ object Catalog{
   val key="v10|$source|$provider|${if(provider in setOf("audius","auto"))authScope else ""}|${q.trim().lowercase(Locale.ROOT)}|$mode|${cursor.orEmpty()}";val now=System.currentTimeMillis()
   val previous=synchronized(lock){cache[key]?:readDisk(c,key)?:if(provider=="z3")listOf("v9","v8","v7").firstNotNullOfOrNull{v->readDisk(c,key.replaceFirst("v10|",v+"|"))?.takeIf{it.provider=="z3"&&it.rows.isNotEmpty()}} else null}
   if(!force&&previous!=null&&now-previous.at<300000)return@synchronized CatalogResult(previous.rows,if(previous.provider in setOf("z3","zaycev"))"Нажмите на песню для запуска плеера источника" else if(PublicMusicCatalog.supports(previous.provider))"Поиск по загруженной странице" else "",provider=previous.provider,next=previous.next)
-  val order=if(source=="radio")listOf("radio") else when(provider){"z3","pisniua","muzportal","zaycev"->listOf(provider);"audius"->listOf("audius");"openverse"->listOf("openverse");"commons"->listOf("commons");"jamendo"->listOf("jamendo");"archive"->listOf("archive");else->listOf("openverse","commons","archive","audius")}
+  val order=if(source=="radio")listOf("radio") else when(provider){"z3","pisniua","muzportal","zaycev","ukrtone"->listOf(provider);"audius"->listOf("audius");"openverse"->listOf("openverse");"commons"->listOf("commons");"jamendo"->listOf("jamendo");"archive"->listOf("archive");else->listOf("openverse","commons","archive","audius")}
   val notes=mutableListOf<String>();var successfulEmpty=false
   for(p in order){
-   val name=when(p){"pisniua"->"PisniUA";"muzportal"->"Музпортал";"zaycev"->"Зайцев.NET";"z3"->"Z3.FM";"audius"->"Audius";"openverse"->"Openverse";"commons"->"Wikimedia Commons";"jamendo"->"Jamendo";"archive"->"Internet Archive";else->"Radio Browser"}
+   val name=when(p){"ukrtone"->"UKRtone";"pisniua"->"PisniUA";"muzportal"->"Музпортал";"zaycev"->"Зайцев.NET";"z3"->"Z3.FM";"audius"->"Audius";"openverse"->"Openverse";"commons"->"Wikimedia Commons";"jamendo"->"Jamendo";"archive"->"Internet Archive";else->"Radio Browser"}
    val cooldownKey=if(p=="audius")"audius:$authScope" else p
    val wait=cooldown[cooldownKey]
    if(wait!=null&&now<wait.first){notes.add("$name: ${wait.second}");continue}
    try{
-    val page=when(p){"pisniua","muzportal","zaycev"->{val result=PublicMusicCatalog.load(p,q,mode,cursor);Page(result.tracks,result.next)};"z3"->z3(q,mode,cursor);"audius"->audius(q,mode,cursor,audiusKey);"openverse"->openverse(q,mode,cursor);"commons"->commons(q,mode,cursor);"jamendo"->jamendo(c,q,mode,cursor);"archive"->archive(q,mode,cursor);else->radio(q,mode,cursor)};val rows=page.rows
+    val page=when(p){"ukrtone"->{val result=UkrToneCatalog.load(q,mode,cursor);Page(result.tracks,result.next)};"pisniua","muzportal","zaycev"->{val result=PublicMusicCatalog.load(p,q,mode,cursor);Page(result.tracks,result.next)};"z3"->z3(q,mode,cursor);"audius"->audius(q,mode,cursor,audiusKey);"openverse"->openverse(q,mode,cursor);"commons"->commons(q,mode,cursor);"jamendo"->jamendo(c,q,mode,cursor);"archive"->archive(q,mode,cursor);else->radio(q,mode,cursor)};val rows=page.rows
     if(rows.isEmpty()&&cursor==null&&page.next==null){successfulEmpty=true;notes.add("$name: нет результатов");continue}
     val item=Cached(now,rows,p,page.next);synchronized(lock){cache[key]=item;writeDisk(c,key,item)};cooldown.remove(cooldownKey)
     return@synchronized CatalogResult(rows,(notes+if(p in setOf("z3","zaycev"))listOf("Нажмите на песню для проверки доступности аудио") else if(PublicMusicCatalog.supports(p))listOf("$name: поиск по загруженной странице; без потока доступен поиск в других источниках") else emptyList()).joinToString(" · "),p,page.next)

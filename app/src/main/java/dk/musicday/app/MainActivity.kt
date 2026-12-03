@@ -172,8 +172,9 @@ class MainActivity:AppCompatActivity(){
   wide(screen,tools,0)
   if(tab=="music"){
    val quick=horizontal().apply{setPadding(dp(6),0,dp(6),0)}
-   for((key,name) in listOf("z3" to "Z3.FM","zaycev" to "Зайцев.NET")){
+   for((key,name) in listOf("z3" to "Z3.FM","zaycev" to "Зайцев.NET","ukrtone" to "UKRtone")){
     val item=button(name,R.drawable.lucide_music){if(provider!=key){provider=key;prefs.edit().putString("provider",key).apply();category="all";render()}}
+    item.textSize=11f;item.maxLines=1;item.iconSize=dp(15)
     if(provider==key){item.backgroundTintList=ColorStateList.valueOf(accent);item.setTextColor(if(dark)bg else Color.WHITE);icon(item,R.drawable.lucide_music,if(dark)bg else Color.WHITE,17)}
     quick.addView(item,LinearLayout.LayoutParams(0,dp(42),1f))
    }
@@ -214,7 +215,7 @@ class MainActivity:AppCompatActivity(){
  private fun load(force:Boolean=false){
   val token=++generation;val t=tab;val q=query;val cat=category;val col=collection;val selectedProvider=provider;val language=musicLanguage
   pageBusy=true;nextCursor=null;pageProvider="";displayed=emptyList();adapter?.submitList(emptyList());morePage.visibility=View.GONE
-  titleView.text=when(t){"music"->if(q.isBlank())"Музыка · "+when(selectedProvider){"audius"->"Audius";"openverse"->"Openverse";"commons"->"Commons";"jamendo"->"Jamendo";"archive"->"Internet Archive";"soundcloud"->"SoundCloud";"z3"->"Z3.FM · каталог";"pisniua"->"PisniUA · каталог";"muzportal"->"Музпортал · каталог";"zaycev"->"Зайцев.NET · каталог";else->"Автовыбор"} else q;"radio"->if(q.isBlank())"Интернет-радио" else q;else->when(col){"local"->"Моя музыка";"favorites"->"Избранное";"history"->"История";"downloads"->"Загрузки";else->col.removePrefix("list:")}}
+  titleView.text=when(t){"music"->if(q.isBlank())"Музыка · "+when(selectedProvider){"audius"->"Audius";"openverse"->"Openverse";"commons"->"Commons";"jamendo"->"Jamendo";"archive"->"Internet Archive";"soundcloud"->"SoundCloud";"z3"->"Z3.FM · каталог";"pisniua"->"PisniUA · каталог";"muzportal"->"Музпортал · каталог";"zaycev"->"Зайцев.NET · каталог";"ukrtone"->"UKRtone · тест";else->"Автовыбор"} else q;"radio"->if(q.isBlank())"Интернет-радио" else q;else->when(col){"local"->"Моя музыка";"favorites"->"Избранное";"history"->"История";"downloads"->"Загрузки";else->col.removePrefix("list:")}}
   status.text="Загрузка…"
   status.setOnClickListener{if(tab=="music")sources()else if(tab=="radio")genres()}
   val pool=if(t=="library")io else network
@@ -314,7 +315,7 @@ class MainActivity:AppCompatActivity(){
  }
  private fun sources(){val(d,c)=dialog("Источники музыки")
   wide(c,label("Приоритетные источники",12,muted,true),4)
-  for((key,name) in listOf("z3" to "Z3.FM","zaycev" to "Зайцев.NET")){
+  for((key,name) in listOf("z3" to "Z3.FM","zaycev" to "Зайцев.NET","ukrtone" to "UKRtone")){
    choice(c,name+" · каталог",if(key==provider)R.drawable.lucide_check else R.drawable.lucide_music){provider=key;prefs.edit().putString("provider",key).apply();d.dismiss();render()}
    choice(c,name+" · веб-плеер внутри MusicDay",R.drawable.lucide_play){d.dismiss();openWebPlayer(key,WebPlaybackRoute.home(key).orEmpty(),name)}
   }
@@ -422,14 +423,15 @@ class MainActivity:AppCompatActivity(){
   val resultBox=vertical();wide(c,resultBox,4)
   wide(resultBox,label("Проверяем воспроизведение только в "+t.source+"…",13,muted),6)
   network.execute{
-   val direct=runCatching{ProviderNetworkAdapter.resolve(applicationContext,t,musicLanguage)}
+   val direct=runCatching{if(t.source=="UKRtone")UkrToneCatalog.resolve(t) else ProviderNetworkAdapter.resolve(applicationContext,t,musicLanguage)}
    ui.post{
     if(isDestroyed||!visible||token!=alternativeRequest||!d.isShowing)return@post
     val resolved=direct.getOrNull()
-    if(resolved!=null&&Rules.playable(resolved)&&resolved.source==t.source&&SearchFusion.exact(t,resolved)){d.dismiss();playResolved(resolved);return@post}
+    if(resolved!=null&&Rules.playable(resolved)&&resolved.source==t.source&&SearchFusion.exact(t,resolved)){d.dismiss();displayed=displayed.map{if(it.id==resolved.id)resolved.copy(favorite=it.favorite)else it};adapter?.submitList(displayed);playResolved(resolved);return@post}
     resultBox.removeAllViews()
     wide(resultBox,label(direct.exceptionOrNull()?.let{Catalog.describe(it)}?:"Источник не предоставил подтверждённый прямой аудиопоток для MusicDay. Каталог доступен, нативное воспроизведение пока нет.",13,muted),6)
     if(WebPlaybackRoute.trackPage(t)!=null)choice(resultBox,"Открыть штатный плеер "+t.source,R.drawable.lucide_external){d.dismiss();openTrackWeb(t)}
+    if(resolved!=null&&Rules.canSave(resolved))choice(resultBox,"Скачать для офлайн",R.drawable.lucide_download){d.dismiss();download(resolved)}
     choice(resultBox,"Повторить проверку "+t.source,R.drawable.lucide_refresh){d.dismiss();checkSelectedSource(t)}
    }
   }
@@ -443,6 +445,7 @@ class MainActivity:AppCompatActivity(){
  private fun trackMenu(t:Track){val(d,c)=dialog(t.title);wide(c,label(t.artist.ifBlank{t.source},13,muted),8)
   choice(c,if(t.favorite)"Убрать из избранного" else "В избранное",R.drawable.lucide_heart){d.dismiss();favorite(t)}
   if(WebPlaybackRoute.trackPage(t)!=null)choice(c,"Открыть сайт "+t.source,R.drawable.lucide_external){d.dismiss();openTrackWeb(t)}
+  if(t.source=="UKRtone"&&!Rules.playable(t)){choice(c,"Проверить скачивание",R.drawable.lucide_download){d.dismiss();network.execute{val r=runCatching{UkrToneCatalog.resolve(t)};ui.post{if(!isDestroyed){val row=r.getOrNull();if(row!=null&&Rules.canSave(row))download(row)else toast(r.exceptionOrNull()?.let{Catalog.describe(it)}?:"Ссылка скачивания не подтверждена")}}}}}
   if(!Rules.playable(t)){wide(c,label("Нативный аудиопоток не подтверждён. Проверка выполняется только для выбранного источника, если это Z3.FM или Зайцев.NET.",12,muted),4);choice(c,"Проверить доступное аудио",R.drawable.lucide_search){d.dismiss();findInPlayableSources(t)};choice(c,"Импортировать скачанный файл",R.drawable.lucide_download){d.dismiss();importFiles.launch(arrayOf("audio/*"))};return}
   choice(c,"Добавить в плейлист",R.drawable.lucide_list){d.dismiss();pickPlaylist(t)}
   if(tab=="library"&&collection.startsWith("list:"))choice(c,"Убрать из плейлиста",R.drawable.lucide_close){val name=collection.removePrefix("list:");io.execute{dao.remove(name,t.id);ui.post{d.dismiss();load()}}}
@@ -474,6 +477,10 @@ class MainActivity:AppCompatActivity(){
  }
  private fun providerAdapterSettings(){
   val(d,c)=dialog("Сетевой адаптер")
+  choice(c,"Проверить доступность Easy Apps",R.drawable.lucide_refresh){
+   val status=label("Проверка HTTPS…",12,muted);wide(c,status,6)
+   network.execute{val result=UkrToneCatalog.checkEasyApps();ui.post{if(!isDestroyed&&d.isShowing)status.text=result}}
+  }
   wide(c,label("Экспериментальная интеграция. Введите только адрес API, предоставленный самим музыкальным сервисом для стороннего плеера. Пока подтверждённого адреса нет.",13,muted),8)
   val z3=field(c,"Z3.FM — HTTPS API",ProviderNetworkAdapter.configuredEndpoint(this,"z3").orEmpty())
   val zaycev=field(c,"Зайцев.NET — HTTPS API",ProviderNetworkAdapter.configuredEndpoint(this,"zaycev").orEmpty())
