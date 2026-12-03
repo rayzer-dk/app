@@ -52,6 +52,19 @@ class Z3CatalogTest {
   assertEquals("Example Song",row.title)
   assertEquals("",row.stream)
  }
+ @Test fun mobileMetadataInPublicLinkAttributes(){
+  val html="""<div class="row"><a href="/song/123" title="Example Song"></a><a href="/artist/42" aria-label="Example Artist"></a><span>3:20</span></div>"""
+  val row=Z3Catalog.parse(html,"https://m.z3.fm/").entries.single()
+  assertEquals("Example Artist",row.artist)
+  assertEquals("Example Song",row.title)
+  assertEquals("https://m.z3.fm/song/123",row.page)
+ }
+ @Test fun mobileEmptyLinksWithNamedMetadata(){
+  val html="""<div class="row"><a href="/song/123"></a><a href="/artist/42"></a><span class="track-title">Example Song</span><span class="track-artist">Example Artist</span><span>3:20</span></div>"""
+  val row=Z3Catalog.parse(html,"https://m.z3.fm/").entries.single()
+  assertEquals("Example Artist",row.artist)
+  assertEquals("Example Song",row.title)
+ }
  @Test fun invalidLayoutIsNotSilentlyEmpty(){
   try{Z3Catalog.parse("<html><body>Unrelated page</body></html>",base);fail("Expected changed layout error")}catch(_:java.io.IOException){}
   assertTrue(Z3Catalog.parse("<p>Ничего не найдено</p>",base).entries.isEmpty())

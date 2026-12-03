@@ -35,27 +35,65 @@ internal object Z3Catalog {
  internal fun next(doc:Document,current:HttpUrl):String?{
   val page=current.queryParameter("page")?.toIntOrNull()?:1
   if(page>=100)return null
-  return doc.select("a[href], link[rel=next][href]").asSequence()
+  val linked=doc.select("a[href], link[rel=next][href]").asSequence()
    .mapNotNull{a->listUrl(a.absUrl("href"))}
    .firstOrNull{u->u.encodedPath.trimEnd('/')==current.encodedPath.trimEnd('/')&&u.queryParameter("keywords")==current.queryParameter("keywords")&&u.queryParameter("sort")==current.queryParameter("sort")&&u.queryParameter("page")?.toIntOrNull()==page+1}?.toString()
+  if(linked!=null)return linked
+  if(current.host=="m.z3.fm"&&doc.select("a[href]").count{trackLink(it)!=null}>=50&&doc.select("a,button,span,div").any{it.ownText().trim().equals("Еще",true)||it.ownText().trim().equals("Ещё",true)})return current.newBuilder().setQueryParameter("page",(page+1).toString()).build().toString()
+  return null
+ }
+ private fun label(a:Element):String{
+  val skip=setOf("скачать","слушать","подробнее","play","download")
+  return sequenceOf(a.text(),a.attr("title"),a.attr("aria-label"),a.attr("data-title"),a.attr("data-name"),a.selectFirst("img[alt]")?.attr("alt").orEmpty())
+   .map{normalize(it).take(300)}.firstOrNull{it.isNotBlank()&&it.lowercase(java.util.Locale.ROOT) !in skip} .orEmpty()
  }
  private fun fallbackRows(doc:Document):List<Z3Entry>{
   return doc.select("a[href]").asSequence().take(5000).mapNotNull{a->
    val page=trackLink(a)?:return@mapNotNull null
-   val title=normalize(a.text()).take(300)
-   if(title.isBlank()||title.equals("скачать",true)||title.equals("слушать",true)||title.equals("подробнее",true))return@mapNotNull null
-   val row=generateSequence(a.parent()){it.parent()}.take(5).firstOrNull{e->
-    if(e.text().length>1000)return@firstOrNull false
+   val row=generateSequence(a.parent()){it.parent()}.take(10).firstOrNull{e->
+    if(e.text().length>1800)return@firstOrNull false
     val links=e.select("a[href]")
     val trackIds=links.mapNotNull{trackLink(it)?.encodedPath?.trimEnd('/')}.distinct()
-    trackIds.size==1&&links.any{artistLink(it)!=null&&it.text().isNotBlank()}
+    trackIds.size==1&&links.any{artistLink(it)!=null}
    }?:return@mapNotNull null
-   val artist=normalize(row.select("a[href]").firstOrNull{artistLink(it)!=null&&it.text().isNotBlank()}?.text().orEmpty()).take(300)
-   if(artist.isBlank()||artist==title)return@mapNotNull null
+   val artistLinks=row.select("a[href]").filter{artistLink(it)!=null}
+   if(artistLinks.mapNotNull{artistLink(it)?.encodedPath?.trimEnd('/')}.distinct().size!=1)return@mapNotNull null
+   var artist=artistLinks.asSequence().map{label(it)}.firstOrNull{it.isNotBlank()}.orEmpty()
+   var title=row.select("a[href]").filter{trackLink(it)?.encodedPath?.trimEnd('/')==page.encodedPath.trimEnd('/')}.asSequence().map{label(it)}.firstOrNull{it.isNotBlank()}.orEmpty()
+   // Some mobile SEO links are empty. Their own track card carries the
+   // public labels on named descendants or an artwork description.
+   if(artist.isBlank())artist=row.select("[itemprop=byArtist], [itemprop=artist], [class*=artist], [class*=performer], [class*=singer]").asSequence().map{label(it)}.firstOrNull{it.isNotBlank()}.orEmpty()
+   if(title.isBlank())title=row.select("[itemprop=name], [class*=song-name], [class*=track-name], [class*=track-title], [class*=song-title]").asSequence().map{label(it)}.firstOrNull{it.isNotBlank()&&it!=artist}.orEmpty()
+   if(title.isBlank()||artist.isBlank()){
+    val pair=row.select("img").asSequence().flatMap{sequenceOf(it.attr("alt"),it.attr("title"),it.attr("data-alt"))}
+     .mapNotNull{raw->normalize(raw).split(Regex("\\s+[—–-]\\s+"),limit=2).takeIf{it.size==2&&it.all{part->part.isNotBlank()}}}
+     .firstOrNull{parts->(artist.isBlank()||parts[0].equals(artist,true))&&(title.isBlank()||parts[1].equals(title,true))}
+    if(pair!=null){if(artist.isBlank())artist=pair[0];if(title.isBlank())title=pair[1]}
+   }
+   if(title.isBlank()||artist.isBlank()){
+    val time=timePattern.find(row.text())?.value.orEmpty()
+    val candidates=row.select("a,span,b,strong,div").asSequence().filter{it.childrenSize()==0}.map{normalize(it.text())}.filter{it.isNotBlank()&&it!=time&&it.length<=300&&it.lowercase(java.util.Locale.ROOT) !in setOf("слушать","скачать","подробнее")}.distinct().toList()
+    // Never infer an artist/title from an arbitrary adjacent row.
+    // Use a single unresolved text field only when its counterpart is known.
+    if(title.isBlank()&&artist.isNotBlank())title=candidates.filterNot{it.equals(artist,true)}.singleOrNull().orEmpty()
+    if(artist.isBlank()&&title.isNotBlank())artist=candidates.filterNot{it.equals(title,true)}.singleOrNull().orEmpty()
+   }
+   if(artist.isBlank()||title.isBlank()||artist==title)return@mapNotNull null
    val duration=timePattern.find(row.text())?.value.orEmpty()
-   val art=row.select("img[src], img[data-src], img[data-lazy-src]").asSequence().flatMap{img->sequenceOf("data-src","data-lazy-src","src").map{img.absUrl(it)}}.mapNotNull{site(it)}.firstOrNull{it.encodedPath.substringAfterLast('.',"").lowercase(java.util.Locale.ROOT) in setOf("jpg","jpeg","png","webp")}?.toString().orEmpty()
+   val art=row.select("img[src], img[data-src], img[data-lazy-src]").asSequence().flatMap{img->sequenceOf("data-src","data-lazy-src","src").map{img.absUrl(it)}}.mapNotNull{site(it)}.firstOrNull{it.encodedPath.substringAfterLast('.', "").lowercase(java.util.Locale.ROOT) in setOf("jpg","jpeg","png","webp")}?.toString().orEmpty()
    Z3Entry(id(title,artist),title,artist,duration,page.toString(),artwork=art)
   }.distinctBy{it.id}.take(200).toList()
+ }
+ // Diagnostic output contains only public link labels and structural tag/class names,
+ // never raw HTML, scripts, authentication data or audio addresses.
+ private fun shape(doc:Document):String{
+  return doc.select("a[href]").asSequence().filter{trackLink(it)!=null}.take(2).joinToString(" | "){a->
+   val parents=generateSequence(a.parent()){it.parent()}.take(10).map{e->
+    val links=e.select("a[href]")
+    e.tagName()+"."+e.className().take(70)+"[songs="+links.count{trackLink(it)!=null}+",artists="+links.count{artistLink(it)!=null}+"]"
+   }.joinToString(">")
+   "songLabel="+label(a).take(90)+" ancestors="+parents+" artistLabels="+generateSequence(a.parent()){it.parent()}.take(10).firstOrNull{e->e.select("a[href]").any{artistLink(it)!=null}}?.select("a[href]")?.filter{artistLink(it)!=null}?.take(2)?.joinToString(","){label(it).take(80)}
+  }
  }
  internal fun parse(html:String,url:String):Z3Page {
   val current=listUrl(url)?:throw IOException("Недопустимый адрес каталога")
@@ -116,7 +154,7 @@ internal object Z3Catalog {
    val doc=Jsoup.parse(html,r.request.url.toString())
    val report="host="+r.request.url.host+" path="+r.request.url.encodedPath+" http="+r.code+" chars="+html.length+" title="+doc.title().take(120)+" classicRows="+doc.select(".song,.song-xl").size+" songLinks="+doc.select("a[href]").count{trackLink(it)!=null}+" artistLinks="+doc.select("a[href]").count{artistLink(it)!=null}+" coverLabels="+doc.select("img[alt]").count{it.attr("alt").contains(" — ")}
    diagnostic(report)
-   try{parse(html,r.request.url.toString()).also{diagnostic("parsed="+it.entries.size+" next="+(it.next!=null))}}catch(e:LayoutChanged){throw LayoutChanged(e.message.orEmpty()+" · "+report)}
+   try{parse(html,r.request.url.toString()).also{diagnostic("parsed="+it.entries.size+" next="+(it.next!=null))}}catch(e:LayoutChanged){val detail=shape(doc);diagnostic(detail);throw LayoutChanged(e.message.orEmpty()+" · "+report+" · "+detail)}
   }
  }
 }

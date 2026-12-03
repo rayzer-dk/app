@@ -403,7 +403,7 @@ class MainActivity:AppCompatActivity(){
    }
   }
  }
- private fun play(t:Track){if(!Rules.playable(t)){if(openTrackWeb(t))return;findInPlayableSources(t);return};playResolved(t)}
+ private fun play(t:Track){if(!Rules.playable(t)){if(WebPlaybackRoute.trackPage(t)!=null&&PublicTrackStream.supports(t)){val request=++alternativeRequest;val(d,c)=dialog(t.title);wide(c,label("Проверяем доступное аудио…",13,muted),4);network.execute{val direct=runCatching{PublicTrackStream.resolve(t)}.getOrNull();ui.post{if(isDestroyed||!visible||request!=alternativeRequest||!d.isShowing)return@post;d.dismiss();if(direct!=null&&Rules.playable(direct))playResolved(direct)else openTrackWeb(t)}};return};if(openTrackWeb(t))return;findInPlayableSources(t);return};playResolved(t)}
  private fun playResolved(t:Track){alternativeRequest++;if(t.id!=controller?.currentMediaItem?.mediaId)lastAlternativeId="";if(!Rules.playable(t)){toast("Аудиопоток недоступен");return};val p=controller?:run{toast("Подключение плеера");return};val list=if(displayed.any{it.id==t.id})displayed.map{if(it.id==t.id)t else it}.filter{Rules.playable(it)} else listOf(t);val index=list.indexOfFirst{it.id==t.id}.coerceAtLeast(0);val playRequest=alternativeRequest
   io.execute{val result=runCatching{list.forEach{dao.remember(it)};dao.played(t.id,System.currentTimeMillis())};ui.post{if(!visible||controller!==p||playRequest!=alternativeRequest)return@post;result.onSuccess{p.setMediaItems(list.map{it.media()},index,0);p.prepare();p.play()}.onFailure{toast("Не удалось открыть очередь")}}}
  }
