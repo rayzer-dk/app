@@ -97,7 +97,7 @@ jobs:
           target: google_apis
           arch: x86_64
           disable-animations: true
-          script: bash -c 'gradle --offline --no-daemon :app:connectedDebugAndroidTest; rc=$?; adb logcat -d -s MusicDayZ3:I > z3-native-diagnostics.txt || true; exit $rc'
+          script: bash tests/run_native_catalog_test.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -108,6 +108,7 @@ jobs:
             app/build/reports/androidTests/
             app/build/outputs/androidTest-results/
             z3-native-diagnostics.txt
+            native-instrumentation.txt
   publish:
     if: github.ref == 'refs/heads/musicday/v0.3.1' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     needs: [build, z3-live]
