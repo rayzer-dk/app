@@ -108,7 +108,7 @@ class MainActivity:AppCompatActivity(){
   if(uris.isEmpty())return@registerForActivityResult
   uris.forEach{runCatching{contentResolver.takePersistableUriPermission(it,Intent.FLAG_GRANT_READ_URI_PERMISSION)}}
   status.text="Добавление файлов…"
-  io.execute{val count=uris.count{uri->runCatching{val t=localTrack(uri);dao.remember(t);true}.getOrDefault(false)};ui.post{if(!isDestroyed){tab="library";collection="local";query="";render();toast("Добавлено: $count")}}}
+  io.execute{val count=uris.count{uri->runCatching{val t=localTrack(uri);dao.remember(t);true}.getOrDefault(false)};ui.post{if(!isDestroyed){tab="library";collection="local";query="";render();toast("Добавлено: $count из ${uris.size}. Нераспознаваемые файлы пропущены.")}}}
  }
  private val downloadEvents=object:BroadcastReceiver(){override fun onReceive(c:Context,i:Intent){if(i.action==android.app.DownloadManager.ACTION_DOWNLOAD_COMPLETE)syncDownloads()}}
  private fun syncDownloads(){
@@ -337,6 +337,7 @@ class MainActivity:AppCompatActivity(){
   io.execute{val lists=dao.playlists();ui.post{if(d.isShowing)lists.forEach{p->choice(c,p.name,R.drawable.lucide_list){io.execute{dao.add(p.name,t);ui.post{if(!isDestroyed){d.dismiss();toast("Добавлено в ${p.name}")}}}}}}}
  }
  private fun localTrack(uri:Uri):Track{
+  require(Downloads.verifyAudio(this,uri)){"Файл не содержит распознаваемое аудио"}
   var name=uri.lastPathSegment?.substringAfterLast('/').orEmpty().ifBlank{"Аудиофайл"}
   contentResolver.query(uri,arrayOf(OpenableColumns.DISPLAY_NAME),null,null,null)?.use{if(it.moveToFirst())name=it.getString(0)?:name}
   var artist="";val mr=MediaMetadataRetriever()

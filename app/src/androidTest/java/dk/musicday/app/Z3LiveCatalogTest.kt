@@ -10,7 +10,7 @@ import org.junit.runner.RunWith
 class Z3LiveCatalogTest {
  @Test fun liveNativeCatalogMustReturnRealTracksWithoutWebView(){
   val c=InstrumentationRegistry.getInstrumentation().targetContext
-  val raw=Z3Catalog.load("","all",null)
+  val raw=LiveNetworkRetry.dns{Z3Catalog.load("","all",null)}
   assertTrue("Native HTTP loader returned fewer than 5 real tracks: "+raw.entries.size,raw.entries.size>=5)
   assertTrue(raw.entries.all{it.title.isNotBlank()&&it.artist.isNotBlank()})
   assertEquals(raw.entries.size,raw.entries.map{it.id}.distinct().size)

@@ -13,20 +13,17 @@ trap 'adb logcat -d -s MusicDayZ3:I > z3-native-diagnostics.txt || true' EXIT
 adb install -r -t "$APP"
 adb install -r -t "$TEST"
 adb shell pm list instrumentation | grep -F 'dk.musicday.app.test/androidx.test.runner.AndroidJUnitRunner'
-# Some instrumentation failures do not propagate through adb's exit code.
-# Require the actual success marker and reject a zero-test or failed run.
-adb shell am instrument -w -e class dk.musicday.app.Z3LiveCatalogTest dk.musicday.app.test/androidx.test.runner.AndroidJUnitRunner | tee native-instrumentation.txt
-grep -Eq '^OK \(1 test\)[[:space:]]*$' native-instrumentation.txt
-if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED|Process crashed' native-instrumentation.txt; then
-  exit 1
-fi
-
-# Verify actual playback of a generated, original local WAV through the app's MediaSession.
-adb shell am instrument -w -e class dk.musicday.app.NativePlaybackTest dk.musicday.app.test/androidx.test.runner.AndroidJUnitRunner | tee native-playback.txt
-grep -Eq '^OK \(1 test\)[[:space:]]*$' native-playback.txt
-if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED|Process crashed' native-playback.txt; then exit 1; fi
-
-# Mandatory real same-provider playback, not a local tone or an alternative catalog.
-adb shell am instrument -w -e class dk.musicday.app.ProviderPlaybackAcceptanceTest dk.musicday.app.test/androidx.test.runner.AndroidJUnitRunner | tee provider-playback.txt
-grep -Eq '^OK \(2 tests\)[[:space:]]*$' provider-playback.txt
-if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED|Process crashed' provider-playback.txt; then exit 1; fi
+# Run every check even if a previous one fails, preserving the release gate.
+failed=0
+run_check() {
+  local class="$1" report="$2" count="$3"
+  if ! adb shell am instrument -w -e class "dk.musicday.app.$class" dk.musicday.app.test/androidx.test.runner.AndroidJUnitRunner | tee "$report"; then failed=1; fi
+  local marker="^OK \($count tests?\)[[:space:]]*$"
+  if ! grep -Eq "$marker" "$report" || grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED|Process crashed' "$report"; then
+    failed=1
+  fi
+}
+run_check Z3LiveCatalogTest native-instrumentation.txt 1
+run_check NativePlaybackTest native-playback.txt 1
+run_check ProviderPlaybackAcceptanceTest provider-playback.txt 2
+exit "$failed"

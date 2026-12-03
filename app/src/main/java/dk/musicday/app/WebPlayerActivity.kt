@@ -15,6 +15,8 @@ class WebPlayerActivity:AppCompatActivity(){
  private lateinit var domain:String
  private lateinit var site:String
  private var rendererGone=false
+ private val attachmentExecutor=java.util.concurrent.Executors.newSingleThreadExecutor()
+ private var attachmentBusy=false
  private fun permitted(uri:Uri):Boolean=WebPlaybackRoute.trusted(uri.toString(),site)!=null
  @SuppressLint("SetJavaScriptEnabled")
  override fun onCreate(state:Bundle?){
@@ -106,22 +108,38 @@ class WebPlayerActivity:AppCompatActivity(){
    override fun onProgressChanged(view:WebView,newProgress:Int){progress.progress=newProgress;progress.visibility=if(newProgress<100)android.view.View.VISIBLE else android.view.View.GONE}
   }
   onBackPressedDispatcher.addCallback(this,object:androidx.activity.OnBackPressedCallback(true){override fun handleOnBackPressed(){if(!rendererGone&&web.canGoBack())web.goBack() else finish()}})
-  web.setDownloadListener{url,_,disposition,mime,length->
+  web.setDownloadListener{url,userAgent,disposition,mime,length->
    val uri=Uri.parse(url.orEmpty());val filename=URLUtil.guessFileName(url.orEmpty(),disposition,mime)
    val page=web.url.orEmpty()
    val hostOk=permitted(uri)&&permitted(Uri.parse(page))
+   if(attachmentBusy){Toast.makeText(this,"Загрузка уже выполняется",Toast.LENGTH_SHORT).show();return@setDownloadListener}
    if(!hostOk||!Rules.webAudioAttachment(filename,mime.orEmpty(),disposition.orEmpty(),length)){
-    androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Загрузка через браузер").setMessage("Этот сайт не предоставил обычный аудиофайл для загрузки внутри MusicDay. Откройте страницу в браузере и используйте её кнопку скачивания.").setNegativeButton("Отмена",null).setPositiveButton("Открыть"){_,_->runCatching{startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(page.takeIf{permitted(Uri.parse(it))}?:initial)))}}.show()
+    androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Файл не предоставлен сайтом")
+     .setMessage("Сервис не выдал обычный аудиофайл для скачивания. Потоки, страницы HTML и защищённые ссылки не сохраняются.")
+     .setPositiveButton("ОК",null).show()
    }else{
-    androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Скачать аудиофайл?").setMessage(filename+"\nТолько если у вас есть право сохранить этот файл.").setNegativeButton("Отмена",null).setPositiveButton("Скачать"){_,_->
-     val context=applicationContext
-     java.util.concurrent.Executors.newSingleThreadExecutor().let{executor->
-      executor.execute{
-       val result=runCatching{Downloads.enqueueWebAttachment(context,url,filename,page,domain,length,context.getSharedPreferences("ui",MODE_PRIVATE).getBoolean("wifi_download",false),intent.getStringExtra("track_title").orEmpty(),intent.getStringExtra("track_artist").orEmpty())}
-       runOnUiThread{if(!isDestroyed)Toast.makeText(this,if(result.isSuccess)"Загрузка добавлена в шторку" else "Ошибка загрузки: "+result.exceptionOrNull()?.message,Toast.LENGTH_LONG).show()}
-      };executor.shutdown()
-     }
-    }.show()
+    androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Сохранить аудиофайл")
+     .setMessage(filename+"\nТолько если у вас есть право сохранить файл.")
+     .setNegativeButton("Отмена",null).setPositiveButton("Скачать"){_,_->
+      if(attachmentBusy)return@setPositiveButton
+      attachmentBusy=true
+      status.text="Сохраняем аудиофайл…";status.visibility=android.view.View.VISIBLE
+      val context=applicationContext
+      val agent=userAgent.orEmpty().ifBlank{web.settings.userAgentString}
+      val trackTitle=intent.getStringExtra("track_title").orEmpty()
+      val trackArtist=intent.getStringExtra("track_artist").orEmpty()
+      attachmentExecutor.execute{
+       val result=runCatching{ProviderAttachment.save(context,site,page,url.orEmpty(),filename,agent,trackTitle,trackArtist)}
+       runOnUiThread{
+        attachmentBusy=false
+        if(!isDestroyed&&!isFinishing){
+         status.text=if(result.isSuccess)"Аудиофайл сохранён и проверен. Доступен в медиатеке MusicDay." else "Загрузка не выполнена: "+(result.exceptionOrNull()?.message?:"ошибка источника")
+         status.visibility=android.view.View.VISIBLE
+         Toast.makeText(this,status.text,Toast.LENGTH_LONG).show()
+        }
+       }
+      }
+     }.show()
    }
   }
   root.addView(web,LinearLayout.LayoutParams(-1,0,1f))
@@ -133,5 +151,5 @@ class WebPlayerActivity:AppCompatActivity(){
  override fun onSaveInstanceState(outState:Bundle){super.onSaveInstanceState(outState);if(::web.isInitialized&&!rendererGone)web.saveState(outState)}
  override fun onPause(){super.onPause();if(::web.isInitialized&&!rendererGone)web.onPause()}
  override fun onResume(){super.onResume();if(::web.isInitialized&&!rendererGone)web.onResume()}
- override fun onDestroy(){if(::web.isInitialized&&!rendererGone){web.stopLoading();(web.parent as? ViewGroup)?.removeView(web);web.destroy()};super.onDestroy()}
+ override fun onDestroy(){attachmentExecutor.shutdown();if(::web.isInitialized&&!rendererGone){web.stopLoading();(web.parent as? ViewGroup)?.removeView(web);web.destroy()};super.onDestroy()}
 }
