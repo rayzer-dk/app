@@ -141,6 +141,11 @@ jobs:
           unzip -oq eureka/3.0.1/changes.zip -d "$RUNNER_TEMP/eureka-vite"
           echo 'd19922386354fb6140c25108ec23c2be702a21bb5a68c8e467c9ebc51575ac4f  eureka/3.0.2/changes.zip' | sha256sum -c -
           unzip -oq eureka/3.0.2/changes.zip -d "$RUNNER_TEMP/eureka-vite"
+          echo '2ec0876d4671c2f530502a22ad36b2011550fdc01f9f1bcd7e6a8074624271ff  eureka/3.0.3/changes.zip' | sha256sum -c -
+          unzip -oq eureka/3.0.3/changes.zip -d "$RUNNER_TEMP/eureka-vite"
+          cat eureka/3.0.3/covers/part-*.bin > "$RUNNER_TEMP/eureka-covers.zip"
+          echo 'b2f66ad0f5727de64ff5e92953207cb627b9f9d4d4ba73351c7a7f59477f8889  '"$RUNNER_TEMP/eureka-covers.zip" | sha256sum -c -
+          unzip -oq "$RUNNER_TEMP/eureka-covers.zip" -d "$RUNNER_TEMP/eureka-vite"
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
@@ -164,6 +169,7 @@ jobs:
           python tests/adaptive_workshop.py
           python tests/encyclopedia_guides.py
           python tests/phenomenon_models.py
+          python tests/visual_catalog.py
       - name: Package current server release
         run: |
           cd "$RUNNER_TEMP/eureka-vite"
