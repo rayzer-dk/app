@@ -126,10 +126,8 @@ class WebPlayerActivity:AppCompatActivity(){
       status.text="Сохраняем аудиофайл…";status.visibility=android.view.View.VISIBLE
       val context=applicationContext
       val agent=userAgent.orEmpty().ifBlank{web.settings.userAgentString}
-      val trackTitle=intent.getStringExtra("track_title").orEmpty()
-      val trackArtist=intent.getStringExtra("track_artist").orEmpty()
       attachmentExecutor.execute{
-       val result=runCatching{ProviderAttachment.save(context,site,page,url.orEmpty(),filename,agent,trackTitle,trackArtist)}
+       val result=runCatching{ProviderAttachment.save(context,site,page,url.orEmpty(),filename,agent)}
        runOnUiThread{
         attachmentBusy=false
         if(!isDestroyed&&!isFinishing){

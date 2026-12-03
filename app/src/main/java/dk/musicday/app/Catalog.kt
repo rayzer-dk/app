@@ -62,7 +62,11 @@ object Catalog{
   val old=p.all.entries.filter{it.key!=k}.sortedByDescending{runCatching{JSONObject(it.value.toString()).optLong("at")}.getOrDefault(0)}
   old.drop(23).forEach{edit.remove(it.key)};edit.apply()
  }
- fun search(c:Context,source:String,q:String,mode:String,provider:String="auto",force:Boolean=false,cursor:String?=null):CatalogResult{
+ fun search(c:Context,source:String,q:String,mode:String,provider:String="auto",force:Boolean=false,cursor:String?=null,language:String="all"):CatalogResult{
+  val result=searchRaw(c,source,q,mode,provider,force,cursor)
+  return if(source=="music")MusicLanguage.apply(result,language) else result
+ }
+ private fun searchRaw(c:Context,source:String,q:String,mode:String,provider:String,force:Boolean,cursor:String?):CatalogResult{
   if(source=="music"&&provider=="z3"&&cursor==null){
    val result=if(!force)Z3RenderedCatalog.read(c,q,mode) else null
    val loaded=result?:try{searchSingle(c,source,q,mode,provider,force,cursor)}catch(e:Exception){Z3RenderedCatalog.read(c,q,mode)?:throw e}

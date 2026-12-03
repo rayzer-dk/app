@@ -46,6 +46,7 @@ class MainActivity:AppCompatActivity(){
  private var controllerFuture:ListenableFuture<MediaController>?=null
  private var tab="music"
  private var category="all"
+ private val musicLanguage get()=MusicLanguage.normalize(prefs.getString("content_language","all"))
  private var provider="z3"
  private var catalogNotice=""
  private var collection="local"
@@ -117,7 +118,7 @@ class MainActivity:AppCompatActivity(){
  private fun download(t:Track){
   io.execute{val result=runCatching{Downloads.enqueue(this,t,prefs.getBoolean("wifi_download",false))};ui.post{if(!isDestroyed)toast(if(result.isSuccess)"Загрузка добавлена в шторку" else "Ошибка загрузки: ${result.exceptionOrNull()?.message}")}}
  }
- override fun onCreate(state:Bundle?){super.onCreate(state);tab=state?.getString("tab")?: "music";collection=state?.getString("collection")?:"local";category=state?.getString("category")?:"all";query=state?.getString("query").orEmpty();provider=prefs.getString("provider","z3")?:"z3";readMediaSearch(intent);render()}
+ override fun onCreate(state:Bundle?){super.onCreate(state);tab=state?.getString("tab")?: "music";collection=state?.getString("collection")?:"local";category=state?.getString("category")?:"all";if(category in setOf("ru","uk")){if(!prefs.contains("content_language"))prefs.edit().putString("content_language",category).apply();category="all"};query=state?.getString("query").orEmpty();provider=prefs.getString("provider","z3")?:"z3";readMediaSearch(intent);render()}
  override fun onNewIntent(intent:Intent){super.onNewIntent(intent);setIntent(intent);if(readMediaSearch(intent))render()}
  private fun readMediaSearch(i:Intent?):Boolean{
   if(i?.action!="android.media.action.MEDIA_PLAY_FROM_SEARCH")return false
@@ -178,6 +179,13 @@ class MainActivity:AppCompatActivity(){
    }
    if(provider in setOf("z3","zaycev"))addIcon(quick,R.drawable.lucide_external,"Открыть веб-плеер выбранного сервиса"){val key=provider;openWebPlayer(key,WebPlaybackRoute.home(key).orEmpty(),if(key=="zaycev")"Зайцев.NET" else "Z3.FM")}
    wide(screen,quick,2)
+   val languageRow=horizontal().apply{setPadding(dp(6),0,dp(6),0)}
+   for((key,name) in MusicLanguage.options){
+    val item=button(name){selectMusicLanguage(key)}.apply{textSize=12f;maxLines=1;minimumHeight=dp(34);insetTop=0;insetBottom=0}
+    if(musicLanguage==key){item.backgroundTintList=ColorStateList.valueOf(accent);item.setTextColor(if(dark)bg else Color.WHITE)}
+    languageRow.addView(item,LinearLayout.LayoutParams(0,dp(36),1f))
+   }
+   wide(screen,languageRow,2)
   }
   status=label("",11,muted).apply{setPadding(dp(14),dp(2),dp(14),dp(6));setOnClickListener{if(tab=="music")sources()else if(tab=="radio")genres()}};wide(screen,status,0)
   recycler=RecyclerView(this).apply{layoutManager=LinearLayoutManager(this@MainActivity);itemAnimator=null;setPadding(dp(8),0,dp(8),dp(4));clipToPadding=false}
@@ -204,7 +212,7 @@ class MainActivity:AppCompatActivity(){
   artKey="";updatePlayer();load()
  }
  private fun load(force:Boolean=false){
-  val token=++generation;val t=tab;val q=query;val cat=category;val col=collection;val selectedProvider=provider
+  val token=++generation;val t=tab;val q=query;val cat=category;val col=collection;val selectedProvider=provider;val language=musicLanguage
   pageBusy=true;nextCursor=null;pageProvider="";displayed=emptyList();adapter?.submitList(emptyList());morePage.visibility=View.GONE
   titleView.text=when(t){"music"->if(q.isBlank())"Музыка · "+when(selectedProvider){"audius"->"Audius";"openverse"->"Openverse";"commons"->"Commons";"jamendo"->"Jamendo";"archive"->"Internet Archive";"soundcloud"->"SoundCloud";"z3"->"Z3.FM · каталог";"pisniua"->"PisniUA · каталог";"muzportal"->"Музпортал · каталог";"zaycev"->"Зайцев.NET · каталог";else->"Автовыбор"} else q;"radio"->if(q.isBlank())"Интернет-радио" else q;else->when(col){"local"->"Моя музыка";"favorites"->"Избранное";"history"->"История";"downloads"->"Загрузки";else->col.removePrefix("list:")}}
   status.text="Загрузка…"
@@ -214,7 +222,7 @@ class MainActivity:AppCompatActivity(){
    var notice="";var next:String?=null;var actualProvider=""
    val res=runCatching{
     if(t=="library"){val list=when(col){"local"->dao.local();"favorites"->dao.favorites();"history"->dao.history();"downloads"->dao.local().filter{it.id.startsWith("download:")};else->dao.items(col.removePrefix("list:"))};list.filter{q.isBlank()||it.title.contains(q,true)||it.artist.contains(q,true)}}
-    else {val result=Catalog.search(applicationContext,t,q,cat,selectedProvider,force);notice=result.notice;next=result.next;actualProvider=result.provider;result.rows.map{row->val old=dao.track(row.id);row.copy(favorite=old?.favorite?:false,lastPlayed=old?.lastPlayed?:0,savedAt=old?.savedAt?:0)}}
+    else {val result=Catalog.search(applicationContext,t,q,cat,selectedProvider,force,language=language);notice=result.notice;next=result.next;actualProvider=result.provider;result.rows.map{row->val old=dao.track(row.id);row.copy(favorite=old?.favorite?:false,lastPlayed=old?.lastPlayed?:0,savedAt=old?.savedAt?:0)}}
    }
    ui.post{
     if(isDestroyed||token!=generation)return@post
@@ -243,11 +251,11 @@ class MainActivity:AppCompatActivity(){
  private fun loadMore(){
   val cursor=nextCursor?:return
   if(pageBusy||tab=="library"||displayed.size>=Paging.MAX_ROWS||pageProvider.isBlank())return
-  val token=generation;val t=tab;val q=query;val cat=category;val actual=pageProvider
+  val token=generation;val t=tab;val q=query;val cat=category;val actual=pageProvider;val language=musicLanguage
   pageBusy=true;updateMore()
   network.execute{
    val result=runCatching{
-    val response=Catalog.search(applicationContext,t,q,cat,actual,false,cursor)
+    val response=Catalog.search(applicationContext,t,q,cat,actual,false,cursor,language)
     response.copy(rows=response.rows.map{row->val old=dao.track(row.id);row.copy(favorite=old?.favorite?:false,lastPlayed=old?.lastPlayed?:0,savedAt=old?.savedAt?:0)})
    }
    ui.post{
@@ -319,7 +327,7 @@ class MainActivity:AppCompatActivity(){
   choice(c,"Настройка API Audius и Jamendo",R.drawable.lucide_settings){d.dismiss();sourceKeys()}
   wide(c,label("Z3.FM и Зайцев.NET: если нативный поток недоступен, открывается штатный веб-плеер внутри MusicDay. Сайт может показывать рекламу и требовать авторизацию. Остальные каталоги используют поиск доступного аудио.",12,muted),4)
  }
- private fun genres(){val(d,c)=dialog("Жанры и подборки");val modes=if(tab=="radio")listOf("all" to "Популярные станции","pop" to "Поп","rock" to "Рок","jazz" to "Джаз","electronic" to "Электронная","classical" to "Классика")else listOf("all" to "Популярное","new" to "Новинки","uk" to "Украинская музыка","ru" to "Русскоязычная музыка","international" to "Зарубежная музыка","rock" to "Рок","jazz" to "Джаз","electronic" to "Электронная","classic" to "Классика")
+ private fun genres(){val(d,c)=dialog("Жанры и подборки");val modes=if(tab=="radio")listOf("all" to "Популярные станции","pop" to "Поп","rock" to "Рок","jazz" to "Джаз","electronic" to "Электронная","classical" to "Классика")else listOf("all" to "Популярное","new" to "Новинки","international" to "Зарубежная музыка","rock" to "Рок","jazz" to "Джаз","electronic" to "Электронная","classic" to "Классика")
   for((key,name) in modes)choice(c,name,if(key==category)R.drawable.lucide_check else R.drawable.lucide_music){category=key;query="";d.dismiss();load()}
   if(tab=="radio"){wide(c,label("Страны",12,muted,true),4);for((code,name) in listOf("DK" to "Дания","UA" to "Украина","DE" to "Германия","PL" to "Польша","GB" to "Великобритания","US" to "США","RU" to "Россия"))choice(c,name,R.drawable.lucide_radio){category="country:"+code;query="";d.dismiss();load()};choice(c,"Зайцев.FM · найти станции",R.drawable.lucide_radio){query="Zaycev";category="all";d.dismiss();load()}}
  }
@@ -454,7 +462,17 @@ class MainActivity:AppCompatActivity(){
  private fun queue(){val(d,c)=dialog("Очередь");val p=controller?:return;for(i in 0 until p.mediaItemCount){val item=p.getMediaItemAt(i);choice(c,(if(i==p.currentMediaItemIndex)"Сейчас: " else "")+item.mediaMetadata.title?.toString().orEmpty(),R.drawable.lucide_music){p.seekTo(i,0);p.play();d.dismiss()}}}
  private fun sleep(){val(d,c)=dialog("Таймер сна");for(minutes in listOf(0,15,30,45,60,90,120))choice(c,if(minutes==0)"Выключить" else "$minutes мин",R.drawable.lucide_clock){controller?.sendCustomCommand(SessionCommand("dk.musicday.SLEEP",Bundle.EMPTY),Bundle().apply{putInt("minutes",minutes)});d.dismiss();toast(if(minutes==0)"Таймер выключен" else "Остановка через $minutes мин")}}
  private fun equalizerDialog(){val(d,c)=dialog("Эквалайзер");wide(c,label("Настройки применяются к активной аудиосессии Android. Доступность зависит от устройства.",12,muted),4);for((i,name) in EqualizerPresets.names.withIndex())choice(c,name,R.drawable.lucide_settings){val p=controller;if(p==null){toast("Сначала запустите музыку");return@choice};val future=p.sendCustomCommand(SessionCommand("dk.musicday.EQUALIZER",Bundle.EMPTY),Bundle().apply{putInt("preset",i)});future.addListener({if(!isDestroyed){val ok=runCatching{future.get().resultCode==0}.getOrDefault(false);toast(if(ok)"Эквалайзер: "+name else "Эквалайзер недоступен для этой аудиосессии");if(ok)d.dismiss()}},ContextCompat.getMainExecutor(this))}}
- private fun settings(){val(d,c)=dialog("Настройки");wide(c,label(AppVersion.installedLabel(this),14,fg,true),8);choice(c,if(dark)"Светлая тема" else "Тёмная тема",if(dark)R.drawable.lucide_sun else R.drawable.lucide_moon){prefs.edit().putBoolean("dark",!dark).apply();d.dismiss();render()};choice(c,"Добавить музыку с телефона",R.drawable.lucide_plus){d.dismiss();importFiles.launch(arrayOf("audio/*"))};choice(c,"Источники музыки",R.drawable.lucide_library){d.dismiss();sources()};choice(c,"Эквалайзер",R.drawable.lucide_settings){d.dismiss();equalizerDialog()};choice(c,if(prefs.getBoolean("wifi_download",false))"Загрузки: только Wi-Fi" else "Загрузки: Wi-Fi и мобильная сеть",R.drawable.lucide_download){prefs.edit().putBoolean("wifi_download",!prefs.getBoolean("wifi_download",false)).apply();d.dismiss();settings()};choice(c,if(prefs.getBoolean("roaming_download",false))"Загрузки в роуминге: разрешены" else "Загрузки в роуминге: выключены",R.drawable.lucide_download){prefs.edit().putBoolean("roaming_download",!prefs.getBoolean("roaming_download",false)).apply();d.dismiss();settings()};choice(c,"Остановить воспроизведение",R.drawable.lucide_pause){controller?.pause();controller?.stop();d.dismiss()}
+ private fun selectMusicLanguage(value:String){
+  val selected=MusicLanguage.normalize(value)
+  if(selected==musicLanguage)return
+  prefs.edit().putString("content_language",selected).apply()
+  if(category in setOf("ru","uk"))category="all"
+  if(tab=="music")render()
+ }
+ private fun musicLanguageDialog(){val(d,c)=dialog("Язык музыки");wide(c,label("Подборка по названиям песен. Язык интерфейса не меняется. Если язык неизвестен, песня доступна в режиме «Вся музыка».",12,muted),6)
+  for((key,name) in MusicLanguage.options)choice(c,name,if(key==musicLanguage)R.drawable.lucide_check else R.drawable.lucide_music){d.dismiss();selectMusicLanguage(key);if(tab!="music")settings()}
+ }
+ private fun settings(){val(d,c)=dialog("Настройки");wide(c,label(AppVersion.installedLabel(this),14,fg,true),8);choice(c,"Язык музыки: "+MusicLanguage.label(musicLanguage),R.drawable.lucide_music){d.dismiss();musicLanguageDialog()};choice(c,if(dark)"Светлая тема" else "Тёмная тема",if(dark)R.drawable.lucide_sun else R.drawable.lucide_moon){prefs.edit().putBoolean("dark",!dark).apply();d.dismiss();render()};choice(c,"Добавить музыку с телефона",R.drawable.lucide_plus){d.dismiss();importFiles.launch(arrayOf("audio/*"))};choice(c,"Источники музыки",R.drawable.lucide_library){d.dismiss();sources()};choice(c,"Эквалайзер",R.drawable.lucide_settings){d.dismiss();equalizerDialog()};choice(c,if(prefs.getBoolean("wifi_download",false))"Загрузки: только Wi-Fi" else "Загрузки: Wi-Fi и мобильная сеть",R.drawable.lucide_download){prefs.edit().putBoolean("wifi_download",!prefs.getBoolean("wifi_download",false)).apply();d.dismiss();settings()};choice(c,if(prefs.getBoolean("roaming_download",false))"Загрузки в роуминге: разрешены" else "Загрузки в роуминге: выключены",R.drawable.lucide_download){prefs.edit().putBoolean("roaming_download",!prefs.getBoolean("roaming_download",false)).apply();d.dismiss();settings()};choice(c,"Остановить воспроизведение",R.drawable.lucide_pause){controller?.pause();controller?.stop();d.dismiss()}
   wide(c,label("Media3 / Material 3\nКаталоги Z3.FM и Зайцев.NET подключены. Доступность аудио зависит от источника.",12,muted),4)}
  private fun updatePlayer(){
   if(!::miniTitle.isInitialized)return;val p=controller;val md=p?.mediaMetadata

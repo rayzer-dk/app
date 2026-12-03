@@ -34,7 +34,7 @@ internal object ProviderAttachment {
   if(!prefs.getBoolean("roaming_download",false)&&network.activeNetworkInfo?.isRoaming==true)throw IOException("Загрузки в роуминге отключены в настройках MusicDay")
  }
 
- @Synchronized fun save(c:Context,site:String,pageRaw:String,urlRaw:String,name:String,agent:String,title:String,artist:String):Track{
+ @Synchronized fun save(c:Context,site:String,pageRaw:String,urlRaw:String,name:String,agent:String):Track{
   val page=WebPlaybackRoute.trusted(pageRaw,site)?:throw IOException("Недопустимая страница источника")
   val start=WebPlaybackRoute.trusted(urlRaw,site)?.takeIf{it.fragment==null}?:throw IOException("Недопустимый адрес файла")
   require(name.length in 1..200&&Rules.archiveAudioName(name)){"Неизвестный формат файла"}
@@ -44,6 +44,7 @@ internal object ProviderAttachment {
   val dir=File(c.filesDir,"provider-audio").apply{if(!isDirectory&&!mkdirs())throw IOException("Не удалось создать папку музыки")}
   dir.listFiles()?.filter{it.name.endsWith(".part")&&System.currentTimeMillis()-it.lastModified()>24*60*60*1000L}?.forEach{it.delete()}
   val nonce=UUID.randomUUID().toString()
+  val digest=java.security.MessageDigest.getInstance("SHA-256")
   val ext=name.substringAfterLast('.').lowercase(java.util.Locale.ROOT)
   val part=File(dir,"$nonce.part")
   val target=File(dir,"$nonce.$ext")
@@ -81,6 +82,7 @@ internal object ProviderAttachment {
          val n=input.read(buffer);if(n<0)break
          total+=n
          if(total>MAX_BYTES)throw IOException("Файл превышает 250 МБ")
+         digest.update(buffer,0,n)
          output.write(buffer,0,n)
         }
        }
@@ -89,7 +91,20 @@ internal object ProviderAttachment {
       if(!part.renameTo(target))throw IOException("Не удалось сохранить аудиофайл")
       val uri=FileProvider.getUriForFile(c,c.packageName+".provider.audio",target)
       if(!Downloads.verifyAudio(c,uri))throw IOException("Полученный файл не содержит распознаваемое аудио")
-      val local=Track("download:provider:$nonce",title.trim().take(300).ifBlank{name.substringBeforeLast('.')},artist.trim().take(300),uri.toString(),"Офлайн",sourcePage=safePage.toString(),local=true)
+      val hash=digest.digest().joinToString(""){"%02x".format(it)}
+      val id="download:provider:"+hash
+      val existing=dao.track(id)
+      if(existing!=null&&existing.local&&Downloads.verifyAudio(c,android.net.Uri.parse(existing.uri))){target.delete();return existing}
+      val retriever=android.media.MediaMetadataRetriever()
+      var embeddedTitle="";var embeddedArtist=""
+      try{
+       retriever.setDataSource(c,uri)
+       embeddedTitle=retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_TITLE).orEmpty().trim().take(300)
+       embeddedArtist=retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_ARTIST).orEmpty().trim().take(300)
+      }catch(_:Exception){}finally{runCatching{retriever.release()}}
+      // The visible page can change before a user clicks Download.
+      // Prefer actual file metadata and filename instead of the original song's labels.
+      val local=Track(id,embeddedTitle.ifBlank{actualName.substringBeforeLast('.').take(300)},embeddedArtist,uri.toString(),"Офлайн",sourcePage=safePage.toString(),local=true)
       dao.remember(local)
       return local
      }
