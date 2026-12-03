@@ -28,5 +28,5 @@ if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED|Process 
 
 # Mandatory real same-provider playback, not a local tone or an alternative catalog.
 adb shell am instrument -w -e class dk.musicday.app.ProviderPlaybackAcceptanceTest dk.musicday.app.test/androidx.test.runner.AndroidJUnitRunner | tee provider-playback.txt
-grep -Eq '^OK \\(2 tests\\)[[:space:]]*$' provider-playback.txt
+grep -Eq '^OK \(2 tests\)[[:space:]]*$' provider-playback.txt
 if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED|Process crashed' provider-playback.txt; then exit 1; fi
