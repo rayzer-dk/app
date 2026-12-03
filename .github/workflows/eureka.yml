@@ -151,6 +151,11 @@ jobs:
           cat eureka/3.0.4/covers/part-*.bin > "$RUNNER_TEMP/eureka-covers-304.zip"
           echo 'bb030e4f73ab62b5f4674418b962bb44e1ee55108fcc9fc156e76a99eb44e926  '"$RUNNER_TEMP/eureka-covers-304.zip" | sha256sum -c -
           unzip -oq "$RUNNER_TEMP/eureka-covers-304.zip" -d "$RUNNER_TEMP/eureka-vite"
+          echo '8ea10e6e02fbcfa4d339b4b2bc7968d32e23f8fe8c83736acd96bf42fcff317a  eureka/3.0.5/changes.zip' | sha256sum -c -
+          unzip -oq eureka/3.0.5/changes.zip -d "$RUNNER_TEMP/eureka-vite"
+          cat eureka/3.0.5/covers/part-*.bin > "$RUNNER_TEMP/eureka-covers-305.zip"
+          echo 'c58bff2c6d646a3982642665f1d8637e894564f59b52cebf5c972295816804b9  '"$RUNNER_TEMP/eureka-covers-305.zip" | sha256sum -c -
+          unzip -oq "$RUNNER_TEMP/eureka-covers-305.zip" -d "$RUNNER_TEMP/eureka-vite"
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
