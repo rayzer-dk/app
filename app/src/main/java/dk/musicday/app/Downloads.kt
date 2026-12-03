@@ -48,7 +48,7 @@ object Downloads{
     if(!cur.moveToFirst()){p.edit().remove(key).apply();return@use}
     when(cur.getInt(cur.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))){
      DownloadManager.STATUS_SUCCESSFUL->{val uri=dm.getUriForDownloadedFile(id);val track=dao.track(original)
-      if(uri!=null&&track!=null){val mime=dm.getMimeTypeForDownloadedFile(id).orEmpty();if(!mime.contains("text/html",true)&&!mime.contains("application/json",true)&& (track.source!="Веб-загрузка"||verifyAudio(c,uri))){dao.remember(track.copy(id="download:"+track.id,uri=uri.toString(),source="Офлайн",local=true));count++}else{dm.remove(id);p.edit().putString("last_error","Источник вернул нераспознаваемый аудиофайл").apply()}}
+      if(uri!=null&&track!=null){val mime=dm.getMimeTypeForDownloadedFile(id).orEmpty();if(!mime.contains("text/html",true)&&!mime.contains("application/json",true)&& ((track.source!="Веб-загрузка"&&!ProviderNetworkAdapter.isPlayable(track))||verifyAudio(c,uri))){dao.remember(track.copy(id="download:"+track.id,uri=uri.toString(),source="Офлайн",local=true));count++}else{dm.remove(id);p.edit().putString("last_error","Источник вернул нераспознаваемый аудиофайл").apply()}}
       p.edit().remove(key).apply()
      }
      DownloadManager.STATUS_FAILED->{val reason=cur.getInt(cur.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON));p.edit().remove(key).putString("last_error","Не удалось скачать · код $reason").apply()}
