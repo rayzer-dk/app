@@ -21,6 +21,9 @@ import java.util.concurrent.TimeUnit
 @SdkSuppress(minSdkVersion=29)
 class NativePlaybackTest {
  @Test fun originalLocalAudioActuallyAdvances(){
+  androidx.test.core.app.ActivityScenario.launch(MainActivity::class.java).use{testPlayback()}
+ }
+ private fun testPlayback(){
   val ins=InstrumentationRegistry.getInstrumentation()
   val c=ins.targetContext
   val sampleRate=16000

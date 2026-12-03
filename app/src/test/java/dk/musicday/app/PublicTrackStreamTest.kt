@@ -17,7 +17,9 @@ class PublicTrackStreamTest {
    assertEquals("https://$host/song.mp3",resolved.uri)
    assertEquals("by",resolved.license)
    assertTrue(Rules.playable(resolved))
-   assertFalse(Rules.canSave(resolved))
+   assertTrue(Rules.canSave(resolved))
+   assertFalse(Rules.canSave(resolved.copy(licenseUrl="")))
+   assertFalse(Rules.canSave(resolved.copy(uri="https://evil.example/song.mp3")))
   }
  }
  @Test fun rejectsUnlicensedAndUnrelatedAudio(){

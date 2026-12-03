@@ -60,7 +60,7 @@ object Rules{
  fun canSave(t:Track)=https(t.sourcePage)&&when(t.source){
   "Jamendo"->https(t.downloadUrl)
   "Openverse","Wikimedia Commons"->licensed(t.license)&&https(t.uri)
-  "Z3.FM","Зайцев.NET"->archiveLicense(t.licenseUrl)==t.license&&licensed(t.license)&&https(t.uri)&&archiveAudioName(t.uri)&&PublicTrackStream.supports(t)
+  "Z3.FM","Зайцев.NET"->archiveLicense(t.licenseUrl)==t.license&&licensed(t.license)&&https(t.uri)&&archiveAudioName(t.uri)&&PublicTrackStream.supports(t)&&WebPlaybackRoute.key(t.source)?.let{WebPlaybackRoute.trusted(t.uri,it)!=null}==true
   "Internet Archive"->archiveLicense(t.licenseUrl)==t.license&&licensed(t.license)&&https(t.uri)&&archiveAudioName(t.uri)&&t.uri.startsWith("https://archive.org/download/")
   else->false
  }
