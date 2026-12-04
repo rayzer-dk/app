@@ -2,7 +2,6 @@ package dk.musicday.app
 
 import android.app.PendingIntent
 import android.content.Intent
-import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import androidx.media3.common.*
@@ -95,10 +94,15 @@ class PlaybackService:MediaLibraryService(){
  private val dao get()=Library.of(this).dao()
  private val resumePrefs get()=getSharedPreferences("playback",MODE_PRIVATE)
  private var widgetSignature=""
+ private data class ResumeState(val ids:List<String>,val index:Int,val position:Long)
+ private var lastResumeState:ResumeState?=null
  private fun persist(){
   if(!::player.isInitialized||player.mediaItemCount==0)return
-  val list=org.json.JSONArray();for(i in 0 until player.mediaItemCount)list.put(player.getMediaItemAt(i).mediaId)
-  resumePrefs.edit().putString("queue",list.toString()).putInt("index",player.currentMediaItemIndex).putLong("position",player.currentPosition.coerceAtLeast(0)).apply()
+  val state=ResumeState((0 until player.mediaItemCount).map{player.getMediaItemAt(it).mediaId},player.currentMediaItemIndex,player.currentPosition.coerceAtLeast(0))
+  if(lastResumeState==state)return
+  lastResumeState=state
+  val encoded=org.json.JSONArray(state.ids).toString()
+  resumePrefs.edit().putString("queue",encoded).putInt("index",state.index).putLong("position",state.position).apply()
  }
  private fun folder(id:String,title:String)=MediaItem.Builder().setMediaId(id).setMediaMetadata(MediaMetadata.Builder().setTitle(title).setIsBrowsable(true).setIsPlayable(false).build()).build()
  private fun <T> task(block:()->T):ListenableFuture<T>{val future=SettableFuture.create<T>();io.execute{try{future.set(block())}catch(e:Exception){future.setException(e)}};return future}
@@ -171,25 +175,27 @@ class PlaybackService:MediaLibraryService(){
     LibraryResult.ofItemList(items.drop(start).take(pageSize.coerceIn(1,500)),params)
    }
    override fun onPlaybackResumption(session:MediaSession,controller:MediaSession.ControllerInfo):ListenableFuture<MediaSession.MediaItemsWithStartPosition> = task{
-    val arr=org.json.JSONArray(resumePrefs.getString("queue","[]"));val oldIndex=resumePrefs.getInt("index",0);val tracks=(0 until arr.length()).mapNotNull{i->dao.track(arr.optString(i))?.let{i to it}}.filter{Rules.playable(it.second)}
+    val arr=org.json.JSONArray(resumePrefs.getString("queue","[]"));val oldIndex=resumePrefs.getInt("index",0);val ids=(0 until arr.length()).map{i->arr.optString(i)};val saved=dao.lookupTracks(ids);val tracks=ids.mapIndexedNotNull{i,id->saved[id]?.let{i to it}}.filter{Rules.playable(it.second)}
     require(tracks.isNotEmpty()){ "Нет сохранённой очереди" };val index=tracks.indexOfFirst{it.first==oldIndex}.coerceAtLeast(0);val position=if(tracks[index].first==oldIndex)resumePrefs.getLong("position",0).coerceAtLeast(0)else 0L
     MediaSession.MediaItemsWithStartPosition(tracks.map{it.second.media()},index,position)
    }
    override fun onAddMediaItems(session:MediaSession,controller:MediaSession.ControllerInfo,mediaItems:List<MediaItem>):ListenableFuture<List<MediaItem>> = task{
-    mediaItems.mapNotNull{item->
-     val saved=dao.track(item.mediaId)
-     if(saved!=null&&Rules.playable(saved))saved.media() else null
-    }
+    val stored=dao.lookupTracks(mediaItems.map{it.mediaId})
+    mediaItems.mapNotNull{item->stored[item.mediaId]?.takeIf{Rules.playable(it)}?.media()}
    }
   }).setSessionActivity(open).build()
   player.addListener(object:Player.Listener{
    override fun onAudioSessionIdChanged(audioSessionId:Int){applyEqualizer(audioSessionId,resumePrefs.getInt("equalizer",0))}
    override fun onPlayerError(error:PlaybackException){player.pause();updateWidget()}
-   override fun onMediaItemTransition(mediaItem:MediaItem?,reason:Int){persist();mediaItem?.mediaId?.let{id->io.execute{dao.played(id,System.currentTimeMillis())}};updateWidget()}
-   override fun onIsPlayingChanged(isPlaying:Boolean){if(!isPlaying)persist();updateWidget()}
-   override fun onPlaybackStateChanged(playbackState:Int){if(playbackState==Player.STATE_ENDED)persist();updateWidget()}
-   override fun onPositionDiscontinuity(oldPosition:Player.PositionInfo,newPosition:Player.PositionInfo,reason:Int){persist()}
-   override fun onMediaMetadataChanged(mediaMetadata:MediaMetadata){updateWidget()}
+   override fun onMediaItemTransition(mediaItem:MediaItem?,reason:Int){
+    mediaItem?.mediaId?.let{id->io.execute{dao.played(id,System.currentTimeMillis())}}
+   }
+   override fun onEvents(p:Player,events:Player.Events){
+    if(events.containsAny(Player.EVENT_TIMELINE_CHANGED,Player.EVENT_MEDIA_ITEM_TRANSITION,Player.EVENT_POSITION_DISCONTINUITY)||
+     (events.contains(Player.EVENT_IS_PLAYING_CHANGED)&&!p.isPlaying)||
+     (events.contains(Player.EVENT_PLAYBACK_STATE_CHANGED)&&p.playbackState==Player.STATE_ENDED))persist()
+    if(events.containsAny(Player.EVENT_IS_PLAYING_CHANGED,Player.EVENT_PLAYBACK_STATE_CHANGED,Player.EVENT_MEDIA_ITEM_TRANSITION,Player.EVENT_MEDIA_METADATA_CHANGED))updateWidget()
+   }
   })
  }
  override fun onGetSession(controllerInfo:MediaSession.ControllerInfo):MediaLibrarySession=session

@@ -24,7 +24,9 @@ data class Track(
 @Entity(tableName="entries",primaryKeys=["playlist","trackId"]) data class Entry(val playlist:String,val trackId:String,val added:Long)
 @Dao interface LibraryDao {
  @Query("SELECT * FROM tracks WHERE id=:id") fun track(id:String):Track?
+ @Query("SELECT * FROM tracks WHERE id IN (:ids)") fun tracks(ids:List<String>):List<Track>
  @Insert(onConflict=OnConflictStrategy.REPLACE) fun put(t:Track)
+ @Insert(onConflict=OnConflictStrategy.REPLACE) fun putAll(rows:List<Track>)
  @Query("SELECT * FROM tracks WHERE favorite=1 ORDER BY savedAt DESC") fun favorites():List<Track>
  @Query("SELECT * FROM tracks WHERE local=1 ORDER BY title COLLATE NOCASE") fun local():List<Track>
  @Query("SELECT * FROM tracks WHERE lastPlayed>0 ORDER BY lastPlayed DESC LIMIT 200") fun history():List<Track>
@@ -36,11 +38,32 @@ data class Track(
  @Query("DELETE FROM entries WHERE playlist=:name") fun clearPlaylist(name:String)
  @Query("DELETE FROM playlists WHERE name=:name") fun deletePlaylist(name:String)
  @Query("UPDATE tracks SET lastPlayed=:now WHERE id=:id") fun played(id:String,now:Long)
- @Transaction fun remember(t:Track){val old=track(t.id);put(t.copy(favorite=old?.favorite?:t.favorite,local=old?.local?:t.local,lastPlayed=old?.lastPlayed?:t.lastPlayed,savedAt=old?.savedAt?:t.savedAt))}
- @Transaction fun toggle(t:Track):Boolean{remember(t);val a=track(t.id)?:t;val result=!a.favorite;put(a.copy(favorite=result,savedAt=System.currentTimeMillis()));return result}
+ @Transaction fun remember(t:Track){
+  val old=track(t.id);val merged=t.withLibraryState(old)
+  if(merged!=old)put(merged)
+ }
+ @Transaction fun rememberAll(rows:List<Track>){
+  val unique=rows.associateBy{it.id}.values
+  val stored=lookupTracks(unique.map{it.id})
+  val changed=unique.mapNotNull{row->val old=stored[row.id];row.withLibraryState(old).takeIf{it!=old}}
+  if(changed.isNotEmpty())putAll(changed)
+ }
+ @Transaction fun toggle(t:Track):Boolean{
+  val current=t.withLibraryState(track(t.id))
+  val marked=!current.favorite
+  put(current.copy(favorite=marked,savedAt=System.currentTimeMillis()))
+  return marked
+ }
  @Transaction fun add(name:String,t:Track){remember(t);playlist(Playlist(name));entry(Entry(name,t.id,System.currentTimeMillis()))}
  @Transaction fun delete(name:String){clearPlaylist(name);deletePlaylist(name)}
 }
+// Keep below SQLite's bind-variable limit, including on older Android versions.
+internal fun LibraryDao.lookupTracks(ids:List<String>):Map<String,Track> =
+ ids.distinct().chunked(400).flatMap{tracks(it)}.associateBy{it.id}
+
+internal fun Track.withLibraryState(old:Track?):Track =
+ if(old==null)this else copy(favorite=old.favorite,local=old.local,lastPlayed=old.lastPlayed,savedAt=old.savedAt)
+
 @Database(entities=[Track::class,Playlist::class,Entry::class],version=4,exportSchema=false)
 abstract class Library:RoomDatabase(){
  abstract fun dao():LibraryDao

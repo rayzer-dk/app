@@ -2,6 +2,10 @@ package dk.musicday.app
 
 import android.content.ComponentName
 import android.os.SystemClock
+import android.view.View
+import android.view.ViewGroup
+import android.widget.TextView
+import androidx.recyclerview.widget.RecyclerView
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -30,31 +34,66 @@ class EasyAppsLiveTest {
    diagnoseCatalogConnection(language)
    throw e
   }
-  ActivityScenario.launch(MainActivity::class.java).use{
-   assertTrue("Empty catalog: "+source+" "+language,rows.isNotEmpty())
-   val track=rows.firstOrNull{Rules.playable(it)&&it.source==source}
-   assertNotNull("No usable direct URL in "+source+" "+language,track)
-   val selected=track!!
-   assertEquals(source,selected.source)
-   Library.of(c).dao().remember(selected)
-   lateinit var future:com.google.common.util.concurrent.ListenableFuture<MediaController>
-   ins.runOnMainSync{future=MediaController.Builder(c,SessionToken(c,ComponentName(c,PlaybackService::class.java))).buildAsync()}
-   val controller=future.get(20,TimeUnit.SECONDS)
-   try{
-    ins.runOnMainSync{controller.setMediaItem(selected.media());controller.prepare();controller.play()}
-    val deadline=SystemClock.elapsedRealtime()+25_000
-    var playing=false
-    var position=0L
-    var error:String?=null
-    while(SystemClock.elapsedRealtime()<deadline){
-     ins.runOnMainSync{playing=controller.isPlaying;position=controller.currentPosition;error=controller.playerError?.errorCodeName}
-     if(error!=null||(playing&&position>=1500))break
-     SystemClock.sleep(150)
-    }
-    assertNull(error)
-    assertTrue("Native stream from "+source+" did not advance: "+position,playing&&position>=1500)
-   }finally{ins.runOnMainSync{controller.pause();controller.clearMediaItems();MediaController.releaseFuture(future)}}
+  val selected=rows.firstOrNull{Rules.playable(it)&&it.source==source}
+   ?: error("No usable direct URL in "+source+" "+language)
+  val prefs=c.getSharedPreferences("ui",android.content.Context.MODE_PRIVATE)
+  val oldLanguage=prefs.getString("content_language",null)
+  val oldProvider=prefs.getString("provider",null)
+  val oldMigration=prefs.contains("zk_primary_v1") to prefs.getBoolean("zk_primary_v1",false)
+  assertTrue(prefs.edit().putString("provider",provider).putString("content_language",language).putBoolean("zk_primary_v1",true).commit())
+  try{
+   ActivityScenario.launch(MainActivity::class.java).use{activity->
+    lateinit var future:com.google.common.util.concurrent.ListenableFuture<MediaController>
+    ins.runOnMainSync{future=MediaController.Builder(c,SessionToken(c,ComponentName(c,PlaybackService::class.java))).buildAsync()}
+    val controller=future.get(20,TimeUnit.SECONDS)
+    try{
+     assertTrue("The playable track was not visible in the "+language+" list",tapTrack(activity,selected))
+     val deadline=SystemClock.elapsedRealtime()+25_000
+     var playing=false
+     var position=0L
+     var currentId:String?=null
+     var error:String?=null
+     while(SystemClock.elapsedRealtime()<deadline){
+      ins.runOnMainSync{
+       playing=controller.isPlaying;position=controller.currentPosition
+       currentId=controller.currentMediaItem?.mediaId;error=controller.playerError?.errorCodeName
+      }
+      if(error!=null||(currentId==selected.id&&playing&&position>=1500))break
+      SystemClock.sleep(150)
+     }
+     assertNull(error)
+     assertEquals("Row tap selected a different track",selected.id,currentId)
+     assertTrue("Native stream from "+source+" did not advance: "+position,playing&&position>=1500)
+    }finally{ins.runOnMainSync{controller.pause();controller.clearMediaItems();MediaController.releaseFuture(future)}}
+   }
+  }finally{
+   prefs.edit().putString("provider",oldProvider).putString("content_language",oldLanguage).apply{
+    if(oldMigration.first)putBoolean("zk_primary_v1",oldMigration.second)else remove("zk_primary_v1")
+   }.commit()
   }
+ }
+ private fun descend(view:View):Sequence<View> = sequence{
+  yield(view)
+  if(view is ViewGroup)for(i in 0 until view.childCount)yieldAll(descend(view.getChildAt(i)))
+ }
+ private fun tapTrack(activity:ActivityScenario<MainActivity>,selected:Track):Boolean{
+  val deadline=SystemClock.elapsedRealtime()+15_000
+  do{
+   var clicked=false
+   activity.onActivity{screen->
+    val list=descend(screen.window.decorView).filterIsInstance<RecyclerView>().firstOrNull()?:return@onActivity
+    for(i in 0 until list.childCount){
+     val row=list.getChildAt(i)
+     val labels=descend(row).filterIsInstance<TextView>().map{it.text.toString()}.toList()
+     if(row.isShown&&row.isClickable&&selected.title in labels&&labels.any{it==selected.artist||it.startsWith(selected.artist+" · ")}){
+      clicked=row.performClick();break
+     }
+    }
+   }
+   if(clicked)return true
+   SystemClock.sleep(100)
+  }while(SystemClock.elapsedRealtime()<deadline)
+  return false
  }
  private fun diagnoseCatalogConnection(language:String){
   val events=mutableListOf<String>()

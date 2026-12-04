@@ -57,11 +57,22 @@ object Catalog{
  private fun unpack(arr:JSONArray):List<Track> = (0 until arr.length()).mapNotNull{i->val o=arr.optJSONObject(i)?:return@mapNotNull null;val id=o.str("id");val u=o.str("uri");if(id.isBlank()||(!Rules.https(u)&&!(Rules.catalogOnlyId(id,o.str("source"))&&u.isEmpty())))null else Track(id,o.str("title"),o.str("artist"),u,o.str("source"),o.str("artwork"),o.str("license"),o.str("sourcePage"),o.str("licenseUrl"),downloadUrl=o.str("downloadUrl"),durationLabel=o.str("durationLabel"),playbackBasis=o.str("playbackBasis"))}
  private fun diskKey(key:String)="c_"+java.security.MessageDigest.getInstance("SHA-256").digest(key.toByteArray()).joinToString(""){"%02x".format(it)}
  private fun readDisk(c:Context,key:String):Cached?=runCatching{val p=c.getSharedPreferences("catalog_cache",Context.MODE_PRIVATE);val o=JSONObject(p.getString(diskKey(key),null)?:return null);val at=o.optLong("at");if(System.currentTimeMillis()-at>7*86_400_000L)return null;Cached(at,unpack(o.getJSONArray("rows")),o.str("provider"),o.str("next").takeIf{it.isNotBlank()})}.getOrNull()
+ private val cachedAtPrefix=Regex("^\\s*\\{\\s*\"at\"\\s*:\\s*(\\d+)")
  private fun writeDisk(c:Context,key:String,item:Cached){
   val p=c.getSharedPreferences("catalog_cache",Context.MODE_PRIVATE)
-  val k=diskKey(key);val edit=p.edit().putString(k,JSONObject().put("at",item.at).put("rows",pack(item.rows)).put("provider",item.provider).put("next",item.next.orEmpty()).toString())
-  val old=p.all.entries.filter{it.key!=k}.sortedByDescending{runCatching{JSONObject(it.value.toString()).optLong("at")}.getOrDefault(0)}
-  old.drop(23).forEach{edit.remove(it.key)};edit.apply()
+  val k=diskKey(key)
+  val json=JSONObject().put("at",item.at).put("rows",pack(item.rows)).put("provider",item.provider).put("next",item.next.orEmpty()).toString()
+  synchronized(lock){
+   cache[key]=item
+   val all=p.all
+   fun stamp(cacheKey:String)="t_"+cacheKey.removePrefix("c_")
+   val edit=p.edit().putString(k,json).putLong(stamp(k),item.at)
+   val old=all.entries.filter{it.key.startsWith("c_")&&it.key!=k}.sortedByDescending{
+    (all[stamp(it.key)] as? Long) ?: cachedAtPrefix.find(it.value as? String ?: "")?.groupValues?.getOrNull(1)?.toLongOrNull() ?: 0L
+   }
+   old.drop(23).forEach{edit.remove(it.key).remove(stamp(it.key))}
+   edit.apply()
+  }
  }
  fun search(c:Context,source:String,q:String,mode:String,provider:String="auto",force:Boolean=false,cursor:String?=null,language:String="all"):CatalogResult{
   if(source=="music"&&provider=="easyapps")return EasyAppsCatalog.load(q,mode,cursor,language,force)
@@ -114,7 +125,7 @@ object Catalog{
   val audiusKey=c.getSharedPreferences("ui",Context.MODE_PRIVATE).getString("audius_key","").orEmpty().trim()
   val authScope=diskKey(audiusKey)
   val key="v10|$source|$provider|${if(provider in setOf("audius","auto"))authScope else ""}|${q.trim().lowercase(Locale.ROOT)}|$mode|${cursor.orEmpty()}";val now=System.currentTimeMillis()
-  val previous=synchronized(lock){cache[key]?:readDisk(c,key)?:if(provider=="z3")listOf("v9","v8","v7").firstNotNullOfOrNull{v->readDisk(c,key.replaceFirst("v10|",v+"|"))?.takeIf{it.provider=="z3"&&it.rows.isNotEmpty()}} else null}
+  val previous=synchronized(lock){cache[key]}?:readDisk(c,key)?:if(provider=="z3")listOf("v9","v8","v7").firstNotNullOfOrNull{v->readDisk(c,key.replaceFirst("v10|",v+"|"))?.takeIf{it.provider=="z3"&&it.rows.isNotEmpty()}} else null
   if(!force&&previous!=null&&now-previous.at<300000)return@synchronized CatalogResult(previous.rows,if(previous.provider in setOf("z3","zaycev"))"Нажмите на песню для запуска плеера источника" else if(PublicMusicCatalog.supports(previous.provider))"Поиск по загруженной странице" else "",provider=previous.provider,next=previous.next)
   val order=if(source=="radio")listOf("radio") else when(provider){"z3","pisniua","muzportal","zaycev","ukrtone"->listOf(provider);"audius"->listOf("audius");"openverse"->listOf("openverse");"commons"->listOf("commons");"jamendo"->listOf("jamendo");"archive"->listOf("archive");else->listOf("openverse","commons","archive","audius")}
   val notes=mutableListOf<String>();var successfulEmpty=false
@@ -126,7 +137,7 @@ object Catalog{
    try{
     val page=when(p){"ukrtone"->{val result=UkrToneCatalog.load(q,mode,cursor);Page(result.tracks,result.next)};"pisniua","muzportal","zaycev"->{val result=PublicMusicCatalog.load(p,q,mode,cursor);Page(result.tracks,result.next)};"z3"->z3(q,mode,cursor);"audius"->audius(q,mode,cursor,audiusKey);"openverse"->openverse(q,mode,cursor);"commons"->commons(q,mode,cursor);"jamendo"->jamendo(c,q,mode,cursor);"archive"->archive(q,mode,cursor);else->radio(q,mode,cursor)};val rows=page.rows
     if(rows.isEmpty()&&cursor==null&&page.next==null){successfulEmpty=true;notes.add("$name: нет результатов");continue}
-    val item=Cached(now,rows,p,page.next);synchronized(lock){cache[key]=item;writeDisk(c,key,item)};cooldown.remove(cooldownKey)
+    val item=Cached(now,rows,p,page.next);writeDisk(c,key,item);cooldown.remove(cooldownKey)
     return@synchronized CatalogResult(rows,(notes+if(p in setOf("z3","zaycev"))listOf("Нажмите на песню для проверки доступности аудио") else if(PublicMusicCatalog.supports(p))listOf("$name: поиск по загруженной странице; без потока доступен поиск в других источниках") else emptyList()).joinToString(" · "),p,page.next)
    }catch(e:Exception){if(e is InterruptedException||Thread.currentThread().isInterrupted)throw e;val message=describe(e);if(e !is Z3Catalog.LayoutChanged)cooldown[cooldownKey]=(System.currentTimeMillis()+maxOf(if(e is CatalogHttp&&e.code==429)15*60_000L else 60_000L,(e as? CatalogHttp)?.retryAfterMs?:0L)) to message;notes.add("$name: $message")}
   }

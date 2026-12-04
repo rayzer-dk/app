@@ -74,11 +74,7 @@ internal object PublicMusicCatalog {
    val input=b.source()
    if(input.request(2_000_001L))throw IOException("Слишком большой ответ")
    val html=input.readString(b.contentType()?.charset(Charsets.UTF_8)?:Charsets.UTF_8)
-   if(key=="zaycev"){
-    val doc=Jsoup.parse(html,r.request.url.toString())
-    System.err.println("MusicDayZaycev: host="+r.request.url.host+" path="+r.request.url.encodedPath+" page="+page+" http="+r.code+" chars="+html.length+" title="+doc.title().take(120)+" trackLinks="+doc.select("a[href]").mapNotNull{track(s,it.absUrl("href"))?.encodedPath}.distinct().size)
-   }
-   parse(key,mode,page,html,query,r.request.url.toString()).also{if(key=="zaycev")System.err.println("MusicDayZaycev: parsed="+it.tracks.size+" next="+(it.next!=null))}
+   parse(key,mode,page,html,query,r.request.url.toString())
   }
  }
 }

@@ -27,7 +27,7 @@ internal object MusicLanguage {
   val key=normalize(language)
   if(key=="all")return page
   val selected=page.rows.filter{classify(it.title)==key}
-  val detail=if(selected.isEmpty())"Нет совпадений на этой странице. Загрузите ещё или выберите «Вся музыка»." else "Подборка по названиям; язык вокала не подтверждён."
+  val detail=if(selected.isEmpty())"Нет совпадений на этой странице. Прокрутите список или выберите «Вся музыка»." else "Подборка по названиям; язык вокала не подтверждён."
   val notice=listOf("Язык музыки: "+label(key),detail,page.notice).filter{it.isNotBlank()}.joinToString(" · ")
   return page.copy(rows=selected,notice=notice)
  }

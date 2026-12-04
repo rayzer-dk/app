@@ -56,6 +56,21 @@ class NativePlaybackTest {
     }
     assertNull(error)
     assertTrue("Native playback never advanced: "+position,playing&&position>=250)
+    val next=track.copy(id="local:acceptance-next",title="MusicDay next test tone")
+    Library.of(c).dao().remember(next)
+    ins.runOnMainSync{
+     val plan=PlayNextPlan.target(listOf(track.id),controller.currentMediaItemIndex,next.id)!!
+     controller.addMediaItem(plan.position,next.media())
+     assertEquals("Queuing a song interrupted playback",track.id,controller.currentMediaItem?.mediaId)
+    }
+    val nextDeadline=SystemClock.elapsedRealtime()+12_000
+    var nextActive=false
+    while(SystemClock.elapsedRealtime()<nextDeadline){
+     ins.runOnMainSync{nextActive=controller.currentMediaItem?.mediaId==next.id&&controller.isPlaying&&controller.currentPosition>=200}
+     if(nextActive)break
+     SystemClock.sleep(100)
+    }
+    assertTrue("Queued song never advanced automatically",nextActive)
     checkEqualizerIfAvailable(controller,ins)
    }finally{ins.runOnMainSync{controller.pause();controller.clearMediaItems();MediaController.releaseFuture(future)}}
   }finally{resolver.delete(uri,null,null)}

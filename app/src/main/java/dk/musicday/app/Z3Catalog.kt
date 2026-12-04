@@ -107,17 +107,6 @@ internal object Z3Catalog {
    Z3Entry(id(title,artist),title,artist,duration,page.toString(),artwork=art)
   }.distinctBy{it.id}.take(200).toList()
  }
- // Diagnostic output contains only public link labels and structural tag/class names,
- // never raw HTML, scripts, authentication data or audio addresses.
- private fun shape(doc:Document):String{
-  return doc.select("a[href]").asSequence().filter{trackLink(it)!=null}.take(2).joinToString(" | "){a->
-   val parents=generateSequence(a.parent()){it.parent()}.take(10).map{e->
-    val links=e.select("a[href]")
-    e.tagName()+"."+e.className().take(70)+"[songs="+links.count{trackLink(it)!=null}+",artists="+links.count{artistLink(it)!=null}+"]"
-   }.joinToString(">")
-   "songLabel="+label(a).take(90)+" ancestors="+parents+" artistLabels="+generateSequence(a.parent()){it.parent()}.take(10).firstOrNull{e->e.select("a[href]").any{artistLink(it)!=null}}?.select("a[href]")?.filter{artistLink(it)!=null}?.take(2)?.joinToString(","){label(it).take(80)}
-  }
- }
  internal fun parse(html:String,url:String):Z3Page {
   val current=listUrl(url)?:throw IOException("Недопустимый адрес каталога")
   val doc=Jsoup.parse(html,current.toString())
@@ -164,7 +153,6 @@ internal object Z3Catalog {
    try{fetch(alternate)}catch(second:LayoutChanged){throw LayoutChanged(e.message.orEmpty()+" | "+second.message.orEmpty())}
   }
  }
- private fun diagnostic(message:String){System.err.println("MusicDayZ3: "+message);runCatching{android.util.Log.i("MusicDayZ3",message)}}
  private fun fetch(url:HttpUrl):Z3Page{
   val req=Request.Builder().url(url).header("User-Agent","MusicDay/0.3.3 (Android; https://github.com/rayzer-dk/app)").header("Accept","text/html").build()
   return CatalogRedirect.execute(client,req,setOf("z3.fm","m.z3.fm","www.z3.fm")).use{r->
@@ -174,10 +162,7 @@ internal object Z3Catalog {
    val input=b.source()
    if(input.request(2_000_001L))throw IOException("Z3.FM: слишком большой ответ")
    val html=input.readString(b.contentType()?.charset(Charsets.UTF_8)?:Charsets.UTF_8)
-   val doc=Jsoup.parse(html,r.request.url.toString())
-   val report="host="+r.request.url.host+" path="+r.request.url.encodedPath+" http="+r.code+" chars="+html.length+" title="+doc.title().take(120)+" classicRows="+doc.select(".song,.song-xl").size+" songLinks="+doc.select("a[href]").count{trackLink(it)!=null}+" artistLinks="+doc.select("a[href]").count{artistLink(it)!=null}+" coverLabels="+doc.select("img[alt]").count{it.attr("alt").contains(" — ")}
-   diagnostic(report)
-   try{parse(html,r.request.url.toString()).also{diagnostic("parsed="+it.entries.size+" next="+(it.next!=null))}}catch(e:LayoutChanged){val detail=shape(doc);diagnostic(detail);diagnostic("mobile metadata shape="+doc.select("li.tracks-item").take(2).joinToString(" | "){row->row.select(".tracks-description, .tracks-description *").take(24).joinToString(";"){e->e.tagName()+"."+e.className().take(80)+" text="+e.ownText().take(100)+" attrs="+e.attributes().asList().map{it.key}.joinToString(",")}});throw LayoutChanged(e.message.orEmpty()+" · "+report+" · "+detail)}
+   parse(html,r.request.url.toString())
   }
  }
 }

@@ -42,14 +42,12 @@ class WebPlayerActivity:AppCompatActivity(){
   root.addView(status)
   val progress=ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal).apply{max=100;visibility=android.view.View.GONE;progressTintList=android.content.res.ColorStateList.valueOf(android.graphics.Color.parseColor("#79DABD"))}
   root.addView(progress,LinearLayout.LayoutParams(-1,dp(2)))
-  val autoCatalog=site=="z3"&&intent.getBooleanExtra("auto_catalog",false)
-  var importEpoch=0;var scheduledEpoch=-1;var importBusy=false;var attempts=0
-  fun importCatalog(automatic:Boolean,epoch:Int=importEpoch){
-   if(isDestroyed||isFinishing||rendererGone||epoch!=importEpoch||importBusy)return
+  var importEpoch=0;var importBusy=false
+  fun importCatalog(){
+   if(isDestroyed||isFinishing||rendererGone||importBusy)return
+   val epoch=importEpoch
    val current=web.url.orEmpty()
    if(!permitted(Uri.parse(current)))return
-   if(automatic&&attempts>=5)return
-   if(automatic)attempts++
    importBusy=true
    status.text="Распознаём песни Z3.FM…";status.visibility=android.view.View.VISIBLE
    web.evaluateJavascript(Z3RenderedCatalog.SCRIPT){raw->
@@ -57,17 +55,15 @@ class WebPlayerActivity:AppCompatActivity(){
     importBusy=false
     if(epoch!=importEpoch||web.url!=current||!permitted(Uri.parse(current)))return@evaluateJavascript
     val decoded=runCatching{org.json.JSONTokener(raw).nextValue() as? String}.getOrNull()
-    val mode=if(autoCatalog)intent.getStringExtra("catalog_mode")?:"all" else "all"
-    val count=runCatching{Z3RenderedCatalog.save(applicationContext,decoded.orEmpty(),mode)}.getOrDefault(0)
-    if(count>0){setResult(RESULT_OK,Intent().putExtra("z3_catalog_imported",true).putExtra("catalog_query",if(autoCatalog)intent.getStringExtra("catalog_query").orEmpty() else "").putExtra("catalog_mode",mode));finish()}
-    else if(automatic&&attempts<5){web.postDelayed({importCatalog(true,epoch)},1400)}
+    val count=runCatching{Z3RenderedCatalog.save(applicationContext,decoded.orEmpty(),"all")}.getOrDefault(0)
+    if(count>0){setResult(RESULT_OK,Intent().putExtra("z3_catalog_imported",true));finish()}
     else{status.text="Песни на странице не распознаны. Откройте список популярных или поиск, затем обновите каталог.";status.visibility=android.view.View.VISIBLE}
    }
   }
   if(site=="z3"&&!initial.contains("/song/")){
    val importButton=com.google.android.material.button.MaterialButton(this).apply{
     text="Обновить каталог MusicDay";setTextColor(toolbarFg);setBackgroundColor(toolbarBg);textSize=13f
-    setOnClickListener{importCatalog(false)}
+    setOnClickListener{importCatalog()}
    }
    root.addView(importButton,LinearLayout.LayoutParams(-1,dp(40)))
   }
@@ -86,17 +82,14 @@ class WebPlayerActivity:AppCompatActivity(){
   web.webViewClient=object:WebViewClient(){
    override fun onPageStarted(view:WebView,url:String?,favicon:android.graphics.Bitmap?){
     if(url==null||!permitted(Uri.parse(url))){view.stopLoading();problem("Переход за пределы источника остановлен");return}
-    importEpoch++;attempts=0;importBusy=false
+    importEpoch++;importBusy=false
     status.visibility=android.view.View.GONE
-   }
-   override fun onPageFinished(view:WebView,url:String?){
-    if(autoCatalog&&url!=null&&permitted(Uri.parse(url))&&scheduledEpoch!=importEpoch){scheduledEpoch=importEpoch;val epoch=importEpoch;view.postDelayed({importCatalog(true,epoch)},600)}
    }
    override fun onRenderProcessGone(view:WebView,detail:RenderProcessGoneDetail):Boolean{
     rendererGone=true;(view.parent as? ViewGroup)?.removeView(view);view.destroy();Toast.makeText(this@WebPlayerActivity,"Веб-плеер остановлен Android. Откройте песню повторно.",Toast.LENGTH_LONG).show();finish();return true
    }
-   override fun onReceivedHttpError(view:WebView,request:WebResourceRequest,errorResponse:WebResourceResponse){if(request.isForMainFrame)problem("Страница: HTTP "+errorResponse.statusCode) else if(request.url.path.orEmpty().lowercase(java.util.Locale.ROOT).let{it.endsWith(".mp3")||it.endsWith(".m4a")||it.endsWith(".m3u8")||it.endsWith(".aac")})problem("Аудиоресурс: HTTP "+errorResponse.statusCode)}
-   override fun onReceivedError(view:WebView,request:WebResourceRequest,error:WebResourceError){if(request.isForMainFrame)problem("Страница: "+error.description)}
+   override fun onReceivedHttpError(view:WebView,request:WebResourceRequest,errorResponse:WebResourceResponse){if(request.isForMainFrame)problem("Не удалось открыть страницу") else if(request.url.path.orEmpty().lowercase(java.util.Locale.ROOT).let{it.endsWith(".mp3")||it.endsWith(".m4a")||it.endsWith(".m3u8")||it.endsWith(".aac")})problem("Сайт не загрузил аудио")}
+   override fun onReceivedError(view:WebView,request:WebResourceRequest,error:WebResourceError){if(request.isForMainFrame)problem("Не удалось подключиться к сайту")}
    override fun shouldOverrideUrlLoading(view:WebView,request:WebResourceRequest):Boolean{
     if(!request.isForMainFrame)return false
     if(permitted(request.url))return false

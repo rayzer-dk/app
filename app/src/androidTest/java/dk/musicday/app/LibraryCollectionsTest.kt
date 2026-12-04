@@ -43,6 +43,22 @@ class LibraryCollectionsTest {
    assertTrue(dao.items("Test playlist").isEmpty())
   } finally { db.close() }
  }
+ @Test fun bulkQueueLookupPreservesLocalStateAndHandlesMoreThanOneChunk(){
+  val c=InstrumentationRegistry.getInstrumentation().targetContext
+  val db=Room.inMemoryDatabaseBuilder(c,Library::class.java).build()
+  try {
+   val dao=db.dao()
+   val local=favorite.copy(local=true,favorite=true,lastPlayed=120,savedAt=100)
+   dao.put(local)
+   val batch=(1..925).map{i->favorite.copy(id="fixture:"+i,title="Song "+i)}
+   dao.rememberAll(listOf(favorite.copy(title="First"))+batch+favorite.copy(title="Refreshed"))
+   val lookup=dao.lookupTracks(batch.map{it.id}+listOf(local.id,local.id,"missing"))
+   assertEquals(926,lookup.size)
+   assertEquals(local.copy(title="Refreshed"),lookup[local.id])
+   assertEquals("Song 925",lookup["fixture:925"]?.title)
+   assertEquals(listOf(local.id),dao.favorites().map{it.id})
+  } finally { db.close() }
+ }
  @Test fun tapHeartShowsSavedTrackInFavoritesAfterRecreation(){
   val instrumentation=InstrumentationRegistry.getInstrumentation()
   val c=instrumentation.targetContext

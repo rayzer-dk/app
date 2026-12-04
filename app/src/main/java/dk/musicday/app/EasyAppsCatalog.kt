@@ -28,6 +28,9 @@ internal object EasyAppsCatalog {
   override fun removeEldestEntry(eldest:MutableMap.MutableEntry<String,Cached>?)=size>16
  }
  private val cooldown=mutableMapOf<String,Pair<Long,String>>()
+ private val stateLock=Any()
+ private val russianRequest=java.util.concurrent.locks.ReentrantLock()
+ private val ukrainianRequest=java.util.concurrent.locks.ReentrantLock()
  // The external host occurs in the original serialized track fixture.
  // Other domains must be separately established; no wildcard hosts.
  fun mediaHost(host:String)=host in setOf("labs.easyapps.kz","eu.hitmotop.com")
@@ -64,30 +67,9 @@ internal object EasyAppsCatalog {
   else b.addPathSegments("data/$section").addQueryParameter("page",page.toString()).build()
  }
  private fun JSONObject.text(key:String)=optString(key,"").takeUnless{it=="null"}.orEmpty().trim()
- internal fun streamReason(raw:String,denied:Boolean=false):String{
-  if(denied)return "denied"
-  if(raw.isBlank())return "missing"
-  val u=safe(raw)?:return "invalid_https"
-  if(!mediaHost(u.host))return "unverified_host"
-  if(audio(raw)!=null)return "candidate"
-  val family=when(u.host){"labs.easyapps.kz"->if(u.encodedPath.startsWith("/apps/z3/"))"api_namespace" else "other_api_path";"eu.hitmotop.com"->if(u.encodedPath.startsWith("/get/music/"))"media_namespace" else "other_media_path";else->"other"}
-  val suffix=u.encodedPath.substringAfterLast('/').substringAfterLast('.',"").lowercase(java.util.Locale.ROOT)
-  val format=if(suffix in setOf("mp3","mp4","m4a","aac","ogg","wav","flac","opus","m3u8","mpd","php","html","json"))suffix else "opaque"
-  return "unsupported_"+family+"_"+format
- }
- internal fun streamSummary(raw:String):String{
-  val arr=JSONArray(raw)
-  val counts=linkedMapOf<String,Int>()
-  for(i in 0 until arr.length()){
-   val o=arr.optJSONObject(i)?:continue
-   val reason=streamReason(o.text("url"),o.opt("playbackAllowed")==false)
-   counts[reason]=(counts[reason]?:0)+1
-  }
-  return counts.entries.joinToString(", "){it.key+"="+it.value}
- }
- internal fun decode(raw:String,language:String):List<Track>{
+ internal fun decode(raw:String,language:String):List<Track> = decodeArray(JSONArray(raw),language)
+ private fun decodeArray(arr:JSONArray,language:String):List<Track>{
   require(language in setOf("ru","uk"))
-  val arr=JSONArray(raw)
   if(arr.length()>500)throw IOException("Слишком большой список Easy Apps")
   return (0 until arr.length()).mapNotNull{i->
    val o=arr.optJSONObject(i)?:return@mapNotNull null
@@ -108,36 +90,46 @@ internal object EasyAppsCatalog {
   if(!knownText)throw IOException("Easy Apps: неподдерживаемый Content-Type ("+type.take(80)+")")
   if(payload.startsWith("<"))throw IOException("Easy Apps: сервер вернул HTML/XML вместо каталога JSON (HTTP 200)")
   if(!payload.startsWith("["))throw IOException(if(payload.isBlank())"Easy Apps: пустой ответ" else "Easy Apps: ожидался JSON-массив, получен другой формат")
-  val rows=try{decode(payload,language)}catch(_:org.json.JSONException){throw IOException("Easy Apps: некорректный JSON")}
+  val array=try{JSONArray(payload)}catch(_:org.json.JSONException){throw IOException("Easy Apps: некорректный JSON")}
+  val rows=decodeArray(array,language)
   // Do not treat a nonempty array of unknown records as a successful empty catalog.
-  if(rows.isEmpty()&&JSONArray(payload).length()>0)throw IOException("Easy Apps: структура записей каталога не распознана")
+  if(rows.isEmpty()&&array.length()>0)throw IOException("Easy Apps: структура записей каталога не распознана")
   return rows
  }
- @Synchronized private fun fetch(language:String,mode:String,page:Int,query:String,force:Boolean):List<Track>{
-  val url=requestUrl(language,mode,page,query)
-  val key=url.toString();val now=System.currentTimeMillis()
-  val previous=cache[key]
-  if(!force&&previous!=null&&now-previous.at<300000)return previous.rows
-  val wait=cooldown[language]
-  if(wait!=null&&now<wait.first)throw IOException(wait.second)
-  val request=Request.Builder().url(url).header("Accept","application/json")
-   .header("User-Agent","MusicDay/0.3.8 (Android)").build()
+ // Serialize requests to the same catalogue without blocking the other language.
+ private fun fetch(language:String,mode:String,page:Int,query:String,force:Boolean):List<Track>{
+  val lock=if(language=="uk")ukrainianRequest else russianRequest
+  lock.lockInterruptibly()
   try{
-   return client.newCall(request).execute().use{r->
-    if(!r.isSuccessful)throw CatalogHttp(r.code,AudiusNetwork.retryAfter(r.header("Retry-After")))
-    val b=r.body?:throw IOException("Пустой ответ Easy Apps")
-    val type=b.contentType()
-    val input=b.source();if(input.request(MAX+1))throw IOException("Слишком большой ответ Easy Apps")
-    val raw=input.readString(type?.charset(Charsets.UTF_8)?:Charsets.UTF_8)
-    val rows=decodeResponse(raw,type?.toString().orEmpty(),language)
-    android.util.Log.i("MusicDayCatalog","Easy Apps "+language+" rows="+rows.size+" "+streamSummary(raw.trimStart().removePrefix("\uFEFF").trimStart()))
-    cache[key]=Cached(now,rows);cooldown.remove(language);rows
+   val url=requestUrl(language,mode,page,query)
+   val key=url.toString();val now=System.currentTimeMillis()
+   synchronized(stateLock){
+    val previous=cache[key]
+    if(!force&&previous!=null&&now-previous.at<300000)return previous.rows
+    val wait=cooldown[language]
+    if(wait!=null&&now<wait.first)throw IOException(wait.second)
    }
-  }catch(e:Exception){
-   val delay=maxOf(if(e is CatalogHttp&&e.code==429)15*60_000L else 60_000L,(e as? CatalogHttp)?.retryAfterMs?:0L)
-   cooldown[language]=(now+delay) to Catalog.describe(e)
-   throw e
-  }
+   val request=Request.Builder().url(url).header("Accept","application/json")
+    .header("User-Agent","MusicDay/0.3.8 (Android)").build()
+   try{
+    return client.newCall(request).execute().use{r->
+     if(!r.isSuccessful)throw CatalogHttp(r.code,AudiusNetwork.retryAfter(r.header("Retry-After")))
+     val b=r.body?:throw IOException("Пустой ответ Easy Apps")
+     val type=b.contentType()
+     val input=b.source()
+     if(input.request(MAX+1))throw IOException("Слишком большой ответ Easy Apps")
+     val rows=decodeResponse(input.readString(type?.charset(Charsets.UTF_8)?:Charsets.UTF_8),type?.toString().orEmpty(),language)
+     synchronized(stateLock){cache[key]=Cached(System.currentTimeMillis(),rows);cooldown.remove(language)}
+     rows
+    }
+   }catch(e:Exception){
+    // Switching tabs should never put the other request into a network cooldown.
+    if(e is InterruptedException||Thread.currentThread().isInterrupted)throw e
+    val delay=maxOf(if(e is CatalogHttp&&e.code==429)15*60_000L else 60_000L,(e as? CatalogHttp)?.retryAfterMs?:0L)
+    synchronized(stateLock){cooldown[language]=(System.currentTimeMillis()+delay) to Catalog.describe(e)}
+    throw e
+   }
+  }finally{lock.unlock()}
  }
  fun load(query:String,mode:String,cursor:String?,language:String,force:Boolean):CatalogResult{
   val page=Paging.page(cursor)
@@ -153,8 +145,6 @@ internal object EasyAppsCatalog {
   }
   if(successes==0)throw IOException("Easy Apps: "+notes.joinToString(" · "))
   if("uk" in langs&&query.isNotBlank())notes.add("UK: поиск по загруженной странице")
-  val candidates=rows.count{playable(it)}
-  notes.add("Easy Apps · адрес аудио получен для "+candidates+" из "+rows.size+" записей; звук проверяется при запуске")
   return CatalogResult(rows.distinctBy{it.id},notes.joinToString(" · "), "easyapps",if(nonempty&&page<100)(page+1).toString()else null)
  }
 }

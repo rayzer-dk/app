@@ -24,7 +24,7 @@ run_check() {
   fi
 }
 run_check AppVersionTest app-version.txt 1
-run_check LibraryCollectionsTest library-collections.txt 3
+run_check LibraryCollectionsTest library-collections.txt 4
 adb pull /sdcard/Android/data/dk.musicday.app/files/musicday-favorites.png favorites-ui.png || true
 run_check ProviderNetworkAdapterTest provider-adapter-test.txt 5
 run_check EasyAppsContractTest easyapps-contract.txt 7
