@@ -31,7 +31,7 @@ run_check DownloadStorageTest download-storage.txt 1
 run_check RadioBrowserAcceptanceTest radio-browser.txt 2
 run_check LibraryCollectionsTest library-collections.txt 5
 adb pull /sdcard/Android/data/dk.musicday.app/files/musicday-favorites.png favorites-ui.png || true
-run_check ProviderNetworkAdapterTest provider-adapter-test.txt 5
+run_check ProviderNetworkAdapterTest provider-adapter-test.txt 7
 run_check EasyAppsContractTest easyapps-contract.txt 7
 run_check EasyAppsLiveTest easyapps-live.txt 2
 run_check EasyAppsOfflineTest easyapps-offline.txt 2

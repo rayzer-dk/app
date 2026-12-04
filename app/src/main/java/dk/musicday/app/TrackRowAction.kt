@@ -1,16 +1,15 @@
 package dk.musicday.app
 
 internal enum class TrackRowAction {
- HIDDEN, DOWNLOAD, UNAVAILABLE, CHECK_PLAYBACK, SEARCH;
+ HIDDEN, DOWNLOAD, CHECK_DOWNLOAD, UNAVAILABLE;
 
  companion object {
-  fun forTrack(canDownload: Boolean, zk: Boolean, playable: Boolean, hasWebsite: Boolean): TrackRowAction =
+  fun forTrack(canDownload:Boolean, canCheckDownload:Boolean, showUnavailable:Boolean):TrackRowAction =
    when {
     canDownload -> DOWNLOAD
-    zk -> UNAVAILABLE
-    playable -> HIDDEN
-    hasWebsite -> CHECK_PLAYBACK
-    else -> SEARCH
+    canCheckDownload -> CHECK_DOWNLOAD
+    showUnavailable -> UNAVAILABLE
+    else -> HIDDEN
    }
  }
 }

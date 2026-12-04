@@ -59,4 +59,26 @@ class ProviderNetworkAdapterTest {
   assertNull(ProviderNetworkAdapter.endpoint("https://z3.fm/authorized-api?token=example","z3"))
   assertNull(ProviderNetworkAdapter.endpoint("http://z3.fm/authorized-api","z3"))
  }
+
+ @Test fun liveOperationsCannotGrantOneAnother(){
+  val row=ProviderNetworkAdapter.decode(t,record().put("downloadAllowed",true).toString())!!
+  val play=ProviderNetworkAdapter.onlyOperation(row,ProviderNetworkAdapter.Operation.PLAYBACK)!!
+  assertTrue(Rules.playable(play))
+  assertFalse(Rules.canSave(play))
+  val save=ProviderNetworkAdapter.onlyOperation(row,ProviderNetworkAdapter.Operation.DOWNLOAD)!!
+  assertTrue(Rules.canSave(save))
+  assertFalse(Rules.playable(save))
+  val streamOnly=ProviderNetworkAdapter.decode(t,record().toString())!!
+  assertNull(ProviderNetworkAdapter.onlyOperation(streamOnly,ProviderNetworkAdapter.Operation.DOWNLOAD))
+  val downloadOnly=ProviderNetworkAdapter.decode(t,record().put("playbackAllowed",false).put("downloadAllowed",true).toString())!!
+  assertNull(ProviderNetworkAdapter.onlyOperation(downloadOnly,ProviderNetworkAdapter.Operation.PLAYBACK))
+ }
+
+ @Test fun unauthorizedZaycevCatalogueIsNotAPlayableOrDownloadableTrack(){
+  val c=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+  val t=Track("zaycev:fixture","Test song","Test artist","","Зайцев.NET",sourcePage="https://zaycev.net/pages/1/123.shtml")
+  assertFalse(ProviderNetworkAdapter.hasDownloadCheck(c,t))
+  assertEquals("PROVIDER_ACCESS_REQUIRED",ProviderNetworkAdapter.resolveInspection(c,t,"all").reason)
+  assertEquals("PROVIDER_ACCESS_REQUIRED",ProviderNetworkAdapter.resolveDownload(c,t,"all").reason)
+ }
 }

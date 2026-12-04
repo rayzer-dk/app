@@ -27,9 +27,21 @@ internal object ProviderNetworkAdapter {
 
  fun endpoint(raw:String,site:String):HttpUrl?=
   WebPlaybackRoute.trusted(raw,site)?.takeIf{it.querySize==0&&it.fragment==null&&it.encodedPath!="/"}
- fun configuredEndpoint(c:Context,site:String):String?=
-  c.getSharedPreferences("ui",Context.MODE_PRIVATE).getString("provider_api_"+site,null)
+ enum class Operation { PLAYBACK, DOWNLOAD }
+ fun key(site:String,operation:Operation)=when(operation){
+  Operation.PLAYBACK->"provider_api_"+site
+  Operation.DOWNLOAD->"provider_download_api_"+site
+ }
+ fun configuredEndpoint(c:Context,site:String,operation:Operation=Operation.PLAYBACK):String?=
+  c.getSharedPreferences("ui",Context.MODE_PRIVATE).getString(key(site,operation),null)
    ?.trim()?.takeIf{it.isNotBlank()}
+ private fun effectiveEndpoint(c:Context,site:String,operation:Operation):String?=
+  configuredEndpoint(c,site,operation)?:if(operation==Operation.DOWNLOAD)configuredEndpoint(c,site)else null
+ fun hasDownloadCheck(c:Context,t:Track):Boolean {
+  val site=WebPlaybackRoute.key(t.source)?:return false
+  if(site=="ukrtone")return UkrToneCatalog.trackPage(t.sourcePage)!=null
+  return PublicTrackStream.page(t)!=null&&effectiveEndpoint(c,site,Operation.DOWNLOAD)?.let{endpoint(it,site)!=null}==true
+ }
 
  private fun media(t:Track,raw:String,download:Boolean=false):HttpUrl? {
   val site=WebPlaybackRoute.key(t.source)?:return null
@@ -69,16 +81,26 @@ internal object ProviderNetworkAdapter {
    .build()
  }
 
- fun resolve(c:Context,t:Track,language:String):Track?=resolveInspection(c,t,language).track
+ internal fun onlyOperation(row:Track?,operation:Operation):Track?=when(operation){
+  Operation.PLAYBACK->row?.takeIf{Rules.playable(it)}?.copy(downloadUrl="")
+  Operation.DOWNLOAD->row?.copy(uri="")?.takeIf{Rules.canSave(it)}
+ }
+ fun resolveDownload(c:Context,t:Track,language:String)=inspect(c,t,language,Operation.DOWNLOAD)
+ fun resolveInspection(c:Context,t:Track,language:String)=inspect(c,t,language,Operation.PLAYBACK)
 
- fun resolveInspection(c:Context,t:Track,language:String):PublicTrackStream.Inspection {
-  val site=WebPlaybackRoute.key(t.source)?:return PublicTrackStream.resolveInspection(t)
-  if(site=="ukrtone")return PublicTrackStream.Inspection(UkrToneCatalog.resolve(t),"UKRTONE_PUBLIC_PAGE")
-  val raw=configuredEndpoint(c,site)?:return PublicTrackStream.resolveInspection(t)
+ private fun inspect(c:Context,t:Track,language:String,operation:Operation):PublicTrackStream.Inspection {
+  val site=WebPlaybackRoute.key(t.source)?:return PublicTrackStream.Inspection(null,"UNSUPPORTED_SOURCE")
+  if(site=="ukrtone")return PublicTrackStream.Inspection(onlyOperation(UkrToneCatalog.resolve(t),operation),"UKRTONE_PUBLIC_PAGE")
+  val raw=effectiveEndpoint(c,site,operation)
+  if(raw==null){
+   if(site=="zaycev"||operation==Operation.DOWNLOAD)return PublicTrackStream.Inspection(null,"PROVIDER_ACCESS_REQUIRED")
+   val result=PublicTrackStream.resolveInspection(t)
+   return result.copy(track=onlyOperation(result.track,operation))
+  }
   val configured=endpoint(raw,site)?:throw IOException("Не подтверждён адрес сетевого адаптера")
   val request=Request.Builder().url(requestUrl(t,configured,language))
    .header("Accept","application/json")
-   .header("User-Agent","MusicDay/0.3.3 (Android; independent provider adapter)").build()
+   .header("User-Agent","MusicDay/0.5.8 (Android; independent provider adapter)").build()
   return client.newCall(request).execute().use{r->
    if(!r.isSuccessful)throw CatalogHttp(r.code,AudiusNetwork.retryAfter(r.header("Retry-After")))
    val b=r.body?:throw IOException("Пустой ответ API")
@@ -86,8 +108,8 @@ internal object ProviderNetworkAdapter {
    if(type.subtype!="json"&&!type.subtype.endsWith("+json"))throw IOException("API вернул не JSON")
    val input=b.source()
    if(input.request(MAX+1))throw IOException("Слишком большой ответ API")
-   val row=decode(t,input.readString(type.charset(Charsets.UTF_8)?:Charsets.UTF_8))
-   PublicTrackStream.Inspection(row,if(row==null)"PROVIDER_API_TRACK_NOT_ALLOWED_OR_MISMATCH" else "PROVIDER_API_AVAILABLE")
+   val row=onlyOperation(decode(t,input.readString(type.charset(Charsets.UTF_8)?:Charsets.UTF_8)),operation)
+   PublicTrackStream.Inspection(row,if(row==null) { if(operation==Operation.DOWNLOAD)"PROVIDER_FILE_NOT_GRANTED" else "PROVIDER_STREAM_NOT_GRANTED" } else "PROVIDER_API_AVAILABLE")
   }
  }
 }

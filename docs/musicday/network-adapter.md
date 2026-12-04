@@ -37,3 +37,6 @@ There is no verified endpoint that implements this contract for either Z3.FM or 
 ## Device network observations, 2026-12-03
 
 See [zk network research and continuation plan](zk-network-research-2026-12-03.md) for user-provided PCAPdroid observations, confirmed host names, traffic volumes, public references, previous test results and unresolved integration requirements. No real API is established by these observations.
+
+## 0.5.8: playback and saving are independent
+Playback checks return only the permitted stream; download checks return only a file explicitly granted by a documented provider adapter. A download-only record is not sent to the player. A playback-only record cannot start a download. The advanced settings can hold separate provider-approved HTTPS endpoints for the two operations; an older combined endpoint remains usable if it returns independent permission flags. No unsupported endpoint or credentials are provisioned. The Zaycev.NET catalog without provider access does not imply audio availability. ZK's independently confirmed public MP3s remain on their existing provider-specific path; its explicit refusals still take precedence.
