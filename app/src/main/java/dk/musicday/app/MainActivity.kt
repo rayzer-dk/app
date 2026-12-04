@@ -83,7 +83,11 @@ class MainActivity:AppCompatActivity(){
  private val visitedPages=mutableSetOf<String>()
  private var pageFailed=false
  private var emptyPages=0
- private lateinit var miniProgress:ProgressBar
+ private lateinit var miniSeek:SeekBar
+ private var miniDragging=false
+ private var miniGesture:androidx.media3.common.MediaItem?=null
+ private lateinit var miniElapsed:TextView
+ private lateinit var miniTotal:TextView
  private var sheet:BottomSheetDialog?=null
  private var playerTitle:TextView?=null
  private var playerArtist:TextView?=null
@@ -195,40 +199,26 @@ class MainActivity:AppCompatActivity(){
  private fun open(url:String){if(!Rules.https(url))return;runCatching{startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(url)))}.onFailure{toast("Браузер недоступен")}}
  private fun render(){
   palette();screen=vertical().apply{background=GradientDrawable(GradientDrawable.Orientation.TL_BR,intArrayOf(c(if(dark)"#173440" else "#DCECEB"),bg,c(if(dark)"#101821" else "#F5F7F9")))}
-  val header=horizontal().apply{background=glass(22);setPadding(dp(12),0,dp(4),0)}
-  weight(header,label("MusicDay",21,fg,true))
-  addIcon(header,R.drawable.lucide_search,"Поиск"){searchDialog()}
-  when(tab){
-   "music"->{
-    addIcon(header,R.drawable.lucide_heart,"Открыть избранное"){showFavorites()}
-    addIcon(header,R.drawable.lucide_library,"Источники музыки"){sources()}
-   }
-   "library"->addIcon(header,R.drawable.lucide_plus,"Добавить файлы"){importFiles.launch(arrayOf("audio/*"))}
-   else->addIcon(header,R.drawable.lucide_list,"Жанры и подборки"){genres()}
-  }
-  addIcon(header,R.drawable.lucide_settings,"Настройки"){settings()}
-  wide(screen,header,4)
-  val tabs=horizontal().apply{background=glass(22);setPadding(dp(3),dp(3),dp(3),dp(3))}
+  val header=horizontal().apply{background=glass(19);setPadding(dp(3),dp(2),dp(3),dp(2));contentDescription="Разделы MusicDay"}
+  fun headerAction(v:MaterialButton){header.addView(v,LinearLayout.LayoutParams(0,dp(44),1f))}
   for((key,name,id) in listOf(Triple("music","Музыка",R.drawable.lucide_music),Triple("radio","Радио",R.drawable.lucide_radio),Triple("library","Медиатека",R.drawable.lucide_library))){
-   val v=button(name,id){if(tab!=key){tab=key;query="";artistFilter=null;category="all";render()}}
-   v.textSize=12f;v.maxLines=1
-   if(tab==key){v.backgroundTintList=ColorStateList.valueOf(accent);v.setTextColor(if(dark)bg else Color.WHITE);icon(v,id,if(dark)bg else Color.WHITE,17)}else icon(v,id,muted,17)
-   tabs.addView(v,LinearLayout.LayoutParams(0,dp(43),1f))
+   val v=iconButton(id,name){if(tab!=key){tab=key;resetSearch();category="all";render()}}
+   v.isSelected=tab==key;v.cornerRadius=dp(15)
+   if(tab==key){v.backgroundTintList=ColorStateList.valueOf(accent);icon(v,id,if(dark)bg else Color.WHITE,19)}else icon(v,id,muted,19)
+   headerAction(v)
   }
-  wide(screen,tabs,4)
-  tools=horizontal().apply{setPadding(dp(12),0,dp(4),0)}
-  titleView=label("",15,fg,true).apply{maxLines=1;ellipsize=TextUtils.TruncateAt.END};weight(tools,titleView)
+  header.addView(View(this).apply{setBackgroundColor(if(dark)c("#445D68")else c("#C4D8D8"))},LinearLayout.LayoutParams(dp(1).coerceAtLeast(1),dp(22)))
+  headerAction(iconButton(R.drawable.lucide_search,"Поиск"){searchDialog()})
+  when(tab){
+   "music"->headerAction(iconButton(R.drawable.lucide_heart,"Открыть избранное"){showFavorites()})
+   "radio"->headerAction(iconButton(R.drawable.lucide_list,"Жанры и сортировка радио"){genres()})
+   "library"->headerAction(iconButton(R.drawable.lucide_plus,"Добавить файлы"){importFiles.launch(arrayOf("audio/*"))})
+  }
+  headerAction(iconButton(R.drawable.lucide_more,"Другие действия"){compactActions()})
+  wide(screen,header,2)
+  tools=horizontal().apply{setPadding(dp(9),0,dp(4),0)}
+  titleView=label("",13,fg,true).apply{maxLines=1;ellipsize=TextUtils.TruncateAt.END;minimumHeight=dp(26);gravity=Gravity.CENTER_VERTICAL};weight(tools,titleView)
   resetSearchButton=addIcon(tools,R.drawable.lucide_close,"Сбросить поиск"){resetSearch();load()}.apply{visibility=View.GONE}
-  if(tab=="music")addIcon(tools,R.drawable.lucide_list,"Жанры и подборки"){genres()}
-  if(tab=="library"){
-   addIcon(tools,R.drawable.lucide_play,"Слушать список"){playLibrary(false)}
-   addIcon(tools,R.drawable.lucide_shuffle,"Перемешать список"){playLibrary(true)}
-   if(collection=="folder")addIcon(tools,R.drawable.lucide_refresh,"Обновить папку"){
-    savedFolder()?.let{refreshFolder(it,open=false)}?:chooseFolder()
-   }
-  }
-  if(tab=="radio")addIcon(tools,R.drawable.lucide_list,"Жанры и сортировка радио"){genres()}
-  if(tab!="library")addIcon(tools,R.drawable.lucide_refresh,"Обновить список"){load(true)}
   wide(screen,tools,0)
   if(tab=="library"){
    val actions=horizontal()
@@ -250,7 +240,8 @@ class MainActivity:AppCompatActivity(){
    wide(screen,radioActions,3)
   }
   if(tab=="music"){
-   val languageRow=horizontal().apply{setPadding(dp(6),0,dp(6),0)}
+   val languageRow=horizontal().apply{setPadding(dp(4),0,dp(4),0)}
+   if(provider=="easyapps")languageRow.addView(button("ЗК"){sources()}.apply{textSize=11f;contentDescription="ЗК · источники музыки";setPadding(dp(3),0,dp(3),0)},LinearLayout.LayoutParams(dp(34),dp(36)))
    for((key,name) in MusicLanguage.optionsFor(provider)){
     val item=button(name){selectMusicLanguage(key)}.apply{textSize=12f;maxLines=1;minimumHeight=dp(34);insetTop=0;insetBottom=0}
     if(musicLanguage==key){item.backgroundTintList=ColorStateList.valueOf(accent);item.setTextColor(if(dark)bg else Color.WHITE)}
@@ -265,8 +256,38 @@ class MainActivity:AppCompatActivity(){
    override fun onScrolled(rv:RecyclerView,dx:Int,dy:Int){if(dy>0)maybeLoadMore(rv)}
   })
   val dock=vertical().apply{background=GradientDrawable(GradientDrawable.Orientation.TL_BR,intArrayOf(c(if(dark)"#24495A" else "#FFFFFF"),c(if(dark)"#142E3E" else "#DCEEEB"))).apply{cornerRadius=dp(20).toFloat();setStroke(dp(1).coerceAtLeast(1),c(if(dark)"#52998F" else "#80BDB1"))};elevation=dp(8).toFloat();setPadding(dp(8),dp(5),dp(6),dp(5))}
-  miniProgress=ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal).apply{max=1000;progressTintList=ColorStateList.valueOf(accent);progressBackgroundTintList=ColorStateList.valueOf(if(dark)c("#3E6270")else c("#C0DCD5"))}
-  dock.addView(miniProgress,LinearLayout.LayoutParams(-1,dp(3)).apply{bottomMargin=dp(5)})
+  miniDragging=false;miniGesture=null
+  val timeline=horizontal().apply{setPadding(dp(3),0,dp(3),0)}
+  miniElapsed=label("—",10,muted).apply{gravity=Gravity.END;maxLines=1}
+  miniTotal=label("—",10,muted).apply{maxLines=1}
+  timeline.addView(miniElapsed,LinearLayout.LayoutParams(dp(34),-2))
+  miniSeek=SeekBar(theme()).apply{
+   max=1000;isEnabled=false;contentDescription="Перемотка в мини-плеере";layoutDirection=View.LAYOUT_DIRECTION_LTR
+   setPadding(dp(9),0,dp(9),0)
+   progressTintList=ColorStateList.valueOf(accent)
+   progressBackgroundTintList=ColorStateList.valueOf(if(dark)c("#3E6270")else c("#C0DCD5"))
+   thumbTintList=ColorStateList.valueOf(accent)
+   setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener{
+    override fun onStartTrackingTouch(bar:SeekBar){miniDragging=true;miniGesture=controller?.currentMediaItem}
+    override fun onProgressChanged(bar:SeekBar,value:Int,fromUser:Boolean){
+     if(!fromUser)return
+     val p=controller?:return
+     if(!canMiniSeek(p))return
+     val point=p.duration*value/1000
+     if(miniDragging){if(p.currentMediaItem==miniGesture)miniElapsed.text=Rules.duration(point)}
+     else p.seekTo(point)
+    }
+    override fun onStopTrackingTouch(bar:SeekBar){
+     val item=miniGesture;miniDragging=false;miniGesture=null
+     val p=controller
+     if(item!=null&&p!=null&&p.currentMediaItem==item&&canMiniSeek(p))p.seekTo(p.duration*bar.progress/1000)
+     updatePosition()
+    }
+   })
+  }
+  timeline.addView(miniSeek,LinearLayout.LayoutParams(0,dp(36),1f))
+  timeline.addView(miniTotal,LinearLayout.LayoutParams(dp(34),-2))
+  dock.addView(timeline,LinearLayout.LayoutParams(-1,-2))
   miniBar=horizontal().apply{setPadding(0,0,0,0)}
   miniArt=art(44);miniBar.addView(miniArt);val name=vertical().apply{setPadding(dp(8),0,0,0)}
   miniTitle=label("Нет воспроизведения",14,fg,true).apply{maxLines=1;ellipsize=TextUtils.TruncateAt.END};miniArtist=label("Выберите композицию",11,muted).apply{maxLines=1;ellipsize=TextUtils.TruncateAt.END};wide(name,miniTitle,3);wide(name,miniArtist,0);weight(miniBar,name)
@@ -286,7 +307,9 @@ class MainActivity:AppCompatActivity(){
   pageBusy=true;nextCursor=null;pageProvider="";pageFailed=false;emptyPages=0;visitedPages.clear();displayed=emptyList();adapter?.submitList(emptyList())
   titleView.text=when(t){"music"->if(q.isBlank())when(selectedProvider){"audius"->"Audius";"openverse"->"Openverse";"commons"->"Commons";"jamendo"->"Jamendo";"archive"->"Internet Archive";"soundcloud"->"SoundCloud";"z3"->"Z3.FM · каталог";"pisniua"->"PisniUA · каталог";"muzportal"->"Музпортал · каталог";"zaycev"->"Зайцев.NET · каталог";"ukrtone"->"UKRtone · тест";"easyapps"->"ЗК";else->"Автовыбор"} else q;"radio"->"Интернет-радио";else->when(col){"local"->"Моя музыка";"favorites"->"Избранное";"history"->"История";"folder"->prefs.getString("library_folder_name","Папка")?:"Папка";"downloads"->"Загрузки";else->col.removePrefix("list:")}}
   radioSearchButton?.text=q.ifBlank{"Найти станцию"}
-  resetSearchButton.visibility=if(q.isNotBlank()||artist!=null)View.VISIBLE else View.GONE
+  val filtered=q.isNotBlank()||artist!=null
+  resetSearchButton.visibility=if(filtered)View.VISIBLE else View.GONE
+  tools.visibility=if(filtered||t=="music"&&selectedProvider!="easyapps"||t=="library"&&(col=="folder"||col=="history"||col=="downloads"||col.startsWith("list:")))View.VISIBLE else View.GONE
   showStatus("Загрузка…")
   val pool=if(t=="library")io else network
   catalogWork=pool.submit{
@@ -384,6 +407,22 @@ class MainActivity:AppCompatActivity(){
  }
  private fun field(parent:LinearLayout,hint:String,value:String=""):TextInputEditText{val box=TextInputLayout(theme()).apply{this.hint=hint;boxBackgroundMode=TextInputLayout.BOX_BACKGROUND_OUTLINE;boxStrokeColor=accent;defaultHintTextColor=ColorStateList.valueOf(muted)};val input=TextInputEditText(theme()).apply{setText(value);setSingleLine(true);setTextColor(fg)};box.addView(input);wide(parent,box,8);return input}
  private fun choice(parent:LinearLayout,text:String,id:Int=0,action:()->Unit){wide(parent,button(text,id,action).apply{gravity=Gravity.START or Gravity.CENTER_VERTICAL;setPadding(dp(8),0,dp(8),0);minimumHeight=dp(44);iconPadding=dp(8)},2)}
+ private fun compactActions(){
+  val(d,c)=dialog("Другие действия")
+  if(tab=="music"){
+   choice(c,"Источники музыки",R.drawable.lucide_library){d.dismiss();sources()}
+   choice(c,"Жанры и подборки",R.drawable.lucide_list){d.dismiss();genres()}
+  }
+  if(tab!="library")choice(c,"Обновить список",R.drawable.lucide_refresh){d.dismiss();load(true)}
+  if(tab=="library"){
+   choice(c,"Слушать список",R.drawable.lucide_play){d.dismiss();playLibrary(false)}
+   choice(c,"Перемешать список",R.drawable.lucide_shuffle){d.dismiss();playLibrary(true)}
+   if(collection=="folder")choice(c,"Обновить папку",R.drawable.lucide_refresh){
+    d.dismiss();savedFolder()?.let{refreshFolder(it,open=false)}?:chooseFolder()
+   }
+  }
+  choice(c,"Настройки",R.drawable.lucide_settings){d.dismiss();settings()}
+ }
  private fun searchDialog(){val radio=tab=="radio";val(d,c)=dialog(if(radio)"Поиск радиостанций" else "Поиск");val input=field(c,if(radio)"Название станции" else "Название, исполнитель, альбом",query)
   val historyKey=if(radio)"radio_search_history" else "search_history"
   val recent=runCatching{org.json.JSONArray(prefs.getString(historyKey,"[]"))}.getOrDefault(org.json.JSONArray())
@@ -1032,7 +1071,25 @@ class MainActivity:AppCompatActivity(){
    icon(generationButton,R.drawable.lucide_download,if(allowed)accent else muted)
   }}
  }
- private fun updatePosition(){val p=controller?:return;val duration=p.duration;val pos=p.currentPosition;if(::miniProgress.isInitialized){miniProgress.progress=if(duration>0)(pos*1000/duration).toInt().coerceIn(0,1000)else 0};seek?.isEnabled=duration>0&&p.isCurrentMediaItemSeekable;if(!drag){seek?.progress=if(duration>0)(pos*1000/duration).toInt().coerceIn(0,1000)else 0;timeLabel?.text=if(duration>0)Rules.duration(pos)+" / "+Rules.duration(duration) else if(p.mediaItemCount>0)"Прямой эфир / неизвестная длительность" else "—"}}
+ private fun canMiniSeek(p:MediaController)=p.duration>0&&p.isCurrentMediaItemSeekable&&!p.isCurrentMediaItemLive
+ private fun updatePosition(){
+  val p=controller
+  val duration=p?.duration?:0L
+  val pos=p?.currentPosition?.coerceAtLeast(0L)?:0L
+  val current=p?.currentMediaItem
+  val percent=if(duration>0)(pos.coerceAtMost(duration)*1000/duration).toInt() else 0
+  if(::miniSeek.isInitialized){
+   val enabled=p!=null&&canMiniSeek(p)
+   miniSeek.isEnabled=enabled
+   if(!miniDragging||current!=miniGesture){
+    miniSeek.progress=percent
+    miniElapsed.text=if(duration>0)Rules.duration(pos) else "—"
+   }
+   miniTotal.text=if(duration>0)Rules.duration(duration) else if(p?.isCurrentMediaItemLive==true)"Эфир" else "—"
+  }
+  seek?.isEnabled=p!=null&&duration>0&&p.isCurrentMediaItemSeekable
+  if(!drag){seek?.progress=percent;timeLabel?.text=if(duration>0)Rules.duration(pos)+" / "+Rules.duration(duration) else if((p?.mediaItemCount?:0)>0)"Прямой эфир / неизвестная длительность" else "—"}
+ }
  private inner class Rows:ListAdapter<Track,Rows.Holder>(object:DiffUtil.ItemCallback<Track>(){override fun areItemsTheSame(a:Track,b:Track)=a.id==b.id;override fun areContentsTheSame(a:Track,b:Track)=a==b}){
   inner class Holder(val row:LinearLayout,val img:ImageView,val title:TextView,val artist:TextView,val fav:MaterialButton,val save:MaterialButton,val more:MaterialButton,val attribution:LinearLayout):RecyclerView.ViewHolder(row){
    var artKey:String?=null

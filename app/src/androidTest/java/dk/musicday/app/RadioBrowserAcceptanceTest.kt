@@ -2,7 +2,6 @@ package dk.musicday.app
 
 import android.view.View
 import android.view.ViewGroup
-import android.widget.TextView
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -21,7 +20,7 @@ class RadioBrowserAcceptanceTest {
   ActivityScenario.launch(MainActivity::class.java).use{scenario->
    scenario.onActivity{a->
     fun views()=a.window.decorView.walk().filter{it.isShown}
-    val tab=views().filterIsInstance<TextView>().first{it.text.toString()=="Радио"}
+    val tab=views().first{it.contentDescription=="Радио"}
     assertTrue(tab.performClick())
     for(desc in listOf("Страна радио","Поиск радиостанций","Жанры и сортировка радио"))
      assertTrue(desc,views().any{it.contentDescription==desc&&it.isClickable})

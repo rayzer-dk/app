@@ -129,7 +129,7 @@ class LibraryCollectionsTest {
  }
  private fun tapText(activity:ActivityScenario<MainActivity>,label:String){
   waitFor(activity,"Missing action "+label){root->
-   views(root).firstOrNull{it is TextView&&it.isShown&&it.isClickable&&it.text.toString()==label}?.performClick()==true
+   views(root).firstOrNull{it.isShown&&it.isClickable&&(it.contentDescription==label||it is TextView&&it.text.toString()==label)}?.performClick()==true
   }
  }
  private fun tapTrackHeart(activity:ActivityScenario<MainActivity>,title:String,description:String){

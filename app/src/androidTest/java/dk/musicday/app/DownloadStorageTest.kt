@@ -1,0 +1,49 @@
+package dk.musicday.app
+
+import android.net.Uri
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.filters.SdkSuppress
+import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+
+@RunWith(AndroidJUnit4::class)
+@SdkSuppress(minSdkVersion=29)
+class DownloadStorageTest {
+ @Test fun savesValidatedFileToSharedDownloadsWithoutNetwork(){
+  val i=InstrumentationRegistry.getInstrumentation()
+  val c=i.targetContext
+  val t=EasyAppsCatalog.decode("""[{"id":9990021,"singer":"Fixture","title":"Public MP3 sample","url":"https://labs.easyapps.kz/apps/z3/uk/stream.php?u=fixture"}]""","uk").single()
+  assertTrue(EasyAppsCatalog.publicSameFile(t))
+  val staged=File(c.cacheDir,"musicday-download-test.mp3")
+  val invalid=File(c.cacheDir,"musicday-download-invalid.mp3")
+  val dao=Library.of(c).dao()
+  var exported:Uri?=null
+  try{
+   val resolver=c.contentResolver
+   val bytes=i.context.assets.open("musicday-formats/tone.mp3").use{it.readBytes()}
+   staged.writeBytes(bytes)
+   invalid.writeText("<html>refused</html>")
+   assertNull(Downloads.storeVerified(c,t,Uri.fromFile(invalid),"text/html",invalid.length()))
+   assertNull(dao.track("download:"+t.id))
+   val output=requireNotNull(Downloads.storeVerified(c,t,Uri.fromFile(staged),"application/octet-stream",staged.length()))
+   exported=output
+   assertEquals("media",output.authority)
+   resolver.query(output,arrayOf("_display_name","relative_path"),null,null,null)?.use{cur->
+    assertTrue(cur.moveToFirst())
+    assertTrue(cur.getString(0).endsWith(".mp3"))
+    assertTrue(cur.getString(1).startsWith("Download/MusicDay"))
+   }?:fail("The save did not create a MediaStore row")
+   assertEquals(output.toString(),dao.track("download:"+t.id)?.uri)
+   staged.delete()
+   assertArrayEquals(bytes,resolver.openInputStream(output)?.use{it.readBytes()})
+   assertTrue(Downloads.verifyAudio(c,output))
+  }finally{
+   exported?.let{c.contentResolver.delete(it,null,null)}
+   staged.delete();invalid.delete()
+   Library.of(c).openHelper.writableDatabase.execSQL("DELETE FROM tracks WHERE id = ?",arrayOf("download:"+t.id))
+  }
+ }
+}

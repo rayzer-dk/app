@@ -69,7 +69,7 @@ object Downloads{
   val url=if(t.source=="Jamendo"||ProviderNetworkAdapter.canDownload(t)||UkrToneCatalog.downloadable(t)||EasyAppsCatalog.downloadable(t))t.downloadUrl else t.uri
   val ext=Uri.parse(url).lastPathSegment?.substringAfterLast('.', "audio")?.lowercase()?.takeIf{it in setOf("mp3","ogg","oga","wav","flac","m4a","m4b","opus","aac","mid","midi","mp2","amr","webm","mka")}?: "audio"
   val filename=fileName(t)+(if(same||t.source in setOf("Jamendo","UKRtone"))"mp3" else ext)
-  val request=DownloadManager.Request(Uri.parse(url)).setTitle(t.title).setDescription(t.artist.ifBlank{"MusicDay · "+t.license}).setAllowedOverMetered(!wifiOnly).setAllowedOverRoaming(c.getSharedPreferences("ui",Context.MODE_PRIVATE).getBoolean("roaming_download",false)).addRequestHeader("User-Agent","MusicDay/0.5.5 (Android)").setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED).setDestinationInExternalFilesDir(c,Environment.DIRECTORY_MUSIC,filename)
+  val request=DownloadManager.Request(Uri.parse(url)).setTitle(t.title).setDescription(t.artist.ifBlank{"MusicDay · "+t.license}).setAllowedOverMetered(!wifiOnly).setAllowedOverRoaming(c.getSharedPreferences("ui",Context.MODE_PRIVATE).getBoolean("roaming_download",false)).addRequestHeader("User-Agent","MusicDay/0.5.6 (Android)").setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED).setDestinationInExternalFilesDir(c,Environment.DIRECTORY_MUSIC,filename)
   val id=dm.enqueue(request);p.edit().putString(id.toString(),t.id).apply();return id
  }
  private fun fileName(t:Track)=listOf(t.artist,t.title).filter{it.isNotBlank()}.joinToString(" - ")
@@ -92,6 +92,17 @@ object Downloads{
    output
   }.getOrElse{runCatching{resolver.delete(output,null,null)};null}
  }
+ @Synchronized internal fun storeVerified(c:Context,track:Track,uri:Uri,mime:String,bytes:Long):Uri?{
+  val dao=Library.of(c).dao()
+  val same=EasyAppsCatalog.publicSameFile(track)
+  if(mime.contains("text/html",true)||mime.contains("application/json",true)||(same&&bytes !in 1..64L*1024*1024)||!verifyAudio(c,uri))return null
+  dao.track("download:"+track.id)?.takeIf{it.local}?.let{return Uri.parse(it.uri)}
+  val shared=if(same&&Build.VERSION.SDK_INT>=29)publishMp3(c,uri,track) else null
+  try{
+   dao.remember(track.copy(id="download:"+track.id,uri=(shared?:uri).toString(),source="Офлайн",local=true))
+  }catch(e:Exception){shared?.let{runCatching{c.contentResolver.delete(it,null,null)}};throw e}
+  return shared?:uri
+ }
  @Synchronized fun sync(c:Context):Int{
   val p=state(c);val pending=p.all.filterKeys{it.toLongOrNull()!=null};if(pending.isEmpty())return 0
   val dm=manager(c);val dao=Library.of(c).dao();var count=0
@@ -104,16 +115,10 @@ object Downloads{
       if(uri!=null&&track!=null){
        val mime=dm.getMimeTypeForDownloadedFile(id).orEmpty()
        val bytes=cur.getLong(cur.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR))
-       val same=EasyAppsCatalog.publicSameFile(track)
-       if(!mime.contains("text/html",true)&&!mime.contains("application/json",true)&&(!same||bytes in 1..64L*1024*1024)&&verifyAudio(c,uri)){
-        val existing=dao.track("download:"+track.id)
-        if(existing?.local!=true){
-         val publicUri=if(same&&Build.VERSION.SDK_INT>=29)publishMp3(c,uri,track)else null
-         try{
-          dao.remember(track.copy(id="download:"+track.id,uri=(publicUri?:uri).toString(),source="Офлайн",local=true));count++
-         }catch(e:Exception){publicUri?.let{runCatching{c.contentResolver.delete(it,null,null)}};throw e}
-         if(publicUri!=null)runCatching{dm.remove(id)}
-        }
+       val saved=storeVerified(c,track,uri,mime,bytes)
+       if(saved!=null){
+        count++
+        if(saved!=uri)runCatching{dm.remove(id)}
        }else{dm.remove(id);p.edit().putString("last_error","Источник вернул неподходящий аудиофайл").apply()}
       }
       p.edit().remove(key).apply()
