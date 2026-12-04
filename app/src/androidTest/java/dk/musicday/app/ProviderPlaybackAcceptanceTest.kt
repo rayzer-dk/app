@@ -47,7 +47,11 @@ class ProviderPlaybackAcceptanceTest {
       result.track
      }catch(e:Exception){
       // Report only exception type, never a URL, cookie, credential or token.
-      diagnostics.add(if(e is CatalogHttp)"HTTP "+e.code else e.javaClass.simpleName)
+      diagnostics.add(when(e){
+       is CatalogHttp->"HTTP "+e.code
+       is Z3PublishedAudio.SecureConnectionFailure->e.diagnostic()
+       else->e.javaClass.simpleName
+      })
       null
      }
     }

@@ -37,4 +37,13 @@ class Z3PublishedAudioTest {
   assertFalse(Z3PublishedAudio.mp3Header("audio/mpeg","<html>sorry</html>".toByteArray()))
   assertTrue(Z3PublishedAudio.mp3Header("audio/mpeg",byteArrayOf(255.toByte(),251.toByte(),144.toByte(),0)))
  }
+ @Test fun tlsReportDistinguishesCertificateReasonWithoutIncludingRequest() {
+  val tls=javax.net.ssl.SSLHandshakeException("https://dll.z3.fm/test?session=synthetic")
+  tls.initCause(java.security.cert.CertPathValidatorException("invalid",null,null,-1,
+   java.security.cert.CertPathValidatorException.BasicReason.EXPIRED))
+  val diagnostic=Z3PublishedAudio.SecureConnectionFailure("audio","dll.z3.fm",tls).diagnostic()
+  assertTrue(diagnostic.startsWith("audio dll.z3.fm:"))
+  assertTrue(diagnostic.contains("EXPIRED"))
+  assertFalse(diagnostic.contains("session"))
+ }
 }

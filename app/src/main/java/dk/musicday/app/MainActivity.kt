@@ -757,7 +757,9 @@ class MainActivity:AppCompatActivity(){
     resultBox.removeAllViews()
     playbackDiagnostic=direct.exceptionOrNull()?.let{Catalog.describe(it)}?:inspection?.summary().orEmpty()
     val error=direct.exceptionOrNull()
-    val info=SourcePlaybackStatus.message(t.source,inspection?.reason,(error as? CatalogHttp)?.code,networkError=error!=null)
+    val info=if(error is Z3PublishedAudio.SecureConnectionFailure)
+     "Z3.FM не установил защищённое соединение для этой песни. Шифрование не отключается."
+    else SourcePlaybackStatus.message(t.source,inspection?.reason,(error as? CatalogHttp)?.code,networkError=error!=null)
     wide(resultBox,label(info,13,muted),6)
     if(ProviderNetworkAdapter.hasDownloadCheck(this,t))choice(resultBox,"Проверить скачивание",R.drawable.lucide_download){d.dismiss();requestDownload(t)}
     choice(resultBox,"Найти эту песню в другом источнике",R.drawable.lucide_search){d.dismiss();searchExactAlternative(t)}

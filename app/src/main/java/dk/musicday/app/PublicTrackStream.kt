@@ -95,7 +95,11 @@ internal object PublicTrackStream {
  internal fun resolveInspection(t:Track):Inspection{
   val start=page(t)?:return Inspection(null,"INVALID_TRACK_PAGE")
   val request=Request.Builder().url(start).header("Accept","text/html").header("User-Agent","MusicDay/0.3.3 (Android; https://github.com/rayzer-dk/app)").build()
-  val inspected=CatalogRedirect.execute(client,request,hosts(t)).use{r->
+  val pageResponse=try{CatalogRedirect.execute(client,request,hosts(t))}catch(e:javax.net.ssl.SSLException){
+   if(t.source=="Z3.FM")throw Z3PublishedAudio.SecureConnectionFailure("track-page",start.host,e)
+   throw e
+  }
+  val inspected=pageResponse.use{r->
    if(!r.isSuccessful)throw CatalogHttp(r.code,AudiusNetwork.retryAfter(r.header("Retry-After")))
    val b=r.body?:throw IOException("Пустой ответ источника")
    if(b.contentType()?.subtype?.contains("html")!=true)throw IOException("Ожидалась страница песни")

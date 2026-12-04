@@ -11,6 +11,16 @@ import java.util.concurrent.TimeUnit
 
 /** The exact public Play control can publish a same-track handler instead of an MP3 URL. */
 internal object Z3PublishedAudio {
+ /** Exposes only a fixed phase, known hostname and exception classes, never a request URL. */
+ class SecureConnectionFailure(val phase:String,val host:String,cause:javax.net.ssl.SSLException):
+  IOException("Сбой защищённого соединения Z3.FM",cause) {
+  fun diagnostic():String {
+   val chain=generateSequence<Throwable>(cause){it.cause}.take(6).toList()
+   val cert=chain.filterIsInstance<java.security.cert.CertPathValidatorException>().firstOrNull()
+   return "$phase $host: "+chain.joinToString("/") { it.javaClass.simpleName }+
+    (cert?.reason?.let{" ("+it.toString()+")"} ?: "")
+  }
+ }
  private const val BASIS="z3-public-player-v1"
  private val pageHosts=setOf("z3.fm","m.z3.fm","www.z3.fm")
  private const val cdnHost="dll.z3.fm"
@@ -75,7 +85,10 @@ internal object Z3PublishedAudio {
   repeat(4){
    val request=Request.Builder().url(current).header("Range","bytes=0-63")
     .header("Accept","audio/mpeg,*/*").header("User-Agent","MusicDay (Android)").build()
-   client.newCall(request).execute().use{response->
+   val response=try{client.newCall(request).execute()}catch(e:javax.net.ssl.SSLException){
+    throw SecureConnectionFailure("audio",current.host,e)
+   }
+   response.use{response->
     if(response.code in setOf(301,302,303,307,308)){
      val next=atRedirect(current,response.header("Location"),id)
       ?:throw IOException("Z3.FM перенаправил звук на неподдерживаемый адрес")
