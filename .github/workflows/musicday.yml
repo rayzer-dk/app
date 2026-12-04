@@ -79,6 +79,19 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.11.1'
+      - name: Diagnose Easy Apps connectivity from CI host
+        shell: bash
+        run: |
+          {
+            for pair in 'RU data/popular?page=1' 'UK uk/popular/page/1'; do
+              read -r language path <<< "$pair"
+              printf '%s ' "$language"
+              curl -sS --max-time 15 -o /dev/null \
+                -H 'Accept: application/json' -A 'MusicDay/0.3.8 (Android)' \
+                -w 'status=%{http_code} dns=%{time_namelookup} tcp=%{time_connect} tls=%{time_appconnect} first_byte=%{time_starttransfer} type=%{content_type}\n' \
+                "https://labs.easyapps.kz/apps/z3/$path" || true
+            done
+          } | tee easyapps-ci-host.txt
       - name: Check both real native catalog adapters before starting emulator
         env:
           MUSICDAY_LIVE_CATALOG: '1'
@@ -116,6 +129,7 @@ jobs:
             provider-adapter-test.txt
             easyapps-contract.txt
             easyapps-live.txt
+            easyapps-ci-host.txt
   publish:
     if: github.ref == 'refs/heads/musicday/v0.3.9' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     needs: [build, z3-live]
