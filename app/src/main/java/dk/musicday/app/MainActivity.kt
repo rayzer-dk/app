@@ -63,6 +63,7 @@ class MainActivity:AppCompatActivity(){
  private lateinit var screen:LinearLayout
  private lateinit var tools:LinearLayout
  private lateinit var titleView:TextView
+ private lateinit var resetSearchButton:View
  private lateinit var status:TextView
  private lateinit var recycler:RecyclerView
  private lateinit var miniTitle:TextView
@@ -213,6 +214,7 @@ class MainActivity:AppCompatActivity(){
   wide(screen,tabs,4)
   tools=horizontal().apply{setPadding(dp(12),0,dp(4),0)}
   titleView=label("",15,fg,true).apply{maxLines=1;ellipsize=TextUtils.TruncateAt.END};weight(tools,titleView)
+  resetSearchButton=addIcon(tools,R.drawable.lucide_close,"Сбросить поиск"){resetSearch();load()}.apply{visibility=View.GONE}
   if(tab=="music")addIcon(tools,R.drawable.lucide_list,"Жанры и подборки"){genres()}
   if(tab=="library"){
    addIcon(tools,R.drawable.lucide_play,"Слушать список"){playLibrary(false)}
@@ -262,10 +264,12 @@ class MainActivity:AppCompatActivity(){
   if(android.os.Build.VERSION.SDK_INT>=30){val mask=WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;window.insetsController?.setSystemBarsAppearance(if(dark)0 else mask,mask)}
   artKey="";updatePlayer();load()
  }
+ private fun resetSearch(){query="";artistFilter=null}
  private fun load(force:Boolean=false){
   val token=++generation;catalogWork?.cancel(true);val t=tab;val q=query;val cat=category;val col=collection;val selectedProvider=provider;val language=musicLanguage;val artist=artistFilter
   pageBusy=true;nextCursor=null;pageProvider="";pageFailed=false;emptyPages=0;visitedPages.clear();displayed=emptyList();adapter?.submitList(emptyList())
   titleView.text=when(t){"music"->if(q.isBlank())when(selectedProvider){"audius"->"Audius";"openverse"->"Openverse";"commons"->"Commons";"jamendo"->"Jamendo";"archive"->"Internet Archive";"soundcloud"->"SoundCloud";"z3"->"Z3.FM · каталог";"pisniua"->"PisniUA · каталог";"muzportal"->"Музпортал · каталог";"zaycev"->"Зайцев.NET · каталог";"ukrtone"->"UKRtone · тест";"easyapps"->"ЗК";else->"Автовыбор"} else q;"radio"->if(q.isBlank())"Интернет-радио" else q;else->when(col){"local"->"Моя музыка";"favorites"->"Избранное";"history"->"История";"folder"->prefs.getString("library_folder_name","Папка")?:"Папка";"downloads"->"Загрузки";else->col.removePrefix("list:")}}
+  resetSearchButton.visibility=if(q.isNotBlank()||artist!=null)View.VISIBLE else View.GONE
   showStatus("Загрузка…")
   val pool=if(t=="library")io else network
   catalogWork=pool.submit{
@@ -395,16 +399,16 @@ class MainActivity:AppCompatActivity(){
  }
  private fun sources(){val(d,c)=dialog("Источники музыки")
   wide(c,label("Приоритетные источники",12,muted,true),4)
-  choice(c,"ЗК",if(provider=="easyapps")R.drawable.lucide_check else R.drawable.lucide_music){provider="easyapps";prefs.edit().putString("provider",provider).apply();category="all";d.dismiss();render()}
+  choice(c,"ЗК",if(provider=="easyapps")R.drawable.lucide_check else R.drawable.lucide_music){provider="easyapps";resetSearch();prefs.edit().putString("provider",provider).apply();category="all";d.dismiss();render()}
   for((key,name) in listOf("z3" to "Z3.FM","zaycev" to "Зайцев.NET","ukrtone" to "UKRtone")){
-   choice(c,name+" · веб-каталог",if(key==provider)R.drawable.lucide_check else R.drawable.lucide_music){provider=key;prefs.edit().putString("provider",key).apply();d.dismiss();render()}
+   choice(c,name+" · веб-каталог",if(key==provider)R.drawable.lucide_check else R.drawable.lucide_music){provider=key;resetSearch();prefs.edit().putString("provider",key).apply();d.dismiss();render()}
    choice(c,name+" · открыть сайт",R.drawable.lucide_play){d.dismiss();openWebPlayer(key,WebPlaybackRoute.home(key).orEmpty(),name)}
   }
   wide(c,label("Другие источники воспроизведения",12,muted,true),4)
-  for((key,name) in listOf("auto" to "Общий поиск","audius" to "Audius","openverse" to "Openverse · слушать и скачать","commons" to "Commons · слушать и скачать","jamendo" to "Jamendo","archive" to "Internet Archive · открытые лицензии"))choice(c,name,if(key==provider)R.drawable.lucide_check else R.drawable.lucide_music){provider=key;prefs.edit().putString("provider",key).apply();d.dismiss();load()}
-  choice(c,if(SoundCloudProvider.enabled(this))"SoundCloud" else "Подключить SoundCloud",R.drawable.lucide_music){d.dismiss();if(SoundCloudProvider.enabled(this)){provider="soundcloud";prefs.edit().putString("provider",provider).apply();load()}else soundCloudKeys()}
+  for((key,name) in listOf("auto" to "Общий поиск","audius" to "Audius","openverse" to "Openverse · слушать и скачать","commons" to "Commons · слушать и скачать","jamendo" to "Jamendo","archive" to "Internet Archive · открытые лицензии"))choice(c,name,if(key==provider)R.drawable.lucide_check else R.drawable.lucide_music){provider=key;resetSearch();prefs.edit().putString("provider",key).apply();d.dismiss();load()}
+  choice(c,if(SoundCloudProvider.enabled(this))"SoundCloud" else "Подключить SoundCloud",R.drawable.lucide_music){d.dismiss();if(SoundCloudProvider.enabled(this)){provider="soundcloud";resetSearch();prefs.edit().putString("provider",provider).apply();load()}else soundCloudKeys()}
   wide(c,label("Каталоги",12,muted,true),4)
-  for((key,name) in listOf("pisniua" to "PisniUA","muzportal" to "Музпортал"))choice(c,name,if(key==provider)R.drawable.lucide_check else R.drawable.lucide_search){provider=key;prefs.edit().putString("provider",key).apply();d.dismiss();load()}
+  for((key,name) in listOf("pisniua" to "PisniUA","muzportal" to "Музпортал"))choice(c,name,if(key==provider)R.drawable.lucide_check else R.drawable.lucide_search){provider=key;resetSearch();prefs.edit().putString("provider",key).apply();d.dismiss();load()}
  }
  private fun genres(){val(d,c)=dialog("Жанры и подборки");val modes=if(tab=="radio")listOf("all" to "Популярные станции","pop" to "Поп","rock" to "Рок","jazz" to "Джаз","electronic" to "Электронная","classical" to "Классика")else if(provider=="easyapps")listOf("all" to "Популярное","new" to "Новинки")else listOf("all" to "Популярное","new" to "Новинки","international" to "Зарубежная музыка","rock" to "Рок","jazz" to "Джаз","electronic" to "Электронная","classic" to "Классика")
   for((key,name) in modes)choice(c,name,if(key==category)R.drawable.lucide_check else R.drawable.lucide_music){category=key;artistFilter=null;query="";d.dismiss();load()}
@@ -865,7 +869,9 @@ class MainActivity:AppCompatActivity(){
  }
  private fun selectMusicLanguage(value:String){
   val selected=MusicLanguage.forProvider(provider,value)
-  if(selected==musicLanguage)return
+  val hasSearch=query.isNotBlank()||artistFilter!=null
+  if(selected==musicLanguage&&!hasSearch)return
+  resetSearch()
   prefs.edit().putString("content_language",selected).apply()
   if(category in setOf("ru","uk"))category="all"
   if(tab=="music")render()
