@@ -7,7 +7,7 @@ import org.junit.Test
 class MuzportalPlaybackTest {
  private val page="https://muzportal.net/ru/32635-deewana.html".toHttpUrl()
  private val plain=Track("muzportal:"+page.encodedPath,"Deewana","Shehryar Khan, Hasan Raheem","","Музпортал",sourcePage=page.toString())
- private val card="""<article class="mzk-track-hero" data-id="32635" data-base-title="Deewana" data-base-artist="Shehryar Khan, Hasan Raheem" data-audio-320="/uploads/music/song.mp3"><button data-id="32635" class="mzk-track-play play-btn" aria-label="Слушать"></button></article>"""
+ private val card="""<article class="mzk-track-hero" data-id="32635" data-base-title="Deewana" data-base-artist="Shehryar Khan, Hasan Raheem" data-audio-320="/uploads/music/song.mp3"><button data-id="32635" class="mzk-track-play play-btn" aria-label="Слушать Deewana" title="Слушать трек онлайн"></button></article>"""
 
  @Test fun exactVisiblePlayIsAcceptedButNotDownload(){
   val stream=requireNotNull(PublicMusicCatalog.parseMuzportalStream(plain,card,page))
@@ -24,6 +24,7 @@ class MuzportalPlaybackTest {
     card.replace("Hasan Raheem","Different"),
     card.replace("32635","32636"),
     card.replace("button data-id","button disabled data-id"),
+    card.replace("Слушать Deewana","Скачать Deewana").replace("Слушать трек онлайн","Скачать трек"),
     card.replace("mzk-track-hero","mzk-related"),
     "<main hidden>"+card+"</main>",
     card.replace("data-audio-320","data-base-file"),

@@ -83,7 +83,11 @@ internal object PublicMusicCatalog {
   if(!SearchFusion.exact(t,t.copy(title=hero.attr("data-base-title"),artist=hero.attr("data-base-artist"))))return null
   val play=hero.select("button.mzk-track-play.play-btn[data-id]").singleOrNull()?:return null
   if(play.attr("data-id")!=id||play.hasAttr("disabled")||!visibleWidget(play))return null
-  if(sequenceOf(play.attr("aria-label"),play.attr("title"),play.text()).none{clean(it).lowercase(java.util.Locale.ROOT) in setOf("слушать","слухати","play","listen")})return null
+  val locale=java.util.Locale.ROOT
+  val title=clean(t.title).lowercase(locale)
+  val supportedLabels=setOf("слушать","слухати","play","listen","слушать трек онлайн","слухати трек онлайн",
+   "слушать $title","слухати $title","play $title","listen $title")
+  if(sequenceOf(play.attr("aria-label"),play.attr("title"),play.text()).none{clean(it).lowercase(locale) in supportedLabels})return null
   val url=muzMedia(hero.absUrl("data-audio-320"),page)?:return null
   return t.copy(uri=url.toString(),license="",licenseUrl="",downloadUrl="",playbackBasis=MUZ_BASIS)
  }
