@@ -46,7 +46,7 @@ internal object PublicTrackStream {
    }.firstOrNull()
  }
  private fun value(e:Element?,attr:String="content"):String=e?.attr(attr)?.takeIf{it.isNotBlank()}?:e?.text().orEmpty()
- internal data class Inspection(val track:Track?,val reason:String,val recordings:Int=0,val audioElements:Int=0,val audioSources:Int=0){
+ internal data class Inspection(val track:Track?,val reason:String,val recordings:Int=0,val audioElements:Int=0,val audioSources:Int=0,val z3Play:HttpUrl?=null){
   fun summary()=reason+" [recordings="+recordings+", audio="+audioElements+", sources="+audioSources+"]"
  }
  internal fun inspect(t:Track,html:String,url:String):Inspection{
@@ -85,6 +85,9 @@ internal object PublicTrackStream {
    val direct=publicCandidate?:if(!matched)publicHeadingLink(t,doc) else null
    if(direct!=null)return outcome(publicTrack(t,direct),"PUBLIC_LISTEN_LINK")
   }
+  if(!publicConflict) Z3PublishedAudio.published(t,doc)?.let{
+   return outcome(null,"PUBLIC_Z3_PLAY_HANDLER").copy(z3Play=it)
+  }
   return outcome(null,when{audioSources==0->"NO_HTML_AUDIO_SOURCE";scopes.isEmpty()->"NO_TRACK_METADATA_SCOPE";!matched->"TRACK_METADATA_MISMATCH";!licensed->"NO_CONFIRMED_NATIVE_PERMISSION";else->"NO_SUPPORTED_SAME_PROVIDER_AUDIO"})
  }
  internal fun parse(t:Track,html:String,url:String):Track?=inspect(t,html,url).track
@@ -92,7 +95,7 @@ internal object PublicTrackStream {
  internal fun resolveInspection(t:Track):Inspection{
   val start=page(t)?:return Inspection(null,"INVALID_TRACK_PAGE")
   val request=Request.Builder().url(start).header("Accept","text/html").header("User-Agent","MusicDay/0.3.3 (Android; https://github.com/rayzer-dk/app)").build()
-  return CatalogRedirect.execute(client,request,hosts(t)).use{r->
+  val inspected=CatalogRedirect.execute(client,request,hosts(t)).use{r->
    if(!r.isSuccessful)throw CatalogHttp(r.code,AudiusNetwork.retryAfter(r.header("Retry-After")))
    val b=r.body?:throw IOException("Пустой ответ источника")
    if(b.contentType()?.subtype?.contains("html")!=true)throw IOException("Ожидалась страница песни")
@@ -100,5 +103,7 @@ internal object PublicTrackStream {
    if(input.request(2_000_001L))throw IOException("Слишком большая страница")
    inspect(t,input.readString(b.contentType()?.charset(Charsets.UTF_8)?:Charsets.UTF_8),r.request.url.toString())
   }
+  val handler=inspected.z3Play?:return inspected
+  return inspected.copy(track=Z3PublishedAudio.checkedTrack(t,handler),reason="PUBLIC_Z3_MP3_VERIFIED",z3Play=null)
  }
 }

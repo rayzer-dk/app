@@ -1,0 +1,40 @@
+package dk.musicday.app
+
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import org.junit.Assert.*
+import org.junit.Test
+
+class Z3PublishedAudioTest {
+ private val song=Track("z3:123456","Song","Artist","","Z3.FM",sourcePage="https://m.z3.fm/song/123456")
+ private val mobile="""<a class="song-control-play" data-id="123456" data-artist="Artist" data-title="Song" data-url="/download/123456">Слушать</a>"""
+ private val desktop="""<main><h1>Artist</h1><h2>Song</h2><span id="SongView" class="song-play" itemprop="audio" data-sid="123456" data-url="/download/123456">Слушать</span></main>"""
+ @Test fun recognizesExactPublicPlayControlButDoesNotGrantPlaybackOrDownloadBeforeProbe(){
+  for(markup in listOf(mobile,desktop)){
+   val r=PublicTrackStream.inspect(song,markup,song.sourcePage)
+   assertEquals("PUBLIC_Z3_PLAY_HANDLER",r.reason)
+   assertEquals("https://m.z3.fm/download/123456",r.z3Play.toString())
+   assertNull(r.track)
+  }
+  for(markup in listOf(mobile+mobile,mobile.replace("Artist","Other"),mobile.replace("Song","Other"),
+   mobile.replace("song-control-play","song-control-download"),"<section hidden>"+mobile+"</section>",
+   mobile.replace("/download/123456","/download/789"),mobile.replace("/download/123456","https://invalid.example/download/123456"),
+   mobile.replace("/download/123456","/download/123456?session=example"))){
+   assertNull(PublicTrackStream.inspect(song,markup,song.sourcePage).z3Play)
+  }
+ }
+ @Test fun redirectsStayWithExactHandlerOrPublishedHttpsCdn(){
+  val start="https://z3.fm/download/123456".toHttpUrl()
+  assertNotNull(Z3PublishedAudio.atRedirect(start,"https://m.z3.fm/download/123456","123456"))
+  assertNotNull(Z3PublishedAudio.atRedirect(start,"https://dll.z3.fm/media/track.mp3","123456"))
+  for(location in listOf("/download/789","http://dll.z3.fm/a.mp3","https://example.net/a.mp3",
+   "https://dll.z3.fm:8443/a.mp3","https://dll.z3.fm/a.html","https://user@dll.z3.fm/a.mp3"))
+   assertNull(Z3PublishedAudio.atRedirect(start,location,"123456"))
+ }
+ @Test fun htmlErrorBodyNeverPassesAsAudio(){
+  val id3=ByteArray(12).apply{this[0]=73;this[1]=68;this[2]=51}
+  assertTrue(Z3PublishedAudio.mp3Header("audio/mpeg",id3))
+  assertFalse(Z3PublishedAudio.mp3Header("text/html",id3))
+  assertFalse(Z3PublishedAudio.mp3Header("audio/mpeg","<html>sorry</html>".toByteArray()))
+  assertTrue(Z3PublishedAudio.mp3Header("audio/mpeg",byteArrayOf(255.toByte(),251.toByte(),144.toByte(),0)))
+ }
+}

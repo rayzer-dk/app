@@ -1,0 +1,99 @@
+package dk.musicday.app
+
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.jsoup.nodes.Document
+import org.jsoup.nodes.Element
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+
+/** The exact public Play control can publish a same-track handler instead of an MP3 URL. */
+internal object Z3PublishedAudio {
+ private const val BASIS="z3-public-player-v1"
+ private val pageHosts=setOf("z3.fm","m.z3.fm","www.z3.fm")
+ private const val cdnHost="dll.z3.fm"
+ private val client=OkHttpClient.Builder().connectTimeout(5,TimeUnit.SECONDS).readTimeout(7,TimeUnit.SECONDS)
+  .callTimeout(9,TimeUnit.SECONDS).followRedirects(false).followSslRedirects(false).build()
+ private val pagePath=Regex("/song/([0-9]{1,14})/?")
+ private val routePath=Regex("/download/([0-9]{1,14})/?")
+ private fun safe(url:HttpUrl)=url.isHttps&&url.port==443&&url.username.isEmpty()&&url.password.isEmpty()&&url.fragment==null
+ fun route(raw:String):HttpUrl?=raw.toHttpUrlOrNull()?.takeIf{
+  safe(it)&&it.host in pageHosts&&it.querySize==0&&routePath.matches(it.encodedPath)
+ }
+ private fun songId(t:Track)=PublicTrackStream.page(t)?.takeIf{t.source=="Z3.FM"}?.let{pagePath.matchEntire(it.encodedPath)?.groupValues?.get(1)}
+ private fun routeId(u:HttpUrl)=routePath.matchEntire(u.encodedPath)?.groupValues?.get(1)
+ private fun visible(e:Element)=generateSequence(e){it.parent()}.none{
+  it.hasAttr("hidden")||it.hasAttr("disabled")||it.attr("aria-hidden").equals("true",true)||
+   it.attr("style").replace(Regex("\\s+"),"").contains("display:none",true)
+ }
+ internal fun published(t:Track,doc:Document):HttpUrl? {
+  val id=songId(t)?:return null
+  val mobile=doc.select("a.song-control-play[data-id][data-artist][data-title][data-url]").filter{e->
+   e.attr("data-id")==id&&visible(e)&&SearchFusion.exact(t,t.copy(artist=e.attr("data-artist"),title=e.attr("data-title")))
+  }
+  val artist=doc.select("h1").singleOrNull()
+  val title=doc.select("h2").singleOrNull{h->artist!=null&&SearchFusion.exact(t,t.copy(artist=artist.text(),title=h.text()))}
+  val desktop=if(title==null)emptyList() else doc.select("#SongView.song-play[itemprop=audio][data-sid][data-url]")
+   .filter{visible(it)&&it.attr("data-sid")==id}
+  val widgets=(mobile+desktop)
+  return widgets.singleOrNull()?.let{route(it.absUrl("data-url"))}?.takeIf{routeId(it)==id}
+ }
+ internal fun atRedirect(from:HttpUrl,location:String?,id:String):HttpUrl? {
+  val next=location?.let(from::resolve)?.takeIf(::safe)?:return null
+  return next.takeIf{
+   if(it.host in pageHosts)route(it.toString())!=null&&routeId(it)==id
+   else it.host==cdnHost&&it.encodedPath.endsWith(".mp3",true)&&it.toString().length<=2048
+  }
+ }
+ internal fun mp3Header(contentType:String,bytes:ByteArray):Boolean {
+  val type=contentType.substringBefore(';').trim().lowercase(java.util.Locale.ROOT)
+  if(type !in setOf("audio/mpeg","audio/mp3","audio/x-mp3","application/octet-stream")||bytes.size<4)return false
+  if(bytes[0]==73.toByte()&&bytes[1]==68.toByte()&&bytes[2]==51.toByte())return bytes.size>=10
+  val word=((bytes[0].toInt() and 255) shl 24) or ((bytes[1].toInt() and 255) shl 16) or ((bytes[2].toInt() and 255) shl 8) or (bytes[3].toInt() and 255)
+  return (word ushr 21)==0x7ff&&(word ushr 19 and 3)!=1&&(word ushr 17 and 3)==1&&
+   (word ushr 12 and 15) in 1..14&&(word ushr 10 and 3)!=3
+ }
+ fun playable(t:Track)=t.playbackBasis==BASIS&&songId(t)?.let{id->route(t.uri)?.let{routeId(it)==id}}==true
+ fun checkedTrack(t:Track,handler:HttpUrl):Track {
+  require(songId(t)!=null&&songId(t)==routeId(handler))
+  resolve(handler)
+  // Persist the published Play handler only. Never persist CDN query values.
+  return t.copy(uri=handler.toString(),downloadUrl="",license="",licenseUrl="",playbackBasis=BASIS)
+ }
+
+ private data class Recent(val route:HttpUrl,val final:HttpUrl,val until:Long)
+ @Volatile private var recent:Recent?=null
+ fun resolve(handler:HttpUrl):HttpUrl {
+  val start=route(handler.toString())?:throw IOException("Неверная ссылка воспроизведения Z3.FM")
+  val id=routeId(start)?:throw IOException("Неизвестный трек Z3.FM")
+  val now=System.nanoTime()
+  recent?.takeIf{it.route==start&&now-it.until<0}?.let{return it.final}
+  var current=start
+  val visited=mutableSetOf(current)
+  repeat(4){
+   val request=Request.Builder().url(current).header("Range","bytes=0-63")
+    .header("Accept","audio/mpeg,*/*").header("User-Agent","MusicDay (Android)").build()
+   client.newCall(request).execute().use{response->
+    if(response.code in setOf(301,302,303,307,308)){
+     val next=atRedirect(current,response.header("Location"),id)
+      ?:throw IOException("Z3.FM перенаправил звук на неподдерживаемый адрес")
+     if(!visited.add(next))throw IOException("Циклическое перенаправление Z3.FM")
+     current=next
+    }else{
+     if(!response.isSuccessful)throw CatalogHttp(response.code,AudiusNetwork.retryAfter(response.header("Retry-After")))
+     val body=response.body?:throw IOException("Z3.FM вернул пустой ответ")
+     val stream=body.byteStream()
+     val bytes=ByteArray(64);var size=0
+     while(size<bytes.size){val n=stream.read(bytes,size,bytes.size-size);if(n<=0)break;size+=n}
+     if(!mp3Header(response.header("Content-Type").orEmpty(),bytes.copyOf(size)))
+      throw IOException("Z3.FM вернул не MP3")
+     recent=Recent(start,current,System.nanoTime()+TimeUnit.SECONDS.toNanos(20))
+     return current
+    }
+   }
+  }
+  throw IOException("Слишком много перенаправлений Z3.FM")
+ }
+}
