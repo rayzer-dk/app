@@ -129,9 +129,6 @@ class MainActivity:AppCompatActivity(){
   }
  }
  private val progress=object:Runnable{override fun run(){if(!visible)return;updatePosition();if(controller?.isPlaying==true)ui.postDelayed(this,1000)}}
- private val webPlayer=registerForActivityResult(ActivityResultContracts.StartActivityForResult()){result->
-  if(result.resultCode==RESULT_OK&&result.data?.getBooleanExtra("z3_catalog_imported",false)==true){provider="z3";tab="music";category="all";query="";artistFilter=null;prefs.edit().putString("provider",provider).apply();render()}
- }
  private val folderPicker=registerForActivityResult(ActivityResultContracts.OpenDocumentTree()){tree->
   if(tree!=null){
    val allowed=runCatching{contentResolver.takePersistableUriPermission(tree,Intent.FLAG_GRANT_READ_URI_PERMISSION);LocalFolderCatalog.canRead(this,tree)}.getOrDefault(false)
@@ -458,8 +455,7 @@ class MainActivity:AppCompatActivity(){
   wide(c,label("Приоритетные источники",12,muted,true),4)
   choice(c,"ЗК",if(provider=="easyapps")R.drawable.lucide_check else R.drawable.lucide_music){provider="easyapps";resetSearch();prefs.edit().putString("provider",provider).apply();category="all";d.dismiss();render()}
   for((key,name) in listOf("z3" to "Z3.FM","zaycev" to "Зайцев.NET","ukrtone" to "UKRtone")){
-   choice(c,name+" · веб-каталог",if(key==provider)R.drawable.lucide_check else R.drawable.lucide_music){provider=key;resetSearch();prefs.edit().putString("provider",key).apply();d.dismiss();render()}
-   choice(c,name+" · открыть сайт",R.drawable.lucide_play){d.dismiss();openWebPlayer(key,WebPlaybackRoute.home(key).orEmpty(),name)}
+   choice(c,name+" · каталог",if(key==provider)R.drawable.lucide_check else R.drawable.lucide_music){provider=key;resetSearch();prefs.edit().putString("provider",key).apply();d.dismiss();render()}
   }
   wide(c,label("Другие источники воспроизведения",12,muted,true),4)
   for((key,name) in listOf("auto" to "Общий поиск","audius" to "Audius","openverse" to "Openverse · слушать и скачать","commons" to "Commons · слушать и скачать","jamendo" to "Jamendo","archive" to "Internet Archive · открытые лицензии"))choice(c,name,if(key==provider)R.drawable.lucide_check else R.drawable.lucide_music){provider=key;resetSearch();prefs.edit().putString("provider",key).apply();d.dismiss();load()}
@@ -666,23 +662,13 @@ class MainActivity:AppCompatActivity(){
    }
   }
  }
- private fun openWebPlayer(site:String,url:String,title:String){
-  val target=WebPlaybackRoute.trusted(url,site)?:run{toast("Недопустимый адрес источника");return}
-  alternativeRequest++;controller?.pause()
-  runCatching{webPlayer.launch(Intent(this,WebPlayerActivity::class.java).putExtra("site",site).putExtra("url",target.toString()).putExtra("title",title))}.onFailure{toast("Не удалось открыть встроенный плеер")}
- }
- private fun openTrackWeb(t:Track):Boolean{
-  val site=WebPlaybackRoute.key(t.source)?:return false
-  val target=WebPlaybackRoute.trackPage(t)?:return false
-  openWebPlayer(site,target,listOf(t.artist,t.title).filter{it.isNotBlank()}.joinToString(" — "));return true
- }
  private fun findInPlayableSources(t:Track){
   if(WebPlaybackRoute.key(t.source)!=null){checkSelectedSource(t);return}
   val token=++alternativeRequest
   val(d,c)=dialog(t.title)
   wide(c,label(t.artist,14,muted),4)
   val resultBox=vertical();wide(c,resultBox,4)
-  wide(resultBox,label(if(PublicTrackStream.supports(t))"Проверяем аудиопоток на странице песни…" else "Ищем ту же композицию в источниках воспроизведения…",13,muted),6)
+  wide(resultBox,label(if(PublicTrackStream.supports(t))"Проверяем прямое аудио…" else "Ищем ту же композицию в источниках воспроизведения…",13,muted),6)
   network.execute{
    val direct=if(PublicTrackStream.supports(t))runCatching{PublicTrackStream.resolve(t)} else Result.success(null)
    val resolved=direct.getOrNull()
@@ -704,7 +690,6 @@ class MainActivity:AppCompatActivity(){
      }
     }.onFailure{wide(resultBox,label("Поиск недоступен: "+Catalog.describe(it),13,muted),6)}
     if(PublicTrackStream.supports(t)){val problem=direct.exceptionOrNull()?.let{Catalog.describe(it)}?: "Нет явно разрешённого HTML-аудиопотока на странице песни";wide(resultBox,label(problem,12,muted),4)}
-    if(WebPlaybackRoute.trackPage(t)!=null)choice(resultBox,"Открыть сайт источника",R.drawable.lucide_external){d.dismiss();openTrackWeb(t)}
     choice(resultBox,"Повторить поиск",R.drawable.lucide_refresh){d.dismiss();findInPlayableSources(t)}
    }
   }
@@ -744,9 +729,8 @@ class MainActivity:AppCompatActivity(){
     if(resolved!=null&&Rules.playable(resolved)&&resolved.source==t.source&&SearchFusion.exact(t,resolved)){d.dismiss();displayed=displayed.map{if(it.id==resolved.id)resolved.copy(favorite=it.favorite)else it};adapter?.submitList(displayed);playResolved(resolved);return@post}
     resultBox.removeAllViews()
     playbackDiagnostic=direct.exceptionOrNull()?.let{Catalog.describe(it)}?:inspection?.summary().orEmpty()
-    wide(resultBox,label("Источник не предоставил аудио. Можно открыть песню на сайте.",13,muted),6)
-    if(WebPlaybackRoute.trackPage(t)!=null)choice(resultBox,"Открыть штатный плеер "+t.source,R.drawable.lucide_external){d.dismiss();openTrackWeb(t)}
-     choice(resultBox,"Скачать",R.drawable.lucide_download){d.dismiss();requestDownload(resolved?:t)}
+    wide(resultBox,label("Источник не предоставил прямой аудиопоток для MusicDay.",13,muted),6)
+    if(resolved!=null&&Rules.canSave(resolved))choice(resultBox,"Скачать",R.drawable.lucide_download){d.dismiss();requestDownload(resolved)}
     choice(resultBox,"Найти эту песню в другом источнике",R.drawable.lucide_search){d.dismiss();searchExactAlternative(t)}
     choice(resultBox,"Повторить проверку "+t.source,R.drawable.lucide_refresh){d.dismiss();checkSelectedSource(t)}
    }
@@ -771,10 +755,9 @@ class MainActivity:AppCompatActivity(){
   }
   choice(c,if(t.favorite)"Убрать из избранного" else "В избранное",R.drawable.lucide_heart){d.dismiss();favorite(t)}
   val page=WebPlaybackRoute.trackPage(t)
-  if(page!=null)choice(c,"Открыть сайт "+t.source,R.drawable.lucide_external){d.dismiss();openTrackWeb(t)}
   val downloadable=Rules.canSave(t)
-  val canCheckDownload=t.source in setOf("Z3.FM","Зайцев.NET","UKRtone")&&page!=null
-  if(downloadable||canCheckDownload||t.source=="Easy Apps")choice(c,"Скачать",R.drawable.lucide_download){d.dismiss();requestDownload(t)}
+  val canCheckDownload=page!=null&&(t.source=="UKRtone"||WebPlaybackRoute.key(t.source)?.let{ProviderNetworkAdapter.configuredEndpoint(this,it)!=null}==true)
+  if(downloadable||canCheckDownload)choice(c,"Скачать",R.drawable.lucide_download){d.dismiss();requestDownload(t)}
   choice(c,"Добавить в плейлист",R.drawable.lucide_list){d.dismiss();pickPlaylist(t)}
   if(tab=="library"&&collection.startsWith("list:")){
    val name=collection.removePrefix("list:")
