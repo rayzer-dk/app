@@ -174,7 +174,10 @@ class MainActivity:AppCompatActivity(){
   weight(header,label("MusicDay",21,fg,true))
   addIcon(header,R.drawable.lucide_search,"Поиск"){searchDialog()}
   when(tab){
-   "music"->addIcon(header,R.drawable.lucide_library,"Источники музыки"){sources()}
+   "music"->{
+    addIcon(header,R.drawable.lucide_heart,"Открыть избранное"){showFavorites()}
+    addIcon(header,R.drawable.lucide_library,"Источники музыки"){sources()}
+   }
    "library"->addIcon(header,R.drawable.lucide_plus,"Добавить файлы"){importFiles.launch(arrayOf("audio/*"))}
    else->addIcon(header,R.drawable.lucide_list,"Жанры и подборки"){genres()}
   }
@@ -191,12 +194,17 @@ class MainActivity:AppCompatActivity(){
   tools=horizontal().apply{setPadding(dp(12),0,dp(4),0)}
   titleView=label("",15,fg,true);weight(tools,titleView)
   if(tab=="music")addIcon(tools,R.drawable.lucide_list,"Жанры и подборки"){genres()}
+  if(tab=="library"){
+   addIcon(tools,R.drawable.lucide_play,"Слушать список"){playLibrary(false)}
+   addIcon(tools,R.drawable.lucide_shuffle,"Перемешать список"){playLibrary(true)}
+  }
   if(tab!="library")addIcon(tools,R.drawable.lucide_refresh,"Обновить список"){load(true)}
   wide(screen,tools,0)
   if(tab=="library"){
    val actions=horizontal()
-   weight(actions,button("Избранное",if(collection=="favorites")R.drawable.heart_filled else R.drawable.lucide_heart){showFavorites()})
-   weight(actions,button("Плейлисты",R.drawable.lucide_list){libraryMenu()})
+   libraryChip(actions,"Избранное",if(collection=="favorites")R.drawable.heart_filled else R.drawable.lucide_heart,collection=="favorites"){showFavorites()}
+   libraryChip(actions,"Моя музыка",R.drawable.lucide_music,collection=="local"){openCollection("local")}
+   libraryChip(actions,"Плейлисты",R.drawable.lucide_list,collection.startsWith("list:")){libraryMenu()}
    wide(screen,actions,0)
   }
   if(tab=="music"){
@@ -372,7 +380,19 @@ class MainActivity:AppCompatActivity(){
   for((key,name) in modes)choice(c,name,if(key==category)R.drawable.lucide_check else R.drawable.lucide_music){category=key;artistFilter=null;query="";d.dismiss();load()}
   if(tab=="radio"){wide(c,label("Страны",12,muted,true),4);for((code,name) in listOf("DK" to "Дания","UA" to "Украина","DE" to "Германия","PL" to "Польша","GB" to "Великобритания","US" to "США","RU" to "Россия"))choice(c,name,R.drawable.lucide_radio){category="country:"+code;query="";d.dismiss();load()};choice(c,"Зайцев.FM · найти станции",R.drawable.lucide_radio){query="Zaycev";category="all";d.dismiss();load()}}
  }
- private fun showFavorites(){tab="library";collection="favorites";query="";artistFilter=null;category="all";render()}
+ private fun libraryChip(row:LinearLayout,name:String,id:Int,active:Boolean,action:()->Unit){
+  val item=button(name,id,action).apply{textSize=11f;maxLines=1;minimumHeight=dp(42)}
+  icon(item,id,if(active)accent else muted,16)
+  if(active){item.backgroundTintList=ColorStateList.valueOf(if(dark)0x3361D39C else 0x19087F4F);item.isSelected=true}
+  weight(row,item)
+ }
+ private fun openCollection(key:String){tab="library";collection=key;query="";artistFilter=null;category="all";render()}
+ private fun showFavorites(){openCollection("favorites")}
+ private fun playLibrary(shuffle:Boolean){
+  val eligible=displayed.filter{Rules.playable(it)}
+  if(eligible.isEmpty()){toast("В списке нет доступных для воспроизведения треков");return}
+  playResolved(if(shuffle)eligible.random()else eligible.first(),shuffle)
+ }
  private fun libraryMenu(){val(d,c)=dialog("Медиатека")
   for((key,name,id) in listOf(Triple("local","Моя музыка",R.drawable.lucide_music),Triple("favorites","Избранное",R.drawable.lucide_heart),Triple("history","История",R.drawable.lucide_clock),Triple("downloads","Загрузки",R.drawable.lucide_download)))choice(c,name,id){collection=key;query="";d.dismiss();load()}
   choice(c,"Импортировать скачанные аудиофайлы",R.drawable.lucide_plus){d.dismiss();importFiles.launch(arrayOf("audio/*"))}
@@ -571,8 +591,8 @@ class MainActivity:AppCompatActivity(){
   }
  }
  private fun play(t:Track){if(t.source=="Easy Apps"&&!Rules.playable(t)){val(d,c)=dialog(t.title);wide(c,label("Сервер не предоставил поддерживаемый аудиопоток",13,muted),6);choice(c,"Найти эту песню в другом источнике",R.drawable.lucide_search){d.dismiss();searchExactAlternative(t)};choice(c,"Обновить каталог",R.drawable.lucide_refresh){d.dismiss();load(true)};return};if(!Rules.playable(t)){findInPlayableSources(t);return};playResolved(t)}
- private fun playResolved(t:Track){alternativeRequest++;if(t.id!=controller?.currentMediaItem?.mediaId)lastAlternativeId="";if(!Rules.playable(t)){toast("Аудиопоток недоступен");return};val p=controller?:run{toast("Подключение плеера");return};val list=if(displayed.any{it.id==t.id})displayed.map{if(it.id==t.id)t else it}.filter{Rules.playable(it)} else listOf(t);val index=list.indexOfFirst{it.id==t.id}.coerceAtLeast(0);val playRequest=alternativeRequest
-  io.execute{val result=runCatching{list.forEach{dao.remember(it)};dao.played(t.id,System.currentTimeMillis())};ui.post{if(!visible||controller!==p||playRequest!=alternativeRequest)return@post;result.onSuccess{p.setMediaItems(list.map{it.media()},index,0);p.prepare();p.play()}.onFailure{toast("Не удалось открыть очередь")}}}
+ private fun playResolved(t:Track,shuffle:Boolean?=null){alternativeRequest++;if(t.id!=controller?.currentMediaItem?.mediaId)lastAlternativeId="";if(!Rules.playable(t)){toast("Аудиопоток недоступен");return};val p=controller?:run{toast("Подключение плеера");return};val list=if(displayed.any{it.id==t.id})displayed.map{if(it.id==t.id)t else it}.filter{Rules.playable(it)} else listOf(t);val index=list.indexOfFirst{it.id==t.id}.coerceAtLeast(0);val playRequest=alternativeRequest
+  io.execute{val result=runCatching{list.forEach{dao.remember(it)};dao.played(t.id,System.currentTimeMillis())};ui.post{if(!visible||controller!==p||playRequest!=alternativeRequest)return@post;result.onSuccess{if(shuffle!=null)p.shuffleModeEnabled=shuffle;p.setMediaItems(list.map{it.media()},index,0);p.prepare();p.play()}.onFailure{toast("Не удалось открыть очередь")}}}
  }
  private fun toggle(){alternativeRequest++;val p=controller?:return;if(p.playWhenReady)p.pause() else{if(p.mediaItemCount>0&&p.playbackState==Player.STATE_IDLE)p.prepare();p.play()}}
  private fun favoriteIcon(button:MaterialButton,selected:Boolean){
