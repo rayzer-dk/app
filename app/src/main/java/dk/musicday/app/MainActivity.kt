@@ -355,9 +355,53 @@ class MainActivity:AppCompatActivity(){
  private fun libraryMenu(){val(d,c)=dialog("Медиатека")
   for((key,name,id) in listOf(Triple("local","Моя музыка",R.drawable.lucide_music),Triple("favorites","Избранное",R.drawable.lucide_heart),Triple("history","История",R.drawable.lucide_clock),Triple("downloads","Загрузки",R.drawable.lucide_download)))choice(c,name,id){collection=key;query="";d.dismiss();load()}
   choice(c,"Импортировать скачанные аудиофайлы",R.drawable.lucide_plus){d.dismiss();importFiles.launch(arrayOf("audio/*"))}
+  choice(c,"Активные загрузки",R.drawable.lucide_download){d.dismiss();activeDownloads()}
   choice(c,"Системные загрузки",R.drawable.lucide_download){runCatching{startActivity(Intent(android.app.DownloadManager.ACTION_VIEW_DOWNLOADS))}.onFailure{toast("Список загрузок недоступен")}}
   choice(c,"Создать плейлист",R.drawable.lucide_plus){d.dismiss();newPlaylist()}
   io.execute{val lists=dao.playlists();ui.post{if(d.isShowing)lists.forEach{p->choice(c,p.name,R.drawable.lucide_list){collection="list:"+p.name;query="";d.dismiss();load()}}}}
+ }
+ private fun activeDownloads(){
+  val(d,c)=dialog("Активные загрузки")
+  val rows=vertical();wide(c,rows,4)
+  wide(rows,label("Загрузка списка…",13,muted),4)
+  var last:List<Downloads.Active>?=null
+  val refresh=object:Runnable{
+   override fun run(){
+    if(!visible||isDestroyed||!d.isShowing)return
+    io.execute{
+     val result=runCatching{Downloads.active(applicationContext)}
+     ui.post{
+      if(!visible||isDestroyed||!d.isShowing)return@post
+      result.onSuccess{items->
+       if(items!=last){
+        last=items;rows.removeAllViews()
+        if(items.isEmpty())wide(rows,label("Нет активных загрузок",14,muted),4)
+        for(item in items){
+         val line=horizontal();weight(line,label(item.title.ifBlank{"Аудиофайл"},14,fg,true))
+         addIcon(line,R.drawable.lucide_close,"Отменить загрузку"){
+          io.execute{
+           val canceled=runCatching{Downloads.cancel(applicationContext,item.id)}.getOrDefault(false)
+           ui.post{if(d.isShowing)toast(if(canceled)"Загрузка отменена" else "Загрузка уже завершилась или недоступна")}
+          }
+         }
+         wide(rows,line,4)
+         val state=when(item.status){android.app.DownloadManager.STATUS_RUNNING->"Скачивание";android.app.DownloadManager.STATUS_PAUSED->"Ожидание сети";else->"В очереди"}
+         val percent=item.percent
+         wide(rows,label(state+(percent?.let{" · "+it+"%"}?:""),12,muted),2)
+         val bar=ProgressBar(this@MainActivity,null,android.R.attr.progressBarStyleHorizontal).apply{
+          max=100;isIndeterminate=percent==null;if(percent!=null)progress=percent
+         }
+         wide(rows,bar,8)
+        }
+       }
+      }.onFailure{last=null;rows.removeAllViews();wide(rows,label("Не удалось получить состояние загрузок",13,muted),4)}
+      // Only poll while the download sheet is visible; no global periodic requests.
+      ui.postDelayed(this,1500)
+     }
+    }
+   }
+  }
+  refresh.run()
  }
  private fun newPlaylist(track:Track?=null){val(d,c)=dialog("Новый плейлист");val input=field(c,"Название")
   choice(c,"Сохранить",R.drawable.lucide_check){val name=input.text?.toString()?.trim().orEmpty().take(80);if(name.isBlank()){input.error="Введите название";return@choice};io.execute{if(track==null)dao.playlist(Playlist(name))else dao.add(name,track);ui.post{if(!isDestroyed){d.dismiss();toast("Плейлист сохранён");if(tab=="library")load()}}}}

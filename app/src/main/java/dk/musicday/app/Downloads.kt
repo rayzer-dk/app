@@ -9,6 +9,39 @@ import java.util.UUID
 object Downloads{
  private fun state(c:Context)=c.getSharedPreferences("downloads",Context.MODE_PRIVATE)
  private fun manager(c:Context)=c.getSystemService(DownloadManager::class.java)
+ internal data class Active(val id:Long,val title:String,val status:Int,val bytes:Long,val total:Long){
+  val percent:Int? get()=progressPercent(bytes,total)
+ }
+ internal fun progressPercent(bytes:Long,total:Long):Int?=
+  if(total<=0L)null else ((bytes.coerceIn(0L,total).toDouble()/total)*100).toInt().coerceIn(0,100)
+ private fun pending(status:Int)=status in setOf(DownloadManager.STATUS_PENDING,DownloadManager.STATUS_RUNNING,DownloadManager.STATUS_PAUSED)
+ @Synchronized internal fun active(c:Context):List<Active>{
+  val ids=state(c).all.keys.mapNotNull{it.toLongOrNull()}.toLongArray()
+  if(ids.isEmpty())return emptyList()
+  val rows=mutableListOf<Active>()
+  manager(c).query(DownloadManager.Query().setFilterById(*ids)).use{cur->
+   while(cur.moveToNext()){
+    val status=cur.getInt(cur.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
+    if(pending(status))rows.add(Active(cur.getLong(cur.getColumnIndexOrThrow(DownloadManager.COLUMN_ID)),
+     cur.getString(cur.getColumnIndexOrThrow(DownloadManager.COLUMN_TITLE)).orEmpty(),status,
+     cur.getLong(cur.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR)),
+     cur.getLong(cur.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES))))
+   }
+  }
+  return rows.sortedBy{it.id}
+ }
+ @Synchronized internal fun cancel(c:Context,id:Long):Boolean{
+  val p=state(c)
+  if(!p.contains(id.toString()))return false
+  val dm=manager(c)
+  val active=dm.query(DownloadManager.Query().setFilterById(id)).use{cur->
+   cur.moveToFirst()&&pending(cur.getInt(cur.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)))
+  }
+  if(!active)return false
+  if(dm.remove(id)<=0)return false
+  p.edit().remove(id.toString()).apply()
+  return true
+ }
  internal fun verifyAudio(c:Context,uri:Uri):Boolean{
   val r=android.media.MediaMetadataRetriever()
   return try{r.setDataSource(c,uri);r.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO)=="yes"&&(r.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()?:0L)>0L}catch(_:Exception){false}finally{runCatching{r.release()}}

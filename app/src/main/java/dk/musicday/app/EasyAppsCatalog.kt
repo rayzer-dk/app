@@ -21,8 +21,8 @@ internal object EasyAppsCatalog {
  private const val BASIS="easyapps-json-v1"
  private const val MAX=1_000_000L
  private val client=OkHttpClient.Builder()
-  .connectTimeout(6,TimeUnit.SECONDS).readTimeout(8,TimeUnit.SECONDS)
-  .callTimeout(12,TimeUnit.SECONDS).followRedirects(false).followSslRedirects(false).build()
+  .connectTimeout(12,TimeUnit.SECONDS).readTimeout(12,TimeUnit.SECONDS)
+  .callTimeout(25,TimeUnit.SECONDS).followRedirects(false).followSslRedirects(false).build()
  private data class Cached(val at:Long,val rows:List<Track>)
  private val cache=object:LinkedHashMap<String,Cached>(16,0.75f,true){
   override fun removeEldestEntry(eldest:MutableMap.MutableEntry<String,Cached>?)=size>16
