@@ -24,6 +24,7 @@ run_check() {
   fi
 }
 run_check AppVersionTest app-version.txt 1
+run_check LibraryCollectionsTest library-collections.txt 2
 run_check ProviderNetworkAdapterTest provider-adapter-test.txt 5
 run_check EasyAppsContractTest easyapps-contract.txt 7
 run_check EasyAppsLiveTest easyapps-live.txt 2
