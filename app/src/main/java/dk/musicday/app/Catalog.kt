@@ -258,14 +258,15 @@ object Catalog{
  }
  private fun encLong(s:String)=URLEncoder.encode(s,"UTF-8")
  private fun radio(q:String,mode:String,cursor:String?):Page{
-  val offset=Paging.offset(cursor);val args="hidebroken=true&limit=40&offset=$offset&order=clickcount&reverse=true"+if(q.isNotBlank())"&name="+enc(q) else if(mode.startsWith("country:")&&mode.removePrefix("country:").matches(Regex("[A-Z]{2}")))"&countrycode="+mode.removePrefix("country:") else if(mode!="all")"&tag="+enc(mode) else ""
+  val offset=Paging.offset(cursor);val args=RadioBrowse.arguments(q,mode,offset)
   var error:Exception?=null
   for(host in listOf("de1.api.radio-browser.info","nl1.api.radio-browser.info")){
    try{
     val arr=JSONArray(get("https://$host/json/stations/search?$args"))
     val rows=(0 until arr.length()).mapNotNull{i->val o=arr.optJSONObject(i)?:return@mapNotNull null;val uri=o.str("url_resolved").ifBlank{o.str("url")};if(!Rules.https(uri))return@mapNotNull null
-     val id=o.str("stationuuid");if(id.isBlank())return@mapNotNull null
-     Track("radio:$id",o.str("name").trim(),o.str("country"),uri,"Радио",o.str("favicon"),sourcePage=o.str("homepage"))
+     val id=o.str("stationuuid");val name=o.str("name").trim();if(id.isBlank()||name.isBlank())return@mapNotNull null
+     val country=RadioBrowse.country(o.str("countrycode")).takeIf{it.isNotBlank()}?.let(RadioBrowse::countryName)?:o.str("country")
+     Track("radio:$id",name,country,uri,"Радио",o.str("favicon"),sourcePage=o.str("homepage"))
     }.distinctBy{it.id}
     return Page(rows,Paging.nextOffset(offset,arr.length(),40))
    }catch(e:Exception){error=e;if(e is CatalogHttp&&(e.code==403||e.code==429))throw e}

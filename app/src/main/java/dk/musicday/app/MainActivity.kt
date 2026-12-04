@@ -48,6 +48,9 @@ class MainActivity:AppCompatActivity(){
  private var controllerFuture:ListenableFuture<MediaController>?=null
  private var tab="music"
  private var category="all"
+ private val radioCountry get()=RadioBrowse.country(prefs.getString("radio_country",""))
+ private val radioByName get()=prefs.getBoolean("radio_sort_name",false)
+ private fun catalogMode()=if(tab=="radio")RadioBrowse.mode(category,radioCountry,radioByName) else category
  private val musicLanguage get()=MusicLanguage.forProvider(provider,prefs.getString("content_language","all"))
  private var provider=ZkSourceSelection.PRIMARY
  private var catalogNotice=""
@@ -64,6 +67,7 @@ class MainActivity:AppCompatActivity(){
  private lateinit var tools:LinearLayout
  private lateinit var titleView:TextView
  private lateinit var resetSearchButton:View
+ private var radioSearchButton:MaterialButton?=null
  private lateinit var status:TextView
  private lateinit var recycler:RecyclerView
  private lateinit var miniTitle:TextView
@@ -223,6 +227,7 @@ class MainActivity:AppCompatActivity(){
     savedFolder()?.let{refreshFolder(it,open=false)}?:chooseFolder()
    }
   }
+  if(tab=="radio")addIcon(tools,R.drawable.lucide_list,"Жанры и сортировка радио"){genres()}
   if(tab!="library")addIcon(tools,R.drawable.lucide_refresh,"Обновить список"){load(true)}
   wide(screen,tools,0)
   if(tab=="library"){
@@ -232,6 +237,17 @@ class MainActivity:AppCompatActivity(){
    libraryChip(actions,"Папка",0,collection=="folder"){showLocalFolder()}
    libraryChip(actions,"Плейлисты",0,collection.startsWith("list:")){libraryMenu()}
    wide(screen,actions,0)
+  }
+  radioSearchButton=null
+  if(tab=="radio"){
+   val radioActions=horizontal().apply{setPadding(dp(6),0,dp(6),0)}
+   weight(radioActions,button(RadioBrowse.countryName(radioCountry),R.drawable.lucide_radio){radioCountries()}.apply{
+    textSize=12f;maxLines=1;ellipsize=TextUtils.TruncateAt.END;contentDescription="Страна радио";minimumHeight=dp(38)
+   })
+   radioSearchButton=button("Найти станцию",R.drawable.lucide_search){searchDialog()}.apply{
+    textSize=12f;maxLines=1;ellipsize=TextUtils.TruncateAt.END;contentDescription="Поиск радиостанций";minimumHeight=dp(38)
+   }.also{weight(radioActions,it)}
+   wide(screen,radioActions,3)
   }
   if(tab=="music"){
    val languageRow=horizontal().apply{setPadding(dp(6),0,dp(6),0)}
@@ -266,9 +282,10 @@ class MainActivity:AppCompatActivity(){
  }
  private fun resetSearch(){query="";artistFilter=null}
  private fun load(force:Boolean=false){
-  val token=++generation;catalogWork?.cancel(true);val t=tab;val q=query;val cat=category;val col=collection;val selectedProvider=provider;val language=musicLanguage;val artist=artistFilter
+  val token=++generation;catalogWork?.cancel(true);val t=tab;val q=query;val cat=catalogMode();val col=collection;val selectedProvider=provider;val language=musicLanguage;val artist=artistFilter
   pageBusy=true;nextCursor=null;pageProvider="";pageFailed=false;emptyPages=0;visitedPages.clear();displayed=emptyList();adapter?.submitList(emptyList())
-  titleView.text=when(t){"music"->if(q.isBlank())when(selectedProvider){"audius"->"Audius";"openverse"->"Openverse";"commons"->"Commons";"jamendo"->"Jamendo";"archive"->"Internet Archive";"soundcloud"->"SoundCloud";"z3"->"Z3.FM · каталог";"pisniua"->"PisniUA · каталог";"muzportal"->"Музпортал · каталог";"zaycev"->"Зайцев.NET · каталог";"ukrtone"->"UKRtone · тест";"easyapps"->"ЗК";else->"Автовыбор"} else q;"radio"->if(q.isBlank())"Интернет-радио" else q;else->when(col){"local"->"Моя музыка";"favorites"->"Избранное";"history"->"История";"folder"->prefs.getString("library_folder_name","Папка")?:"Папка";"downloads"->"Загрузки";else->col.removePrefix("list:")}}
+  titleView.text=when(t){"music"->if(q.isBlank())when(selectedProvider){"audius"->"Audius";"openverse"->"Openverse";"commons"->"Commons";"jamendo"->"Jamendo";"archive"->"Internet Archive";"soundcloud"->"SoundCloud";"z3"->"Z3.FM · каталог";"pisniua"->"PisniUA · каталог";"muzportal"->"Музпортал · каталог";"zaycev"->"Зайцев.NET · каталог";"ukrtone"->"UKRtone · тест";"easyapps"->"ЗК";else->"Автовыбор"} else q;"radio"->"Интернет-радио";else->when(col){"local"->"Моя музыка";"favorites"->"Избранное";"history"->"История";"folder"->prefs.getString("library_folder_name","Папка")?:"Папка";"downloads"->"Загрузки";else->col.removePrefix("list:")}}
+  radioSearchButton?.text=q.ifBlank{"Найти станцию"}
   resetSearchButton.visibility=if(q.isNotBlank()||artist!=null)View.VISIBLE else View.GONE
   showStatus("Загрузка…")
   val pool=if(t=="library")io else network
@@ -330,7 +347,7 @@ class MainActivity:AppCompatActivity(){
  private fun loadMore(){
   val cursor=nextCursor?:return
   if(!visible||pageBusy||pageFailed||tab=="library"||displayed.size>=Paging.MAX_ROWS||pageProvider.isBlank()||cursor in visitedPages)return
-  val token=generation;val t=tab;val q=query;val cat=category;val actual=pageProvider;val language=musicLanguage;val artist=artistFilter
+  val token=generation;val t=tab;val q=query;val cat=catalogMode();val actual=pageProvider;val language=musicLanguage;val artist=artistFilter
   pageBusy=true
   catalogWork=network.submit{
    if(token!=generation||Thread.currentThread().isInterrupted)return@submit
@@ -367,10 +384,11 @@ class MainActivity:AppCompatActivity(){
  }
  private fun field(parent:LinearLayout,hint:String,value:String=""):TextInputEditText{val box=TextInputLayout(theme()).apply{this.hint=hint;boxBackgroundMode=TextInputLayout.BOX_BACKGROUND_OUTLINE;boxStrokeColor=accent;defaultHintTextColor=ColorStateList.valueOf(muted)};val input=TextInputEditText(theme()).apply{setText(value);setSingleLine(true);setTextColor(fg)};box.addView(input);wide(parent,box,8);return input}
  private fun choice(parent:LinearLayout,text:String,id:Int=0,action:()->Unit){wide(parent,button(text,id,action).apply{gravity=Gravity.START or Gravity.CENTER_VERTICAL;setPadding(dp(8),0,dp(8),0);minimumHeight=dp(44);iconPadding=dp(8)},2)}
- private fun searchDialog(){val(d,c)=dialog("Поиск");val input=field(c,"Название, исполнитель, альбом",query)
-  val recent=runCatching{org.json.JSONArray(prefs.getString("search_history","[]"))}.getOrDefault(org.json.JSONArray())
+ private fun searchDialog(){val radio=tab=="radio";val(d,c)=dialog(if(radio)"Поиск радиостанций" else "Поиск");val input=field(c,if(radio)"Название станции" else "Название, исполнитель, альбом",query)
+  val historyKey=if(radio)"radio_search_history" else "search_history"
+  val recent=runCatching{org.json.JSONArray(prefs.getString(historyKey,"[]"))}.getOrDefault(org.json.JSONArray())
   val history=(0 until recent.length()).map{recent.optString(it)}.filter{it.isNotBlank()}
-  fun submit(value:String){artistFilter=null;query=value.trim().take(120);if(query.isNotBlank()){val arr=org.json.JSONArray();(listOf(query)+history).distinct().take(20).forEach{arr.put(it)};prefs.edit().putString("search_history",arr.toString()).apply()};d.dismiss();load()}
+  fun submit(value:String){artistFilter=null;query=value.trim().take(120);if(query.isNotBlank()){val arr=org.json.JSONArray();(listOf(query)+history).distinct().take(20).forEach{arr.put(it)};prefs.edit().putString(historyKey,arr.toString()).apply()};d.dismiss();load()}
   val hints=vertical();wide(c,hints,2)
   fun refreshHints(){hints.removeAllViews();SearchSuggestions.match(input.text?.toString().orEmpty(),history,displayed).forEach{value->choice(hints,value,R.drawable.lucide_search){submit(value)}}}
   input.addTextChangedListener(object:android.text.TextWatcher{
@@ -411,8 +429,43 @@ class MainActivity:AppCompatActivity(){
   for((key,name) in listOf("pisniua" to "PisniUA","muzportal" to "Музпортал"))choice(c,name,if(key==provider)R.drawable.lucide_check else R.drawable.lucide_search){provider=key;resetSearch();prefs.edit().putString("provider",key).apply();d.dismiss();load()}
  }
  private fun genres(){val(d,c)=dialog("Жанры и подборки");val modes=if(tab=="radio")listOf("all" to "Популярные станции","pop" to "Поп","rock" to "Рок","jazz" to "Джаз","electronic" to "Электронная","classical" to "Классика")else if(provider=="easyapps")listOf("all" to "Популярное","new" to "Новинки")else listOf("all" to "Популярное","new" to "Новинки","international" to "Зарубежная музыка","rock" to "Рок","jazz" to "Джаз","electronic" to "Электронная","classic" to "Классика")
-  for((key,name) in modes)choice(c,name,if(key==category)R.drawable.lucide_check else R.drawable.lucide_music){category=key;artistFilter=null;query="";d.dismiss();load()}
-  if(tab=="radio"){wide(c,label("Страны",12,muted,true),4);for((code,name) in listOf("DK" to "Дания","UA" to "Украина","DE" to "Германия","PL" to "Польша","GB" to "Великобритания","US" to "США","RU" to "Россия"))choice(c,name,R.drawable.lucide_radio){category="country:"+code;query="";d.dismiss();load()};choice(c,"Зайцев.FM · найти станции",R.drawable.lucide_radio){query="Zaycev";category="all";d.dismiss();load()}}
+  for((key,name) in modes)choice(c,name,if(key==category)R.drawable.lucide_check else R.drawable.lucide_music){category=key;if(tab!="radio")resetSearch();d.dismiss();load()}
+  if(tab=="radio"){
+   wide(c,label("Сортировка",12,muted,true),4)
+   for((byName,name) in listOf(false to "По популярности",true to "По названию"))
+    choice(c,name,if(byName==radioByName)R.drawable.lucide_check else R.drawable.lucide_list){
+     prefs.edit().putBoolean("radio_sort_name",byName).apply();d.dismiss();load()
+    }
+  }
+ }
+ private fun radioCountries(){
+  val(d,c)=dialog("Страны",scrollable=false)
+  val input=field(c,"Найти страну")
+  val list=android.widget.ListView(this).apply{dividerHeight=0;setBackgroundColor(surface)}
+  c.addView(list,LinearLayout.LayoutParams(-1,dp(minOf(330,(resources.configuration.screenHeightDp-180).coerceAtLeast(140)))))
+  fun update(q:String){
+   val codes=RadioBrowse.countries(q)
+   list.adapter=object:android.widget.BaseAdapter(){
+    override fun getCount()=codes.size
+    override fun getItem(position:Int)=codes[position]
+    override fun getItemId(position:Int)=position.toLong()
+    override fun getView(position:Int,convertView:View?,parent:android.view.ViewGroup):View{
+     val code=getItem(position)
+     return (convertView as? TextView?:label("",14,fg).apply{gravity=Gravity.CENTER_VERTICAL;setPadding(dp(10),0,dp(8),0);minHeight=dp(44)})
+      .apply{text=(if(code==radioCountry)"✓  " else "")+RadioBrowse.countryName(code)}
+    }
+   }
+   list.setOnItemClickListener{_,_,index,_->
+    prefs.edit().putString("radio_country",codes[index]).apply()
+    d.dismiss();render()
+   }
+  }
+  input.addTextChangedListener(object:android.text.TextWatcher{
+   override fun beforeTextChanged(s:CharSequence?,start:Int,count:Int,after:Int){}
+   override fun onTextChanged(s:CharSequence?,start:Int,before:Int,count:Int){update(s?.toString().orEmpty())}
+   override fun afterTextChanged(s:android.text.Editable?){}
+  })
+  update("")
  }
  private fun libraryChip(row:LinearLayout,name:String,id:Int,active:Boolean,action:()->Unit){
   val item=button(name,id,action).apply{textSize=11f;maxLines=1;minimumHeight=dp(42)}

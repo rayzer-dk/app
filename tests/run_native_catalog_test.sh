@@ -25,6 +25,7 @@ run_check() {
 }
 run_check AppVersionTest app-version.txt 1
 run_check SearchResetTest search-reset.txt 2
+run_check RadioBrowserAcceptanceTest radio-browser.txt 2
 run_check LibraryCollectionsTest library-collections.txt 5
 adb pull /sdcard/Android/data/dk.musicday.app/files/musicday-favorites.png favorites-ui.png || true
 run_check ProviderNetworkAdapterTest provider-adapter-test.txt 5
