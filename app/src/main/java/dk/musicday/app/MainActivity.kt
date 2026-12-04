@@ -482,6 +482,25 @@ class MainActivity:AppCompatActivity(){
    }
   }
  }
+ private fun searchExactAlternative(t:Track){
+  val token=++alternativeRequest
+  val(d,c)=dialog(t.title)
+  wide(c,label(t.artist,14,muted),4)
+  val resultBox=vertical();wide(c,resultBox,4)
+  wide(resultBox,label("Ищем точное совпадение в доступных аудио-API…",13,muted),6)
+  network.execute{
+   val result=runCatching{Catalog.alternatives(applicationContext,t,explicit=true)}
+   ui.post{
+    if(isDestroyed||!visible||token!=alternativeRequest||!d.isShowing)return@post
+    resultBox.removeAllViews()
+    result.onSuccess{rows->
+     if(rows.isEmpty())wide(resultBox,label("Точное совпадение не найдено. Другая композиция не будет подставлена.",13,muted),6)
+     else rows.take(8).forEach{row->choice(resultBox,row.source+" · "+row.title,R.drawable.lucide_play){d.dismiss();play(row)}}
+    }.onFailure{wide(resultBox,label(Catalog.describe(it),13,muted),6)}
+    choice(resultBox,"Повторить поиск",R.drawable.lucide_refresh){d.dismiss();searchExactAlternative(t)}
+   }
+  }
+ }
  private fun checkSelectedSource(t:Track){
   val token=++alternativeRequest
   val(d,c)=dialog(t.title)
@@ -500,11 +519,12 @@ class MainActivity:AppCompatActivity(){
     wide(resultBox,label(direct.exceptionOrNull()?.let{Catalog.describe(it)}?:("Источник не предоставил подтверждённый прямой аудиопоток для MusicDay. "+inspection?.summary().orEmpty()),13,muted),6)
     if(WebPlaybackRoute.trackPage(t)!=null)choice(resultBox,"Открыть штатный плеер "+t.source,R.drawable.lucide_external){d.dismiss();openTrackWeb(t)}
      choice(resultBox,if(resolved!=null&&Rules.canSave(resolved))"Скачать для офлайн" else "Проверить скачивание",R.drawable.lucide_download){d.dismiss();requestDownload(resolved?:t)}
+    choice(resultBox,"Найти эту песню в другом источнике",R.drawable.lucide_search){d.dismiss();searchExactAlternative(t)}
     choice(resultBox,"Повторить проверку "+t.source,R.drawable.lucide_refresh){d.dismiss();checkSelectedSource(t)}
    }
   }
  }
- private fun play(t:Track){if(t.source=="Easy Apps"&&!Rules.playable(t)){toast("Сервер Easy Apps не предоставил поддерживаемый аудиопоток");return};if(!Rules.playable(t)){findInPlayableSources(t);return};playResolved(t)}
+ private fun play(t:Track){if(t.source=="Easy Apps"&&!Rules.playable(t)){val(d,c)=dialog(t.title);wide(c,label("Сервер не предоставил поддерживаемый аудиопоток",13,muted),6);choice(c,"Найти эту песню в другом источнике",R.drawable.lucide_search){d.dismiss();searchExactAlternative(t)};choice(c,"Обновить каталог",R.drawable.lucide_refresh){d.dismiss();load(true)};return};if(!Rules.playable(t)){findInPlayableSources(t);return};playResolved(t)}
  private fun playResolved(t:Track){alternativeRequest++;if(t.id!=controller?.currentMediaItem?.mediaId)lastAlternativeId="";if(!Rules.playable(t)){toast("Аудиопоток недоступен");return};val p=controller?:run{toast("Подключение плеера");return};val list=if(displayed.any{it.id==t.id})displayed.map{if(it.id==t.id)t else it}.filter{Rules.playable(it)} else listOf(t);val index=list.indexOfFirst{it.id==t.id}.coerceAtLeast(0);val playRequest=alternativeRequest
   io.execute{val result=runCatching{list.forEach{dao.remember(it)};dao.played(t.id,System.currentTimeMillis())};ui.post{if(!visible||controller!==p||playRequest!=alternativeRequest)return@post;result.onSuccess{p.setMediaItems(list.map{it.media()},index,0);p.prepare();p.play()}.onFailure{toast("Не удалось открыть очередь")}}}
  }

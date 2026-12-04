@@ -99,8 +99,8 @@ object Catalog{
   if(successes==0)throw IOException(notes.joinToString(" · ").ifBlank{"Источники недоступны"})
   return CatalogResult(SearchFusion.rank(rows,q),notes.distinct().joinToString(" · ").take(600),"auto",if(next.length()>0)next.toString()else null)
  }
- fun alternatives(c:Context,track:Track):List<Track>{
-  if(WebPlaybackRoute.key(track.source)!=null||track.source=="Easy Apps")return emptyList()
+ fun alternatives(c:Context,track:Track,explicit:Boolean=false):List<Track>{
+  if(!explicit&&(WebPlaybackRoute.key(track.source)!=null||track.source=="Easy Apps"))return emptyList()
   val q=listOf(track.artist,track.title).filter{it.isNotBlank()}.joinToString(" ").take(120)
   return searchAll(c,q,"all",false,null).rows.filter{it.source!=track.source&&SearchFusion.exact(track,it)&&Rules.playable(it)}
  }

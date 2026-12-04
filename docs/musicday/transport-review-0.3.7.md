@@ -1,0 +1,5 @@
+# Transport review 0.3.7
+
+Reopened JADX 1.5.7 output oq5.java and ExoService.java from zk 50.0; confirms dedicated JSON configuration and media session service. v95 single-class decompilation did not finish in the bounded attempt. No reliable new provider contract verified. No private credentials or identity copied.
+
+CI 47288837567 compiled 0.3.6 but both Easy Apps languages timed out and Z3/Zaycev HTML pages offered no direct stream. Test harness expected 4 instead of 5/6 contract tests; corrected expected counts and included aggregate logcat diagnostics. Added independent real HTTPS playback and DownloadManager test using CC0 sample by K6ka, source https://commons.wikimedia.org/wiki/File:Example_sound_file_in_Ogg_Vorbis_format.ogg . This test is not evidence of third-party provider integration. All downloads must decode as real audio before insertion. Explicit exact-match alternate lookup; never automatic substitution. No change to required provider live gates. New experimental version 0.3.7, not a release.
