@@ -93,6 +93,8 @@ jobs:
             done
           } | tee easyapps-ci-host.txt
       - name: Check both real native catalog adapters before starting emulator
+        id: host-catalog
+        continue-on-error: true
         env:
           MUSICDAY_LIVE_CATALOG: '1'
         run: gradle --no-daemon :app:testDebugUnitTest --tests dk.musicday.app.LiveCatalogAcceptanceTest
@@ -118,6 +120,9 @@ jobs:
           arch: x86_64
           disable-animations: true
           script: bash tests/run_native_catalog_test.sh
+      - name: Retain host live catalog gate after recording independent Android results
+        if: always() && steps.host-catalog.outcome == 'failure'
+        run: exit 1
       - uses: actions/upload-artifact@v4
         if: always()
         with:

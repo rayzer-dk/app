@@ -22,7 +22,7 @@ class MuzportalPlaybackTest {
   for(bad in listOf(
     card.replace("Deewana","Different"),
     card.replace("Hasan Raheem","Different"),
-    card.replace("data-id="32635"","data-id="32636""),
+    card.replace("32635","32636"),
     card.replace("button data-id","button disabled data-id"),
     card.replace("mzk-track-hero","mzk-related"),
     "<main hidden>"+card+"</main>",
