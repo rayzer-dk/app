@@ -42,16 +42,24 @@ internal object EasyAppsCatalog {
   val providerPath=when(it.host){"labs.easyapps.kz"->path.startsWith("/apps/z3/")&&path!="/apps/z3/";"eu.hitmotop.com"->path.startsWith("/get/music/")&&path!="/get/music/";else->false}
   // An API may supply an opaque media URL. Its suffix alone cannot determine
   // the response format. Media3 still has to decode actual audio on playback.
-  // Offline saving remains a separate explicit grant with a recognized file.
+  // The explicitly downloadable file route is checked independently.
   // The public UK catalog returns this exact handler; its response is MP3.
-  // Keep all other PHP handlers out, and never treat playback as a download grant.
+  // Keep all other PHP handlers out.
   val ukrainianStream=it.host=="labs.easyapps.kz"&&path=="/apps/z3/uk/stream.php"
   providerPath&&if(forDownload)Rules.archiveAudioName(path)else
    (ukrainianStream||Rules.supportedAudio("",path)||path.substringAfterLast('/').let{part->part.isNotBlank()&&!part.contains('.')})
  }
  private fun image(s:String)=safe(s)?.takeIf{it.host in setOf("static.hitmcdn.com","hitmcdn.com","labs.easyapps.kz")&&it.encodedPath.substringAfterLast('.',"").lowercase(java.util.Locale.ROOT) in setOf("jpg","jpeg","png","webp")}?.toString().orEmpty()
  fun playable(t:Track)=t.source==SOURCE&&t.playbackBasis==BASIS&&t.id.startsWith("easyapps:")&&t.sourcePage==BASE&&audio(t.uri)!=null
- fun downloadable(t:Track)=t.source==SOURCE&&t.playbackBasis==BASIS&&t.id.startsWith("easyapps:")&&t.sourcePage==BASE&&audio(t.downloadUrl,true)!=null
+ private fun publicFile(s:String)=safe(s)?.takeIf{u->
+  val route=u.encodedPath
+  u.host=="labs.easyapps.kz"&&u.queryParameterNames==setOf("u")&&u.querySize==1&&
+   !u.queryParameter("u").isNullOrBlank()&&(route=="/apps/z3/uk/stream.php"||
+    (route.substringBeforeLast('/')=="/apps/z3/data"&&route.endsWith(".mp3",true)))
+ }
+ fun publicSameFile(t:Track)=playable(t)&&t.downloadUrl==t.uri&&publicFile(t.downloadUrl)!=null
+ fun downloadable(t:Track)=t.source==SOURCE&&t.playbackBasis==BASIS&&t.id.startsWith("easyapps:")&&t.sourcePage==BASE&&
+  (if(t.downloadUrl==t.uri)publicSameFile(t) else audio(t.downloadUrl,true)!=null)
 
  internal fun requestUrl(language:String,mode:String,page:Int,query:String):HttpUrl{
   require(language in setOf("ru","uk")&&page in 1..100)
@@ -75,10 +83,15 @@ internal object EasyAppsCatalog {
    val o=arr.optJSONObject(i)?:return@mapNotNull null
    val id=o.optLong("id",-1);val title=o.text("title").take(300);val artist=o.text("singer").take(300)
    if(id<=0||title.isBlank()||artist.isBlank())return@mapNotNull null
-   // Explicit denials are not ignored. The observed six-field record alone
-   // does not establish a separate offline/download grant.
+   // ZK's own downloader takes the selected media item's URL. Only the two
+   // independently verified, anonymously accessible MP3 routes can reuse it here.
+   // Preserve the supplied URL unchanged and honor an explicit refusal.
    val stream=if(o.opt("playbackAllowed")==false)"" else audio(o.text("url"))?.toString().orEmpty()
-   val download=if(o.opt("downloadAllowed")==true)audio(o.text("downloadUrl"),true)?.toString().orEmpty()else ""
+   val download=when{
+    o.has("downloadAllowed")&&o.opt("downloadAllowed")!=true->""
+    o.opt("downloadAllowed")==true&&o.text("downloadUrl").isNotBlank()->audio(o.text("downloadUrl"),true)?.toString().orEmpty()
+    else->publicFile(stream)?.toString().orEmpty()
+   }
    Track("easyapps:$language:$id",title,artist,stream,SOURCE,artwork=image(o.text("image")),
     sourcePage=BASE,downloadUrl=download,durationLabel=o.text("duration").take(16),playbackBasis=BASIS)
   }.distinctBy{it.id}

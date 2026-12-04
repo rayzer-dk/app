@@ -2,6 +2,10 @@ package dk.musicday.app
 
 import android.app.DownloadManager
 import android.content.Context
+import android.content.ContentValues
+import android.os.Build
+import android.provider.MediaStore
+import androidx.annotation.RequiresApi
 import android.net.Uri
 import android.os.Environment
 import java.util.UUID
@@ -61,10 +65,32 @@ object Downloads{
   val dao=Library.of(c).dao()
   if(dao.track("download:"+t.id)?.local==true)error("Композиция уже сохранена")
   dao.remember(t)
-  val ext=Uri.parse(if(ProviderNetworkAdapter.canDownload(t)||EasyAppsCatalog.downloadable(t)||UkrToneCatalog.downloadable(t))t.downloadUrl else t.uri).lastPathSegment?.substringAfterLast('.', "audio")?.lowercase()?.takeIf{it in setOf("mp3","ogg","oga","wav","flac","m4a","m4b","opus","aac","mid","midi","mp2","amr","webm","mka")}?: "audio"
-  val filename=t.title.replace(Regex("[^\\p{L}\\p{N} ._-]"),"_").take(80).ifBlank{"MusicDay"}+"-"+UUID.randomUUID().toString().take(8)+"."+(if(t.source in setOf("Jamendo","UKRtone"))"mp3" else ext)
-  val request=DownloadManager.Request(Uri.parse(if(t.source=="Jamendo"||ProviderNetworkAdapter.canDownload(t)||UkrToneCatalog.downloadable(t)||EasyAppsCatalog.downloadable(t))t.downloadUrl else t.uri)).setTitle(t.title).setDescription(t.artist.ifBlank{"MusicDay · "+t.license}).setAllowedOverMetered(!wifiOnly).setAllowedOverRoaming(c.getSharedPreferences("ui",Context.MODE_PRIVATE).getBoolean("roaming_download",false)).addRequestHeader("User-Agent","MusicDay/0.3.3 (Android)").setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED).setDestinationInExternalFilesDir(c,Environment.DIRECTORY_MUSIC,filename)
+  val same=EasyAppsCatalog.publicSameFile(t)
+  val url=if(t.source=="Jamendo"||ProviderNetworkAdapter.canDownload(t)||UkrToneCatalog.downloadable(t)||EasyAppsCatalog.downloadable(t))t.downloadUrl else t.uri
+  val ext=Uri.parse(url).lastPathSegment?.substringAfterLast('.', "audio")?.lowercase()?.takeIf{it in setOf("mp3","ogg","oga","wav","flac","m4a","m4b","opus","aac","mid","midi","mp2","amr","webm","mka")}?: "audio"
+  val filename=fileName(t)+(if(same||t.source in setOf("Jamendo","UKRtone"))"mp3" else ext)
+  val request=DownloadManager.Request(Uri.parse(url)).setTitle(t.title).setDescription(t.artist.ifBlank{"MusicDay · "+t.license}).setAllowedOverMetered(!wifiOnly).setAllowedOverRoaming(c.getSharedPreferences("ui",Context.MODE_PRIVATE).getBoolean("roaming_download",false)).addRequestHeader("User-Agent","MusicDay/0.5.5 (Android)").setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED).setDestinationInExternalFilesDir(c,Environment.DIRECTORY_MUSIC,filename)
   val id=dm.enqueue(request);p.edit().putString(id.toString(),t.id).apply();return id
+ }
+ private fun fileName(t:Track)=listOf(t.artist,t.title).filter{it.isNotBlank()}.joinToString(" - ")
+  .replace(Regex("[^\\p{L}\\p{N} ._-]"),"_").take(100).trim(' ','.').ifBlank{"MusicDay"}+"-"+UUID.randomUUID().toString().take(8)+"."
+
+ @RequiresApi(29) private fun publishMp3(c:Context,from:Uri,t:Track):Uri?{
+  val resolver=c.contentResolver
+  val output=runCatching{resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI,ContentValues().apply{
+   put(MediaStore.MediaColumns.DISPLAY_NAME,fileName(t)+"mp3")
+   put(MediaStore.MediaColumns.MIME_TYPE,"audio/mpeg")
+   put(MediaStore.MediaColumns.RELATIVE_PATH,Environment.DIRECTORY_DOWNLOADS+"/MusicDay")
+   put(MediaStore.MediaColumns.IS_PENDING,1)
+  })}.getOrNull()?:return null
+  return runCatching{
+   val bytes=resolver.openInputStream(from)?.use{src->
+    resolver.openOutputStream(output,"w")?.use{dest->src.copyTo(dest)}
+   }?:error("Не удалось сохранить файл")
+   check(bytes>0)
+   check(resolver.update(output,ContentValues().apply{put(MediaStore.MediaColumns.IS_PENDING,0)},null,null)==1)
+   output
+  }.getOrElse{runCatching{resolver.delete(output,null,null)};null}
  }
  @Synchronized fun sync(c:Context):Int{
   val p=state(c);val pending=p.all.filterKeys{it.toLongOrNull()!=null};if(pending.isEmpty())return 0
@@ -75,7 +101,21 @@ object Downloads{
     if(!cur.moveToFirst()){p.edit().remove(key).apply();return@use}
     when(cur.getInt(cur.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))){
      DownloadManager.STATUS_SUCCESSFUL->{val uri=dm.getUriForDownloadedFile(id);val track=dao.track(original)
-      if(uri!=null&&track!=null){val mime=dm.getMimeTypeForDownloadedFile(id).orEmpty();if(!mime.contains("text/html",true)&&!mime.contains("application/json",true)&& verifyAudio(c,uri)){dao.remember(track.copy(id="download:"+track.id,uri=uri.toString(),source="Офлайн",local=true));count++}else{dm.remove(id);p.edit().putString("last_error","Источник вернул нераспознаваемый аудиофайл").apply()}}
+      if(uri!=null&&track!=null){
+       val mime=dm.getMimeTypeForDownloadedFile(id).orEmpty()
+       val bytes=cur.getLong(cur.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR))
+       val same=EasyAppsCatalog.publicSameFile(track)
+       if(!mime.contains("text/html",true)&&!mime.contains("application/json",true)&&(!same||bytes in 1..64L*1024*1024)&&verifyAudio(c,uri)){
+        val existing=dao.track("download:"+track.id)
+        if(existing?.local!=true){
+         val publicUri=if(same&&Build.VERSION.SDK_INT>=29)publishMp3(c,uri,track)else null
+         try{
+          dao.remember(track.copy(id="download:"+track.id,uri=(publicUri?:uri).toString(),source="Офлайн",local=true));count++
+         }catch(e:Exception){publicUri?.let{runCatching{c.contentResolver.delete(it,null,null)}};throw e}
+         if(publicUri!=null)runCatching{dm.remove(id)}
+        }
+       }else{dm.remove(id);p.edit().putString("last_error","Источник вернул неподходящий аудиофайл").apply()}
+      }
       p.edit().remove(key).apply()
      }
      DownloadManager.STATUS_FAILED->{val reason=cur.getInt(cur.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON));p.edit().remove(key).putString("last_error",if(reason==DownloadManager.ERROR_INSUFFICIENT_SPACE)"Недостаточно места для загрузки" else "Не удалось скачать аудиофайл").apply()}

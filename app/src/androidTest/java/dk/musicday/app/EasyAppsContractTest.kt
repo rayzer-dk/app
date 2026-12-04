@@ -7,49 +7,57 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class EasyAppsContractTest {
- private val sample="""[{"id":123,"singer":"Test artist","title":"Test song","duration":"03:21","image":"https://static.hitmcdn.com/covers/test.jpg","url":"https://labs.easyapps.kz/apps/z3/data/stream.mp3?id=123"}]"""
- @Test fun exactObservedRecordDoesNotGrantOffline(){
+ private val sample="""[{"id":123,"singer":"Test artist","title":"Test song","duration":"03:21","image":"https://static.hitmcdn.com/covers/test.jpg","url":"https://labs.easyapps.kz/apps/z3/data/stream.mp3?u=public-catalog-sample"}]"""
+ @Test fun knownPublicMp3CanBeSavedWithoutRewriting(){
   val row=EasyAppsCatalog.decode(sample,"ru").single()
   assertEquals("easyapps:ru:123",row.id)
   assertEquals("Test artist",row.artist)
   assertEquals("Test song",row.title)
   assertEquals("03:21",row.durationLabel)
   assertTrue(Rules.playable(row))
-  assertFalse(Rules.canSave(row))
-  assertTrue(row.uri.endsWith("data/stream.mp3?id=123"))
+  assertTrue(Rules.canSave(row))
+  assertEquals(row.uri,row.downloadUrl)
+  assertTrue(row.uri.endsWith("data/stream.mp3?u=public-catalog-sample"))
  }
  @Test fun validatesDomainsAndExplicitAccessFlags(){
   val cross=EasyAppsCatalog.decode(sample.replace("https://labs.easyapps.kz","https://example.org"),"ru").single()
   assertFalse(Rules.playable(cross))
   val denied=EasyAppsCatalog.decode(sample.replace("\"id\":123","\"id\":123,\"playbackAllowed\":false"),"ru").single()
   assertFalse(Rules.playable(denied))
+  assertFalse(Rules.canSave(denied))
+  val deniedSave=EasyAppsCatalog.decode(sample.replace("\"id\":123","\"id\":123,\"downloadAllowed\":false"),"ru").single()
+  assertTrue(Rules.playable(deniedSave))
+  assertFalse(Rules.canSave(deniedSave))
+  val unknownQuery=EasyAppsCatalog.decode(sample.replace("?u=public-catalog-sample","?key=unknown"),"ru").single()
+  assertFalse(Rules.canSave(unknownQuery))
  }
- @Test fun downloadMustBeExplicitAndSeparate(){
+ @Test fun honorsSeparateDownloadWhenProvided(){
   val row=EasyAppsCatalog.decode(sample.replace("\"id\":123","\"id\":123,\"downloadAllowed\":true,\"downloadUrl\":\"https://labs.easyapps.kz/apps/z3/file.mp3\""),"uk").single()
   assertTrue(Rules.canSave(row))
   assertNotEquals(row.uri,row.downloadUrl)
   assertFalse(Rules.canSave(row.copy(downloadUrl="http://labs.easyapps.kz/apps/z3/file.mp3")))
  }
  @Test fun knownCdnCanReturnExtensionlessMediaWithoutGrantingDownload(){
-  val row=EasyAppsCatalog.decode(sample.replace("https://labs.easyapps.kz/apps/z3/data/stream.mp3?id=123","https://eu.hitmotop.com/get/music/test-id"),"ru").single()
+  val row=EasyAppsCatalog.decode(sample.replace("https://labs.easyapps.kz/apps/z3/data/stream.mp3?u=public-catalog-sample","https://eu.hitmotop.com/get/music/test-id"),"ru").single()
   assertTrue(Rules.playable(row))
   assertFalse(Rules.canSave(row))
-  assertFalse(Rules.playable(EasyAppsCatalog.decode(sample.replace("https://labs.easyapps.kz/apps/z3/data/stream.mp3?id=123","https://eu.hitmotop.com/unrelated/test-id"),"ru").single()))
+  assertFalse(Rules.playable(EasyAppsCatalog.decode(sample.replace("https://labs.easyapps.kz/apps/z3/data/stream.mp3?u=public-catalog-sample","https://eu.hitmotop.com/unrelated/test-id"),"ru").single()))
  }
  @Test fun opaqueProviderMediaPathIsPlaybackCandidateOnly(){
-  val row=EasyAppsCatalog.decode(sample.replace("https://labs.easyapps.kz/apps/z3/data/stream.mp3?id=123","https://labs.easyapps.kz/apps/z3/uk/media/123?x=1"),"uk").single()
+  val row=EasyAppsCatalog.decode(sample.replace("https://labs.easyapps.kz/apps/z3/data/stream.mp3?u=public-catalog-sample","https://labs.easyapps.kz/apps/z3/uk/media/123?x=1"),"uk").single()
   assertTrue(Rules.playable(row))
   assertFalse(Rules.canSave(row))
   assertEquals("https://labs.easyapps.kz/apps/z3/uk/media/123?x=1",row.uri)
-  assertFalse(Rules.playable(EasyAppsCatalog.decode(sample.replace("https://labs.easyapps.kz/apps/z3/data/stream.mp3?id=123","https://labs.easyapps.kz/outside/123"),"uk").single()))
-  assertFalse(Rules.playable(EasyAppsCatalog.decode(sample.replace("https://labs.easyapps.kz/apps/z3/data/stream.mp3?id=123","https://labs.easyapps.kz/apps/z3/uk/catalog.html"),"uk").single()))
-  val phpMedia="https://labs.easyapps.kz/apps/z3/uk/stream.php?id=123"
-  val phpRow=EasyAppsCatalog.decode(sample.replace("https://labs.easyapps.kz/apps/z3/data/stream.mp3?id=123",phpMedia),"uk").single()
+  assertFalse(Rules.playable(EasyAppsCatalog.decode(sample.replace("https://labs.easyapps.kz/apps/z3/data/stream.mp3?u=public-catalog-sample","https://labs.easyapps.kz/outside/123"),"uk").single()))
+  assertFalse(Rules.playable(EasyAppsCatalog.decode(sample.replace("https://labs.easyapps.kz/apps/z3/data/stream.mp3?u=public-catalog-sample","https://labs.easyapps.kz/apps/z3/uk/catalog.html"),"uk").single()))
+  val phpMedia="https://labs.easyapps.kz/apps/z3/uk/stream.php?u=public-catalog-sample"
+  val phpRow=EasyAppsCatalog.decode(sample.replace("https://labs.easyapps.kz/apps/z3/data/stream.mp3?u=public-catalog-sample",phpMedia),"uk").single()
   assertEquals(phpMedia,phpRow.uri)
   assertTrue(Rules.playable(phpRow))
-  assertFalse(Rules.canSave(phpRow))
+  assertTrue(Rules.canSave(phpRow))
+  assertEquals(phpRow.uri,phpRow.downloadUrl)
   for(untrusted in listOf(phpMedia.replace("stream.php","catalog.php"),phpMedia.replace("labs.easyapps.kz","example.org"),phpMedia.replace("/uk/","/data/"))){
-   assertFalse(Rules.playable(EasyAppsCatalog.decode(sample.replace("https://labs.easyapps.kz/apps/z3/data/stream.mp3?id=123",untrusted),"uk").single()))
+   assertFalse(Rules.playable(EasyAppsCatalog.decode(sample.replace("https://labs.easyapps.kz/apps/z3/data/stream.mp3?u=public-catalog-sample",untrusted),"uk").single()))
   }
  }
  @Test fun responseFormatValidation(){
