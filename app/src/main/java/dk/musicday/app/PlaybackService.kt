@@ -28,15 +28,69 @@ class PlaybackService:MediaLibraryService(){
  private val eqCommand=SessionCommand("dk.musicday.EQUALIZER",android.os.Bundle.EMPTY)
  private var equalizer:android.media.audiofx.Equalizer?=null
  private var eqSession=0
+ private fun clearEqualizer(){
+  runCatching{equalizer?.release()};equalizer=null;eqSession=0
+ }
+ private fun equalizerFor(audioSessionId:Int):android.media.audiofx.Equalizer?{
+  if(audioSessionId<=0)return null
+  if(equalizer!=null&&eqSession==audioSessionId)return equalizer
+  clearEqualizer()
+  return runCatching{android.media.audiofx.Equalizer(0,audioSessionId).also{equalizer=it;eqSession=audioSessionId}}.getOrNull()
+ }
  private fun applyEqualizer(audioSessionId:Int,preset:Int):Boolean{
-  if(preset==0){runCatching{equalizer?.release()};equalizer=null;eqSession=0;return true}
-  if(audioSessionId<=0)return false
+  if(preset==0){clearEqualizer();return true}
+  val eq=equalizerFor(audioSessionId)?:return false
   return runCatching{
-   if(equalizer==null||eqSession!=audioSessionId){equalizer?.release();equalizer=null;equalizer=android.media.audiofx.Equalizer(0,audioSessionId);eqSession=audioSessionId}
-   val eq=equalizer!!;val range=eq.bandLevelRange;val bands=eq.numberOfBands.toInt()
-   for(i in 0 until bands)eq.setBandLevel(i.toShort(),EqualizerPresets.level(preset,i,bands,range[0].toInt(),range[1].toInt()).toShort())
-   eq.enabled=true;true
-  }.getOrElse{runCatching{equalizer?.release()};equalizer=null;eqSession=0;false}
+   val range=eq.bandLevelRange;val bands=eq.numberOfBands.toInt()
+   val profile=EqualizerPresets.profile(preset,bands,range[0].toInt(),range[1].toInt(),resumePrefs.getString("equalizer_custom",null))
+   for(i in profile.indices)eq.setBandLevel(i.toShort(),profile[i].toShort())
+   eq.enabled=true;eq.enabled
+  }.getOrElse{clearEqualizer();false}
+ }
+ private fun equalizerState(audioSessionId:Int):SessionResult{
+  val eq=equalizerFor(audioSessionId)?:return SessionResult(SessionError.ERROR_NOT_SUPPORTED)
+  return runCatching{
+   val n=eq.numberOfBands.toInt()
+   val range=eq.bandLevelRange
+   require(n in 1..32&&range[0]<range[1])
+   val preset=resumePrefs.getInt("equalizer",0)
+   val enabled=eq.enabled
+   SessionResult(SessionResult.RESULT_SUCCESS,android.os.Bundle().apply{
+    putInt("preset",if(enabled)preset else 0)
+    putInt("min",range[0].toInt());putInt("max",range[1].toInt())
+    putIntArray("freqs",IntArray(n){eq.getCenterFreq(it.toShort())})
+    putIntArray("levels",IntArray(n){if(enabled)eq.getBandLevel(it.toShort()).toInt() else 0})
+   })
+  }.getOrElse{clearEqualizer();SessionResult(SessionError.ERROR_NOT_SUPPORTED)}
+ }
+ private fun equalizerRequest(args:android.os.Bundle):SessionResult{
+  val id=player.audioSessionId
+  when(args.getString("action","preset")){
+   "state"->return equalizerState(id)
+   "preset"->{
+    val preset=args.getInt("preset",-1)
+    if(preset !in EqualizerPresets.names.indices)return SessionResult(SessionError.ERROR_BAD_VALUE)
+    if(!applyEqualizer(id,preset))return SessionResult(SessionError.ERROR_NOT_SUPPORTED)
+    resumePrefs.edit().putInt("equalizer",preset).apply()
+   }
+   "band"->{
+    val eq=equalizerFor(id)?:return SessionResult(SessionError.ERROR_NOT_SUPPORTED)
+    val band=args.getInt("band",-1);val value=args.getInt("level",Int.MIN_VALUE)
+    val n=eq.numberOfBands.toInt();val range=eq.bandLevelRange
+    if(n !in 1..32||!EqualizerPresets.validBand(band,n,value,range[0].toInt(),range[1].toInt()))return SessionResult(SessionError.ERROR_BAD_VALUE)
+    val saved=runCatching{
+     val levels=IntArray(n){if(eq.enabled)eq.getBandLevel(it.toShort()).toInt() else 0}
+     levels[band]=value
+     for(i in levels.indices)eq.setBandLevel(i.toShort(),levels[i].coerceIn(range[0].toInt(),range[1].toInt()).toShort())
+     eq.enabled=true
+     check(eq.enabled)
+     levels.joinToString(",")
+    }.getOrElse{clearEqualizer();return SessionResult(SessionError.ERROR_NOT_SUPPORTED)}
+    resumePrefs.edit().putInt("equalizer",EqualizerPresets.MANUAL).putString("equalizer_custom",saved).apply()
+   }
+   else->return SessionResult(SessionError.ERROR_BAD_VALUE)
+  }
+  return equalizerState(id)
  }
  private val dao get()=Library.of(this).dao()
  private val resumePrefs get()=getSharedPreferences("playback",MODE_PRIVATE)
@@ -98,11 +152,8 @@ class PlaybackService:MediaLibraryService(){
    override fun onCustomCommand(session:MediaSession,controller:MediaSession.ControllerInfo,customCommand:SessionCommand,args:android.os.Bundle):ListenableFuture<SessionResult>{
     if(controller.packageName!=packageName)return Futures.immediateFuture(SessionResult(SessionError.ERROR_PERMISSION_DENIED))
     if(customCommand.customAction==eqCommand.customAction){
-     val preset=args.getInt("preset",-1)
-     if(preset !in EqualizerPresets.names.indices)return Futures.immediateFuture(SessionResult(SessionError.ERROR_BAD_VALUE))
-     if(!applyEqualizer(player.audioSessionId,preset))return Futures.immediateFuture(SessionResult(SessionError.ERROR_NOT_SUPPORTED))
-     resumePrefs.edit().putInt("equalizer",preset).apply()
-     return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+     val result=runCatching{equalizerRequest(args)}.getOrElse{clearEqualizer();SessionResult(SessionError.ERROR_NOT_SUPPORTED)}
+     return Futures.immediateFuture(result)
     }
     if(customCommand.customAction!=sleepCommand.customAction)return Futures.immediateFuture(SessionResult(SessionError.ERROR_PERMISSION_DENIED))
     val minutes=args.getInt("minutes").coerceIn(0,180);handler.removeCallbacks(timer);sleepEnd=if(minutes==0)0 else android.os.SystemClock.elapsedRealtime()+minutes*60000L

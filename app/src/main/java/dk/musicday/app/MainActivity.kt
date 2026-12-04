@@ -241,7 +241,7 @@ class MainActivity:AppCompatActivity(){
  private fun load(force:Boolean=false){
   val token=++generation;val t=tab;val q=query;val cat=category;val col=collection;val selectedProvider=provider;val language=musicLanguage;val artist=artistFilter
   pageBusy=true;nextCursor=null;pageProvider="";pageFailed=false;emptyPages=0;visitedPages.clear();displayed=emptyList();adapter?.submitList(emptyList())
-  titleView.text=when(t){"music"->if(q.isBlank())"Музыка · "+when(selectedProvider){"audius"->"Audius";"openverse"->"Openverse";"commons"->"Commons";"jamendo"->"Jamendo";"archive"->"Internet Archive";"soundcloud"->"SoundCloud";"z3"->"Z3.FM · каталог";"pisniua"->"PisniUA · каталог";"muzportal"->"Музпортал · каталог";"zaycev"->"Зайцев.NET · каталог";"ukrtone"->"UKRtone · тест";"easyapps"->"ЗК";else->"Автовыбор"} else q;"radio"->if(q.isBlank())"Интернет-радио" else q;else->when(col){"local"->"Моя музыка";"favorites"->"Избранное";"history"->"История";"downloads"->"Загрузки";else->col.removePrefix("list:")}}
+  titleView.text=when(t){"music"->if(q.isBlank())when(selectedProvider){"audius"->"Audius";"openverse"->"Openverse";"commons"->"Commons";"jamendo"->"Jamendo";"archive"->"Internet Archive";"soundcloud"->"SoundCloud";"z3"->"Z3.FM · каталог";"pisniua"->"PisniUA · каталог";"muzportal"->"Музпортал · каталог";"zaycev"->"Зайцев.NET · каталог";"ukrtone"->"UKRtone · тест";"easyapps"->"ЗК";else->"Автовыбор"} else q;"radio"->if(q.isBlank())"Интернет-радио" else q;else->when(col){"local"->"Моя музыка";"favorites"->"Избранное";"history"->"История";"downloads"->"Загрузки";else->col.removePrefix("list:")}}
   showStatus("Загрузка…")
   val pool=if(t=="library")io else network
   pool.execute{
@@ -374,6 +374,7 @@ class MainActivity:AppCompatActivity(){
   for((key,name) in listOf("pisniua" to "PisniUA","muzportal" to "Музпортал"))choice(c,name,if(key==provider)R.drawable.lucide_check else R.drawable.lucide_search){provider=key;prefs.edit().putString("provider",key).apply();d.dismiss();load()}
   if(catalogNotice.isNotBlank())wide(c,label(catalogNotice,12,muted),8)
   choice(c,"Настройка API Audius и Jamendo",R.drawable.lucide_settings){d.dismiss();sourceKeys()}
+  choice(c,"Диагностика источников",R.drawable.lucide_settings){d.dismiss();providerAdapterSettings()}
   wide(c,label("Z3.FM и Зайцев.NET: если нативный поток недоступен, открывается штатный веб-плеер внутри MusicDay. Сайт может показывать рекламу и требовать авторизацию. Остальные каталоги используют поиск доступного аудио.",12,muted),4)
  }
  private fun genres(){val(d,c)=dialog("Жанры и подборки");val modes=if(tab=="radio")listOf("all" to "Популярные станции","pop" to "Поп","rock" to "Рок","jazz" to "Джаз","electronic" to "Электронная","classical" to "Классика")else listOf("all" to "Популярное","new" to "Новинки","international" to "Зарубежная музыка","rock" to "Рок","jazz" to "Джаз","electronic" to "Электронная","classic" to "Классика")
@@ -397,6 +398,7 @@ class MainActivity:AppCompatActivity(){
   for((key,name,id) in listOf(Triple("local","Моя музыка",R.drawable.lucide_music),Triple("favorites","Избранное",R.drawable.lucide_heart),Triple("history","История",R.drawable.lucide_clock),Triple("downloads","Загрузки",R.drawable.lucide_download)))choice(c,name,id){collection=key;query="";d.dismiss();load()}
   choice(c,"Импортировать скачанные аудиофайлы",R.drawable.lucide_plus){d.dismiss();importFiles.launch(arrayOf("audio/*"))}
   choice(c,"Активные загрузки",R.drawable.lucide_download){d.dismiss();activeDownloads()}
+  choice(c,"Настройки загрузок",R.drawable.lucide_settings){d.dismiss();downloadPreferences()}
   choice(c,"Системные загрузки",R.drawable.lucide_download){runCatching{startActivity(Intent(android.app.DownloadManager.ACTION_VIEW_DOWNLOADS))}.onFailure{toast("Список загрузок недоступен")}}
   choice(c,"Создать плейлист",R.drawable.lucide_plus){d.dismiss();newPlaylist()}
   io.execute{val lists=dao.playlists();ui.post{if(d.isShowing)lists.forEach{p->choice(c,p.name,R.drawable.lucide_list){collection="list:"+p.name;query="";d.dismiss();load()}}}}
@@ -626,7 +628,7 @@ class MainActivity:AppCompatActivity(){
   val controls=horizontal().apply{gravity=Gravity.CENTER};playerFavorite=addIcon(controls,R.drawable.lucide_heart,"В избранное"){val t=playerFavoriteTrack;if(t!=null&&controller?.currentMediaItem?.mediaId==t.id){playerFavorite?.isEnabled=false;favorite(t)}};playerFavorite?.isEnabled=false;addIcon(controls,R.drawable.lucide_shuffle,"Случайный порядок"){controller?.let{it.shuffleModeEnabled=!it.shuffleModeEnabled;toast(if(it.shuffleModeEnabled)"Случайный порядок включён" else "Случайный порядок выключен")}};addIcon(controls,R.drawable.lucide_skipback,"Предыдущая"){controller?.seekToPreviousMediaItem()}
   playerPlay=iconButton(R.drawable.lucide_play,"Воспроизвести или приостановить"){toggle()}.apply{backgroundTintList=ColorStateList.valueOf(accent);iconTint=ColorStateList.valueOf(if(dark)bg else Color.WHITE);cornerRadius=dp(28);iconSize=dp(26)};controls.addView(playerPlay,LinearLayout.LayoutParams(dp(58),dp(58)))
   addIcon(controls,R.drawable.lucide_skipnext,"Следующая"){controller?.seekToNextMediaItem()};addIcon(controls,R.drawable.lucide_repeat,"Повтор"){controller?.let{it.repeatMode=(it.repeatMode+1)%3;toast(when(it.repeatMode){Player.REPEAT_MODE_ONE->"Повтор композиции";Player.REPEAT_MODE_ALL->"Повтор очереди";else->"Повтор выключен"})}};playerDownload=addIcon(controls,R.drawable.lucide_download,"Скачать текущую композицию"){val t=playerDownloadTrack;if(t!=null&&controller?.currentMediaItem?.mediaId==t.id&&Rules.canSave(t))download(t)else toast("Этот источник не предоставляет скачивание текущего трека")};playerDownload?.isEnabled=false;for(i in 0 until controls.childCount){val child=controls.getChildAt(i);if(child!==playerPlay)child.layoutParams=LinearLayout.LayoutParams(0,dp(44),1f)};wide(c,controls,8)
-  val actions=horizontal();weight(actions,button("Очередь",R.drawable.lucide_list){d.dismiss();queue()});weight(actions,button("Таймер",R.drawable.lucide_clock){d.dismiss();sleep()});wide(c,actions,0);choice(c,"Добавить в плейлист",R.drawable.lucide_list){addPlayingToPlaylist()};choice(c,"Эквалайзер",R.drawable.lucide_settings){d.dismiss();equalizerDialog()};artKey="";updatePlayer()
+  val actions=horizontal();weight(actions,button("Очередь",R.drawable.lucide_list){d.dismiss();queue()});weight(actions,button("Таймер",R.drawable.lucide_clock){d.dismiss();sleep()});wide(c,actions,0);choice(c,"Добавить в плейлист",R.drawable.lucide_list){addPlayingToPlaylist()};choice(c,"Эквалайзер",R.drawable.lucide_settings){d.dismiss();equalizerDialog{playerSheet()}};artKey="";updatePlayer()
  }
  private fun playNext(t:Track){
   val p=controller?:run{toast("Подключение плеера");return}
@@ -684,7 +686,65 @@ class MainActivity:AppCompatActivity(){
   render()
  }
  private fun sleep(){val(d,c)=dialog("Таймер сна");for(minutes in listOf(0,15,30,45,60,90,120))choice(c,if(minutes==0)"Выключить" else "$minutes мин",R.drawable.lucide_clock){controller?.sendCustomCommand(SessionCommand("dk.musicday.SLEEP",Bundle.EMPTY),Bundle().apply{putInt("minutes",minutes)});d.dismiss();toast(if(minutes==0)"Таймер выключен" else "Остановка через $minutes мин")}}
- private fun equalizerDialog(){val(d,c)=dialog("Эквалайзер");wide(c,label("Настройки применяются к активной аудиосессии Android. Доступность зависит от устройства.",12,muted),4);for((i,name) in EqualizerPresets.names.withIndex())choice(c,name,R.drawable.lucide_settings){val p=controller;if(p==null){toast("Сначала запустите музыку");return@choice};val future=p.sendCustomCommand(SessionCommand("dk.musicday.EQUALIZER",Bundle.EMPTY),Bundle().apply{putInt("preset",i)});future.addListener({if(!isDestroyed){val ok=runCatching{future.get().resultCode==0}.getOrDefault(false);toast(if(ok)"Эквалайзер: "+name else "Эквалайзер недоступен для этой аудиосессии");if(ok)d.dismiss()}},ContextCompat.getMainExecutor(this))}}
+ private fun equalizerDialog(back:()->Unit={settings()}){
+  val(d,c)=dialog("Эквалайзер")
+  choice(c,"Назад",R.drawable.lucide_close){d.dismiss();back()}
+  val message=label("Проверяем полосы эквалайзера…",13,muted)
+  wide(c,message,6)
+  val controls=vertical();wide(c,controls,0)
+  fun request(action:String, configure:Bundle.()->Unit={}, then:(Bundle)->Unit){
+   val p=controller
+   if(p==null||p.currentMediaItem==null){message.text="Сначала включите музыку";message.visibility=View.VISIBLE;return}
+   val args=Bundle().apply{putString("action",action);configure()}
+   val f=p.sendCustomCommand(SessionCommand("dk.musicday.EQUALIZER",Bundle.EMPTY),args)
+   f.addListener({
+    if(isDestroyed||!d.isShowing)return@addListener
+    val result=runCatching{f.get()}.getOrNull()
+    if(result?.resultCode==0){message.visibility=View.GONE;then(result.extras)}
+    else{message.text="На этом аудиовыходе эквалайзер недоступен";message.visibility=View.VISIBLE}
+   },ContextCompat.getMainExecutor(this))
+  }
+  fun nameFor(preset:Int)=EqualizerPresets.names.getOrNull(preset)?: "Своя настройка"
+  fun draw(data:Bundle){
+   val freqs=data.getIntArray("freqs")?:return
+   val levels=data.getIntArray("levels")?:return
+   val low=data.getInt("min");val high=data.getInt("max")
+   if(freqs.isEmpty()||freqs.size!=levels.size||high<=low)return
+   controls.removeAllViews()
+   val preset=button(nameFor(data.getInt("preset")),R.drawable.lucide_settings){}
+   preset.minimumHeight=dp(44)
+   preset.setOnClickListener{
+    val menu=android.widget.PopupMenu(this,preset)
+    EqualizerPresets.names.forEachIndexed{i,name->menu.menu.add(0,i,i,name)}
+    menu.setOnMenuItemClickListener{item->request("preset",{putInt("preset",item.itemId)}){draw(it)};true}
+    menu.show()
+   }
+   wide(controls,preset,4)
+   for(i in freqs.indices){
+    val frequency=EqualizerPresets.frequencyLabel(freqs[i])
+    val line=horizontal();weight(line,label(frequency,13,fg,true))
+    val value=label(EqualizerPresets.gainLabel(levels[i]),13,muted);line.addView(value)
+    wide(controls,line,0)
+    val bar=SeekBar(theme()).apply{
+     max=high-low;progress=levels[i].coerceIn(low,high)-low
+     progressTintList=ColorStateList.valueOf(accent);thumbTintList=ColorStateList.valueOf(accent)
+     contentDescription="Частота "+frequency
+    }
+    bar.setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener{
+     private var dragging=false
+     private fun commit(level:Int){request("band",{putInt("band",i);putInt("level",level)}){response->preset.text=nameFor(response.getInt("preset"))}}
+     override fun onStartTrackingTouch(view:SeekBar?){dragging=true}
+     override fun onProgressChanged(view:SeekBar?,progress:Int,fromUser:Boolean){
+      value.text=EqualizerPresets.gainLabel(progress+low)
+      if(fromUser&&!dragging)commit(progress+low)
+     }
+     override fun onStopTrackingTouch(view:SeekBar?){dragging=false;view?.let{commit(it.progress+low)}}
+    })
+    wide(controls,bar,5)
+   }
+  }
+  request("state"){draw(it)}
+ }
  private fun selectMusicLanguage(value:String){
   val selected=MusicLanguage.forProvider(provider,value)
   if(selected==musicLanguage)return
@@ -711,13 +771,29 @@ class MainActivity:AppCompatActivity(){
    d.dismiss();settings()
   }
  }
- private fun settings(){val(d,c)=dialog("Настройки");wide(c,label(AppVersion.installedLabel(this),14,fg,true),8);choice(c,"Язык музыки: "+MusicLanguage.label(musicLanguage),R.drawable.lucide_music){d.dismiss();musicLanguageDialog()};choice(c,if(dark)"Светлая тема" else "Тёмная тема",if(dark)R.drawable.lucide_sun else R.drawable.lucide_moon){prefs.edit().putBoolean("dark",!dark).apply();d.dismiss();render()};choice(c,"Добавить музыку с телефона",R.drawable.lucide_plus){d.dismiss();importFiles.launch(arrayOf("audio/*"))};choice(c,"Источники музыки",R.drawable.lucide_library){d.dismiss();sources()};choice(c,"Сетевой адаптер",R.drawable.lucide_settings){d.dismiss();providerAdapterSettings()};choice(c,"Эквалайзер",R.drawable.lucide_settings){d.dismiss();equalizerDialog()};choice(c,if(prefs.getBoolean("wifi_download",false))"Загрузки: только Wi-Fi" else "Загрузки: Wi-Fi и мобильная сеть",R.drawable.lucide_download){prefs.edit().putBoolean("wifi_download",!prefs.getBoolean("wifi_download",false)).apply();d.dismiss();settings()};choice(c,if(prefs.getBoolean("roaming_download",false))"Загрузки в роуминге: разрешены" else "Загрузки в роуминге: выключены",R.drawable.lucide_download){prefs.edit().putBoolean("roaming_download",!prefs.getBoolean("roaming_download",false)).apply();d.dismiss();settings()};choice(c,"Остановить воспроизведение",R.drawable.lucide_pause){controller?.pause();controller?.stop();d.dismiss()}
-  wide(c,label("Media3 / Material 3\nКаталоги Z3.FM и Зайцев.NET подключены. Доступность аудио зависит от источника.",12,muted),4)}
+ private fun downloadPreferences(){
+  val(d,c)=dialog("Настройки загрузок")
+  choice(c,if(prefs.getBoolean("wifi_download",false))"Только Wi-Fi" else "Wi-Fi и мобильная сеть",R.drawable.lucide_download){
+   prefs.edit().putBoolean("wifi_download",!prefs.getBoolean("wifi_download",false)).apply();d.dismiss();downloadPreferences()
+  }
+  choice(c,if(prefs.getBoolean("roaming_download",false))"Роуминг: загрузки разрешены" else "Роуминг: загрузки выключены",R.drawable.lucide_download){
+   prefs.edit().putBoolean("roaming_download",!prefs.getBoolean("roaming_download",false)).apply();d.dismiss();downloadPreferences()
+  }
+ }
+ private fun settings(){
+  val(d,c)=dialog("Настройки")
+  wide(c,label(AppVersion.installedLabel(this),13,muted),5)
+  choice(c,"Язык музыки: "+MusicLanguage.label(musicLanguage),R.drawable.lucide_music){d.dismiss();musicLanguageDialog()}
+  choice(c,if(dark)"Светлая тема" else "Тёмная тема",if(dark)R.drawable.lucide_sun else R.drawable.lucide_moon){prefs.edit().putBoolean("dark",!dark).apply();d.dismiss();render()}
+  choice(c,"Добавить музыку с телефона",R.drawable.lucide_plus){d.dismiss();importFiles.launch(arrayOf("audio/*"))}
+  choice(c,"Источники музыки",R.drawable.lucide_library){d.dismiss();sources()}
+  choice(c,"Эквалайзер",R.drawable.lucide_settings){d.dismiss();equalizerDialog()}
+ }
  private fun updatePlayer(){
   if(!::miniTitle.isInitialized)return;val p=controller;val md=p?.mediaMetadata
   val title=md?.title?.toString()?.takeIf{it.isNotBlank()}?:"Нет воспроизведения";val artist=md?.artist?.toString().orEmpty()
   miniTitle.text=title;miniArtist.text=artist;playerTitle?.text=title;playerArtist?.apply{text=artist;contentDescription="Песни исполнителя: "+artist}
-  val a=md?.artworkUri?.toString().orEmpty();if(a!=artKey){artKey=a;setArt(miniArt,a);playerArt?.let{setArt(it,a)}}else if(a.isBlank())playerArt?.setImageResource(R.drawable.ic_musicday)
+  val a=md?.artworkUri?.toString().orEmpty();if(a!=artKey){artKey=a;setArt(miniArt,a);playerArt?.let{art->setArt(art,a);if(android.animation.ValueAnimator.areAnimatorsEnabled()){art.animate().cancel();art.alpha=.82f;art.animate().alpha(1f).setDuration(160).start()}}}else if(a.isBlank())playerArt?.setImageResource(R.drawable.ic_musicday)
   val res=if(p?.playWhenReady==true&&p.playbackState!=Player.STATE_ENDED)R.drawable.lucide_pause else R.drawable.lucide_play;icon(miniPlay,res,if(dark)bg else Color.WHITE);playerPlay?.let{icon(it,res,if(dark)bg else Color.WHITE,26)}
   updatePlayerSource();updateFavoriteButton();updateDownloadButton();updatePosition();ui.removeCallbacks(progress);if(visible&&p?.isPlaying==true)ui.postDelayed(progress,1000)
  }

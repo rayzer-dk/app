@@ -56,7 +56,33 @@ class NativePlaybackTest {
     }
     assertNull(error)
     assertTrue("Native playback never advanced: "+position,playing&&position>=250)
+    checkEqualizerIfAvailable(controller,ins)
    }finally{ins.runOnMainSync{controller.pause();controller.clearMediaItems();MediaController.releaseFuture(future)}}
   }finally{resolver.delete(uri,null,null)}
  }
+ private fun checkEqualizerIfAvailable(c:MediaController,ins:android.app.Instrumentation){
+  fun call(action:String,fill:android.os.Bundle.()->Unit={}):androidx.media3.session.SessionResult{
+   lateinit var reply:com.google.common.util.concurrent.ListenableFuture<androidx.media3.session.SessionResult>
+   val args=android.os.Bundle().apply{putString("action",action);fill()}
+   ins.runOnMainSync{reply=c.sendCustomCommand(androidx.media3.session.SessionCommand("dk.musicday.EQUALIZER",android.os.Bundle.EMPTY),args)}
+   return reply.get(10,TimeUnit.SECONDS)
+  }
+  val start=call("state")
+  if(start.resultCode!=0){println("Android equalizer hardware unavailable on this emulator");return}
+  try{
+   val data=start.extras
+   val frequencies=data.getIntArray("freqs")!!
+   val low=data.getInt("min");val high=data.getInt("max")
+   assertTrue(frequencies.isNotEmpty()&&low<high)
+   val wanted=100.coerceIn(low,high)
+   val changed=call("band"){putInt("band",0);putInt("level",wanted)}
+   assertEquals(0,changed.resultCode)
+   assertEquals(EqualizerPresets.MANUAL,changed.extras.getInt("preset"))
+   assertTrue(kotlin.math.abs(changed.extras.getIntArray("levels")!![0]-wanted)<=100)
+   val after=call("state")
+   assertEquals(EqualizerPresets.MANUAL,after.extras.getInt("preset"))
+   println("Android equalizer hardware: manual band applied and state verified")
+  }finally{call("preset"){putInt("preset",0)}}
+ }
+
 }
