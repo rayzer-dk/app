@@ -18,6 +18,20 @@ import java.util.concurrent.TimeUnit
 class ProviderPlaybackAcceptanceTest {
  @Test fun z3ActualAudio(){verify("z3","Z3.FM")}
  @Test fun zaycevActualAudio(){verify("zaycev","Зайцев.NET")}
+ @Test fun muzportalExactSongUsesItsOwnPublicStream(){
+  val ins=InstrumentationRegistry.getInstrumentation()
+  val path="/ru/32635-shehryar-khan-hasan-raheem-deewana.html"
+  val catalogTrack=Track("muzportal:"+path,"Deewana","Shehryar Khan, Hasan Raheem","","Музпортал",sourcePage="https://muzportal.net"+path)
+  ActivityScenario.launch(MainActivity::class.java).use{
+   val resolved=LiveNetworkRetry.dns{PublicMusicCatalog.resolveMuzportal(catalogTrack)}
+   assertNotNull("Public Muzportal play route did not resolve the exact song",resolved)
+   val selected=resolved!!
+   assertEquals(catalogTrack.id,selected.id)
+   assertTrue(Rules.playable(selected))
+   assertFalse("A play URL is not a download grant",Rules.canSave(selected))
+   verifySelected(selected,ins)
+  }
+ }
  private fun verify(provider:String,source:String){
   val ins=InstrumentationRegistry.getInstrumentation()
   val c=ins.targetContext
@@ -41,6 +55,12 @@ class ProviderPlaybackAcceptanceTest {
    assertNotNull("No confirmed native audio from "+source+"; attempts: "+diagnostics.groupingBy{it}.eachCount()+"; release blocked",track)
    val selected=track!!
    assertEquals(source,selected.source)
+   verifySelected(selected,ins)
+  }
+ }
+ private fun verifySelected(selected:Track,ins:android.app.Instrumentation){
+   val c=ins.targetContext
+   val source=selected.source
    Library.of(c).dao().remember(selected)
    lateinit var future:com.google.common.util.concurrent.ListenableFuture<MediaController>
    ins.runOnMainSync{future=MediaController.Builder(c,SessionToken(c,ComponentName(c,PlaybackService::class.java))).buildAsync()}
@@ -59,6 +79,5 @@ class ProviderPlaybackAcceptanceTest {
     assertNull(error)
     assertTrue("Native stream from "+source+" did not advance: "+position,playing&&position>=1500)
    }finally{ins.runOnMainSync{controller.pause();controller.clearMediaItems();MediaController.releaseFuture(future)}}
-  }
  }
 }

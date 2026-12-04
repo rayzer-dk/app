@@ -24,7 +24,7 @@ object Catalog{
  private val lock=Any()
  private fun enc(s:String)=URLEncoder.encode(s.take(120),"UTF-8")
  private fun JSONObject.str(k:String)=optString(k,"").takeUnless{it=="null"}.orEmpty()
- private fun get(url:String,audiusKey:String?=null):String{
+ private fun get(url:String,audiusKey:String?=null,retryArchiveSearch:Boolean=false):String{
   val request=Request.Builder().url(url).header("User-Agent","MusicDay/0.3.3 (Android; https://github.com/rayzer-dk/app)").header("Accept","application/json")
   if(audiusKey!=null){require(request.build().url.host=="api.audius.co");if(audiusKey.isNotBlank())request.header("x-api-key",audiusKey)}
   val http=if(audiusKey==null)client else audiusClient
@@ -39,7 +39,12 @@ object Catalog{
   value
   }
   try{return once()}catch(e:CatalogHttp){
-   val delay=if(audiusKey!=null)AudiusNetwork.retryDelay(e.code,e.retryAfterMs,1) else null
+   val delay=when{
+    audiusKey!=null->AudiusNetwork.retryDelay(e.code,e.retryAfterMs,1)
+    retryArchiveSearch&&req.url.host=="archive.org"&&req.url.encodedPath=="/advancedsearch.php"&&e.code in setOf(502,503,504)&&
+     (e.retryAfterMs?:0L)<=2_000L->maxOf(750L,e.retryAfterMs?:0L)
+    else->null
+   }
    if(delay==null)throw e
    Thread.sleep(delay)
    return once()
@@ -123,19 +128,21 @@ object Catalog{
  private fun searchSingle(c:Context,source:String,q:String,mode:String,provider:String,force:Boolean,cursor:String?):CatalogResult=synchronized(providerLocks.computeIfAbsent(if(source=="radio")"radio" else provider){Any()}){
   if(provider=="soundcloud"&&source=="music")return@synchronized SoundCloudProvider.search(c,keyword(q,mode),cursor)
   val audiusKey=c.getSharedPreferences("ui",Context.MODE_PRIVATE).getString("audius_key","").orEmpty().trim()
-  val authScope=diskKey(audiusKey)
-  val key="v10|$source|$provider|${if(provider in setOf("audius","auto"))authScope else ""}|${q.trim().lowercase(Locale.ROOT)}|$mode|${cursor.orEmpty()}";val now=System.currentTimeMillis()
+  val jamendoClient=if(provider=="jamendo"&&source=="music")c.getSharedPreferences("ui",Context.MODE_PRIVATE).getString("jamendo_client","").orEmpty().trim() else ""
+  if(provider=="jamendo"&&source=="music"&&jamendoClient.isBlank())throw IOException("Jamendo требует Client ID")
+  val authScope=if(provider=="jamendo")diskKey(jamendoClient) else diskKey(audiusKey)
+  val key="v10|$source|$provider|${if(provider in setOf("audius","auto","jamendo"))authScope else ""}|${q.trim().lowercase(Locale.ROOT)}|$mode|${cursor.orEmpty()}";val now=System.currentTimeMillis()
   val previous=synchronized(lock){cache[key]}?:readDisk(c,key)?:if(provider=="z3")listOf("v9","v8","v7").firstNotNullOfOrNull{v->readDisk(c,key.replaceFirst("v10|",v+"|"))?.takeIf{it.provider=="z3"&&it.rows.isNotEmpty()}} else null
   if(!force&&previous!=null&&now-previous.at<300000)return@synchronized CatalogResult(previous.rows,if(previous.provider in setOf("z3","zaycev"))"Нажмите на песню для проверки прямого аудио" else if(PublicMusicCatalog.supports(previous.provider))"Поиск по загруженному каталогу" else "",provider=previous.provider,next=previous.next)
   val order=if(source=="radio")listOf("radio") else when(provider){"z3","pisniua","muzportal","zaycev","ukrtone"->listOf(provider);"audius"->listOf("audius");"openverse"->listOf("openverse");"commons"->listOf("commons");"jamendo"->listOf("jamendo");"archive"->listOf("archive");else->listOf("openverse","commons","archive","audius")}
   val notes=mutableListOf<String>();var successfulEmpty=false
   for(p in order){
    val name=when(p){"ukrtone"->"UKRtone";"pisniua"->"PisniUA";"muzportal"->"Музпортал";"zaycev"->"Зайцев.NET";"z3"->"Z3.FM";"audius"->"Audius";"openverse"->"Openverse";"commons"->"Wikimedia Commons";"jamendo"->"Jamendo";"archive"->"Internet Archive";else->"Radio Browser"}
-   val cooldownKey=if(p=="audius")"audius:$authScope" else p
+   val cooldownKey=if(p in setOf("audius","jamendo"))"$p:$authScope" else p
    val wait=cooldown[cooldownKey]
    if(wait!=null&&now<wait.first){notes.add("$name: ${wait.second}");continue}
    try{
-    val page=when(p){"ukrtone"->{val result=UkrToneCatalog.load(q,mode,cursor);Page(result.tracks,result.next)};"pisniua","muzportal","zaycev"->{val result=PublicMusicCatalog.load(p,q,mode,cursor);Page(result.tracks,result.next)};"z3"->z3(q,mode,cursor);"audius"->audius(q,mode,cursor,audiusKey);"openverse"->openverse(q,mode,cursor);"commons"->commons(q,mode,cursor);"jamendo"->jamendo(c,q,mode,cursor);"archive"->archive(q,mode,cursor);else->radio(q,mode,cursor)};val rows=page.rows
+    val page=when(p){"ukrtone"->{val result=UkrToneCatalog.load(q,mode,cursor);Page(result.tracks,result.next)};"pisniua","muzportal","zaycev"->{val result=PublicMusicCatalog.load(p,q,mode,cursor);Page(result.tracks,result.next)};"z3"->z3(q,mode,cursor);"audius"->audius(q,mode,cursor,audiusKey);"openverse"->openverse(q,mode,cursor);"commons"->commons(q,mode,cursor);"jamendo"->jamendo(jamendoClient,q,mode,cursor);"archive"->archive(q,mode,cursor);else->radio(q,mode,cursor)};val rows=page.rows
     if(rows.isEmpty()&&cursor==null&&page.next==null){successfulEmpty=true;notes.add("$name: нет результатов");continue}
     val item=Cached(now,rows,p,page.next);writeDisk(c,key,item);cooldown.remove(cooldownKey)
     return@synchronized CatalogResult(rows,(notes+if(p in setOf("z3","zaycev"))listOf("Нажмите на песню для проверки прямого аудио") else if(PublicMusicCatalog.supports(p))listOf("$name: поиск по загруженному каталогу") else emptyList()).joinToString(" · "),p,page.next)
@@ -198,9 +205,7 @@ object Catalog{
    Track("commons:$id",title,artist,uri,"Wikimedia Commons",license=license,sourcePage=link,licenseUrl=field("LicenseUrl"))
   }.distinctBy{it.id}
  }
- private fun jamendo(context:Context,q:String,mode:String,cursor:String?):Page{
-  val key=context.getSharedPreferences("ui",Context.MODE_PRIVATE).getString("jamendo_client","").orEmpty().trim()
-  if(key.isBlank())throw IOException("Укажите собственный Jamendo Client ID в настройках источников")
+ private fun jamendo(key:String,q:String,mode:String,cursor:String?):Page{
   val language=if(mode in setOf("uk","ru"))"&lang="+mode else "";val search=(if(q.isNotBlank())"&search="+enc(q) else if(mode in setOf("uk","ru","international"))"&order=popularity_week" else if(mode!="all"&&mode!="new")"&tags="+enc(keyword(q,mode)) else if(mode=="new")"&order=releasedate_desc" else "&order=popularity_week")+language
   val offset=Paging.offset(cursor);val data=JSONObject(get("https://api.jamendo.com/v3.0/tracks/?client_id="+enc(key)+"&format=json&limit=30&offset=$offset&audioformat=mp31&audiodlformat=mp32&imagesize=300"+search))
   val headers=data.optJSONObject("headers")
@@ -223,7 +228,7 @@ object Catalog{
   val query="mediatype:audio AND licenseurl:* AND (title:\"$term\" OR subject:\"$term\" OR creator:\"$term\")"
   val sort=if(mode=="new")"addeddate desc" else "downloads desc"
   val url="https://archive.org/advancedsearch.php?q="+encLong(query)+"&fl%5B%5D=identifier&rows=$size&page=$page&sort%5B%5D="+encLong(sort)+"&output=json"
-  val response=JSONObject(get(url)).optJSONObject("response")?:throw IOException("Internet Archive: нет response")
+  val response=JSONObject(get(url,retryArchiveSearch=true)).optJSONObject("response")?:throw IOException("Internet Archive: нет response")
   val docs=response.optJSONArray("docs")?:JSONArray()
   val rows=mutableListOf<Track>();var failed=0
   for(i in 0 until docs.length()){

@@ -64,6 +64,41 @@ internal object PublicMusicCatalog {
   val next=if(page<100&&doc.select("a[href],link[rel=next][href]").any{safe(it.absUrl("href"),pageHosts(s))?.toString()==pageUrl(s,mode,page+1)}) (page+1).toString() else null
   return PublicCatalogPage(filtered,next)
  }
+ private const val MUZ_BASIS="muzportal-public-listen"
+ private fun muzPage(t:Track):HttpUrl?=if(t.source!="Музпортал")null else
+  track(sources.getValue("muzportal"),t.sourcePage)?.takeIf{it.fragment==null&&t.id=="muzportal:"+it.encodedPath}
+ private fun muzMedia(raw:String,page:HttpUrl)=safe(raw,setOf(page.host))?.takeIf{
+  it.querySize==0&&it.fragment==null&&it.encodedPath.startsWith("/uploads/music/")&&it.encodedPath.endsWith(".mp3",true)
+ }
+ fun isMuzportalPlayable(t:Track):Boolean=t.playbackBasis==MUZ_BASIS&&muzPage(t)?.let{muzMedia(t.uri,it)!=null}==true
+ private fun visibleWidget(node:Element)=generateSequence(node){it.parent()}.none{
+  it.hasAttr("hidden")||it.attr("aria-hidden").equals("true",true)||it.attr("style").replace(" ","").contains("display:none",true)
+ }
+ internal fun parseMuzportalStream(t:Track,html:String,actual:HttpUrl):Track?{
+  val page=muzPage(t)?:return null
+  if(actual!=page)return null
+  val id=page.encodedPath.substringAfterLast('/').substringBefore('-')
+  val hero=Jsoup.parse(html,page.toString()).select(".mzk-track-hero[data-id]").singleOrNull()?:return null
+  if(hero.attr("data-id")!=id||!visibleWidget(hero))return null
+  if(!SearchFusion.exact(t,t.copy(title=hero.attr("data-base-title"),artist=hero.attr("data-base-artist"))))return null
+  val play=hero.select("button.mzk-track-play.play-btn[data-id]").singleOrNull()?:return null
+  if(play.attr("data-id")!=id||play.hasAttr("disabled")||!visibleWidget(play))return null
+  if(sequenceOf(play.attr("aria-label"),play.attr("title"),play.text()).none{clean(it).lowercase(java.util.Locale.ROOT) in setOf("слушать","слухати","play","listen")})return null
+  val url=muzMedia(hero.absUrl("data-audio-320"),page)?:return null
+  return t.copy(uri=url.toString(),license="",licenseUrl="",downloadUrl="",playbackBasis=MUZ_BASIS)
+ }
+ fun resolveMuzportal(t:Track):Track?{
+  val page=muzPage(t)?:return null
+  val req=Request.Builder().url(page).header("Accept","text/html").header("User-Agent","MusicDay (Android)").build()
+  return CatalogRedirect.execute(client,req,setOf(page.host)).use{r->
+   if(!r.isSuccessful)throw CatalogHttp(r.code,AudiusNetwork.retryAfter(r.header("Retry-After")))
+   val b=r.body?:throw IOException("Пустой ответ Музпортала")
+   if(b.contentType()?.subtype?.contains("html")!=true)throw IOException("Ожидалась страница песни")
+   val input=b.source()
+   if(input.request(2_000_001L))throw IOException("Слишком большая страница песни")
+   parseMuzportalStream(t,input.readString(b.contentType()?.charset(Charsets.UTF_8)?:Charsets.UTF_8),r.request.url)
+  }
+ }
  fun load(key:String,query:String,mode:String,cursor:String?):PublicCatalogPage{
   val s=sources.getValue(key);val page=Paging.page(cursor);val url=pageUrl(s,mode,page)
   val req=Request.Builder().url(url).header("User-Agent","MusicDay/0.3.3 (Android; https://github.com/rayzer-dk/app)").header("Accept","text/html").build()

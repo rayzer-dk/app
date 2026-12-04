@@ -364,7 +364,11 @@ class MainActivity:AppCompatActivity(){
      showRows(token)
     }.onFailure{error->
      catalogNotice=Catalog.describe(error);displayed=emptyList();adapter?.submitList(emptyList())
-     showStatus("Не удалось загрузить список. Повторить"){load(true)}
+     if(t=="music"&&selectedProvider=="jamendo"&&prefs.getString("jamendo_client",null).isNullOrBlank())
+      showStatus("Подключить Jamendo: нужен Client ID"){sourceKeys()}
+     else if(t=="music"&&selectedProvider=="archive")
+      showStatus("Internet Archive не ответил. Повторить"){load(true)}
+     else showStatus("Не удалось загрузить список. Повторить"){load(true)}
     }
    }
   }
@@ -708,7 +712,7 @@ class MainActivity:AppCompatActivity(){
   }
  }
  private fun findInPlayableSources(t:Track){
-  if(WebPlaybackRoute.key(t.source)!=null){checkSelectedSource(t);return}
+  if(WebPlaybackRoute.key(t.source)!=null||t.source=="Музпортал"){checkSelectedSource(t);return}
   val(d,c)=dialog(t.title)
   wide(c,label(t.artist,14,muted),4)
   wide(c,label(SourcePlaybackStatus.message(t.source,"CATALOG_ONLY"),13,muted),6)
@@ -741,7 +745,10 @@ class MainActivity:AppCompatActivity(){
   wide(resultBox,label("Проверяем воспроизведение только в "+t.source+"…",13,muted),6)
   network.execute{
    val language=musicLanguage
-   val direct=runCatching{ProviderNetworkAdapter.resolveInspection(applicationContext,t,language)}
+   val direct=runCatching{
+    if(t.source=="Музпортал")PublicTrackStream.Inspection(PublicMusicCatalog.resolveMuzportal(t),"CATALOG_ONLY")
+    else ProviderNetworkAdapter.resolveInspection(applicationContext,t,language)
+   }
    ui.post{
     if(isDestroyed||!visible||token!=alternativeRequest||!d.isShowing)return@post
     val inspection=direct.getOrNull()
