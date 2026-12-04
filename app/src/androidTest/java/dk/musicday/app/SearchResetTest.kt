@@ -28,11 +28,11 @@ class SearchResetTest {
   val oldMigrated=prefs.getBoolean("zk_primary_v1",false)
   prefs.edit().putString("provider","easyapps").putString("content_language","uk").putBoolean("zk_primary_v1",true).commit()
   try{
-   val intent=Intent(Intent.ACTION_SEARCH).setClass(c,MainActivity::class.java).putExtra(SearchManager.QUERY,"Кажанна")
+   val intent=Intent("android.media.action.MEDIA_PLAY_FROM_SEARCH").setClass(c,MainActivity::class.java).putExtra(SearchManager.QUERY,"Кажанна")
    ActivityScenario.launch<MainActivity>(intent).use{scenario->
     scenario.onActivity{a->
      fun named(s:String)=a.window.decorView.walk().filterIsInstance<TextView>().any{it.isShown&&it.text.toString()==s}
-     assertTrue(named("Кажанна"))
+     assertTrue("Search intent did not populate the visible query",named("Кажанна"))
      perform(a.window.decorView)
      assertTrue(named("ЗК"))
      assertFalse(named("Кажанна"))
