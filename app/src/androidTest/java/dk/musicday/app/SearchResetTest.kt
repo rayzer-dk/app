@@ -34,7 +34,7 @@ class SearchResetTest {
      fun named(s:String)=a.window.decorView.walk().filterIsInstance<TextView>().any{it.isShown&&it.text.toString()==s}
      assertTrue("Search intent did not populate the visible query",named("Кажанна"))
      perform(a.window.decorView)
-     assertTrue(named("ЗК"))
+     assertTrue(a.window.decorView.walk().any{it.isShown&&it.contentDescription=="Источники музыки"})
      assertFalse(named("Кажанна"))
      assertFalse(a.window.decorView.walk().any{it.isShown&&it.contentDescription=="Сбросить поиск"})
     }
@@ -45,4 +45,42 @@ class SearchResetTest {
  }
  @Test fun clearFromHeader(){search{root->assertTrue(root.walk().first{it.isShown&&it.contentDescription=="Сбросить поиск"}.performClick())}}
  @Test fun selectingAnotherCatalogClearsSearch(){search{root->assertTrue(root.walk().filterIsInstance<TextView>().first{it.isShown&&it.text.toString()=="Вся музыка"}.performClick())}}
+
+ @Test fun sourcesRemainReachableAndCanReturnToZk(){
+  val i=InstrumentationRegistry.getInstrumentation()
+  val c=i.targetContext
+  val prefs=c.getSharedPreferences("ui",Context.MODE_PRIVATE)
+  val oldProvider=prefs.getString("provider",null)
+  val hadMigration=prefs.contains("zk_primary_v1")
+  val oldMigration=prefs.getBoolean("zk_primary_v1",false)
+  prefs.edit().putString("provider","zaycev").putBoolean("zk_primary_v1",true).commit()
+  try{
+   ActivityScenario.launch(MainActivity::class.java).use{scenario->
+    scenario.onActivity{a->
+     val root=a.window.decorView
+     assertFalse(root.walk().filterIsInstance<TextView>().any{it.isShown&&it.text.toString()=="Зайцев.NET · каталог"})
+     assertTrue(root.walk().first{it.isShown&&it.contentDescription=="Источники музыки"}.performClick())
+    }
+    fun find(node:android.view.accessibility.AccessibilityNodeInfo?,label:String):android.view.accessibility.AccessibilityNodeInfo?{
+     if(node==null)return null
+     if(node.isVisibleToUser&&node.isClickable&&node.text?.toString()==label)return node
+     for(n in 0 until node.childCount)find(node.getChild(n),label)?.let{return it}
+     return null
+    }
+    val deadline=android.os.SystemClock.elapsedRealtime()+5_000
+    var tapped=false
+    while(!tapped&&android.os.SystemClock.elapsedRealtime()<deadline){
+     i.waitForIdleSync()
+     tapped=find(i.uiAutomation.rootInActiveWindow,"ЗК")?.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)==true
+     if(!tapped)android.os.SystemClock.sleep(120)
+    }
+    assertTrue("The persistent source icon did not expose a selectable ZK entry",tapped)
+    i.waitForIdleSync()
+    assertEquals("easyapps",prefs.getString("provider",null))
+    scenario.onActivity{a->assertTrue(a.window.decorView.walk().any{it.isShown&&it.contentDescription=="Источники музыки"})}
+   }
+  }finally{prefs.edit().putString("provider",oldProvider).apply{
+   if(hadMigration)putBoolean("zk_primary_v1",oldMigration)else remove("zk_primary_v1")
+  }.commit()}
+ }
 }

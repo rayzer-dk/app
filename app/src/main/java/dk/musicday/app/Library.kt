@@ -27,7 +27,17 @@ data class Track(
  @Query("SELECT * FROM tracks WHERE id IN (:ids)") fun tracks(ids:List<String>):List<Track>
  @Insert(onConflict=OnConflictStrategy.REPLACE) fun put(t:Track)
  @Insert(onConflict=OnConflictStrategy.REPLACE) fun putAll(rows:List<Track>)
- @Query("SELECT * FROM tracks WHERE favorite=1 ORDER BY savedAt DESC") fun favorites():List<Track>
+ @Query("SELECT * FROM tracks WHERE favorite=1 ORDER BY savedAt DESC, id") fun favoriteRows():List<Track>
+ @Transaction fun favorites():List<Track>{
+  val marked=favoriteRows()
+  val localCopies=lookupTracks(marked.map{LibraryLinks.offlineId(it.id)})
+  return marked.distinctBy{LibraryLinks.originalId(it.id)}.map{row->
+   val offline=localCopies[LibraryLinks.offlineId(row.id)]
+   if(offline?.local==true&&offline.uri.startsWith("content://"))
+    offline.copy(favorite=true,savedAt=maxOf(row.savedAt,offline.savedAt))
+   else row
+  }
+ }
  @Query("SELECT * FROM tracks WHERE local=1 ORDER BY title COLLATE NOCASE") fun local():List<Track>
  @Query("SELECT * FROM tracks WHERE local=1 AND sourcePage=:tree AND id LIKE 'folder:%' ORDER BY title COLLATE NOCASE, id")
  fun folder(tree:String):List<Track>
@@ -61,13 +71,23 @@ data class Track(
  }
  @Transaction fun toggle(t:Track):Boolean{
   val current=t.withLibraryState(track(t.id))
-  val marked=!current.favorite
-  put(current.copy(favorite=marked,savedAt=System.currentTimeMillis()))
+  val original=LibraryLinks.originalId(t.id)
+  val counterpart=track(if(original==t.id)LibraryLinks.offlineId(t.id)else original)
+  val marked=!current.favorite&&counterpart?.favorite!=true
+  val now=System.currentTimeMillis()
+  put(current.copy(favorite=marked,savedAt=now))
+  if(counterpart!=null)put(counterpart.copy(favorite=marked,savedAt=now))
   return marked
  }
  @Transaction fun add(name:String,t:Track){remember(t);playlist(Playlist(name));entry(Entry(name,t.id,System.currentTimeMillis()))}
  @Transaction fun delete(name:String){clearPlaylist(name);deletePlaylist(name)}
 }
+internal object LibraryLinks {
+ fun originalId(id:String)=id.removePrefix("download:")
+ fun offlineId(id:String)="download:"+originalId(id)
+ fun sameSong(first:String?,second:String)=first!=null&&originalId(first)==originalId(second)
+}
+
 // Keep below SQLite's bind-variable limit, including on older Android versions.
 internal fun LibraryDao.lookupTracks(ids:List<String>):Map<String,Track> =
  ids.distinct().chunked(400).flatMap{tracks(it)}.associateBy{it.id}

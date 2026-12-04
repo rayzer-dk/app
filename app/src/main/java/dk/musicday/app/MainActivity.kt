@@ -250,7 +250,9 @@ class MainActivity:AppCompatActivity(){
   }
   if(tab=="music"){
    val languageRow=horizontal().apply{setPadding(dp(4),0,dp(4),0)}
-   if(provider=="easyapps")languageRow.addView(button("ЗК"){sources()}.apply{textSize=11f;contentDescription="ЗК · источники музыки";setPadding(dp(3),0,dp(3),0)},LinearLayout.LayoutParams(dp(34),dp(36)))
+   val sourceIcon=iconButton(R.drawable.lucide_library,"Источники музыки"){sources()}
+   icon(sourceIcon,R.drawable.lucide_library,accent,18)
+   languageRow.addView(sourceIcon,LinearLayout.LayoutParams(dp(39),dp(35)).apply{marginEnd=dp(3)})
    for((key,name) in MusicLanguage.optionsFor(provider)){
     val active=musicLanguage==key
     val item=button(name){selectMusicLanguage(key)}.apply{
@@ -339,11 +341,11 @@ class MainActivity:AppCompatActivity(){
  private fun load(force:Boolean=false){
   val token=++generation;catalogWork?.cancel(true);val t=tab;val q=query;val cat=catalogMode();val col=collection;val selectedProvider=provider;val language=musicLanguage;val artist=artistFilter
   pageBusy=true;nextCursor=null;pageProvider="";pageFailed=false;emptyPages=0;visitedPages.clear();displayed=emptyList();adapter?.submitList(emptyList())
-  titleView.text=when(t){"music"->if(q.isBlank())when(selectedProvider){"audius"->"Audius";"openverse"->"Openverse";"commons"->"Commons";"jamendo"->"Jamendo";"archive"->"Internet Archive";"soundcloud"->"SoundCloud";"z3"->"Z3.FM · каталог";"pisniua"->"PisniUA · каталог";"muzportal"->"Музпортал · каталог";"zaycev"->"Зайцев.NET · каталог";"ukrtone"->"UKRtone · тест";"easyapps"->"ЗК";else->"Автовыбор"} else q;"radio"->"Интернет-радио";else->when(col){"local"->"Моя музыка";"favorites"->"Избранное";"history"->"История";"folder"->prefs.getString("library_folder_name","Папка")?:"Папка";"downloads"->"Загрузки";else->col.removePrefix("list:")}}
+  titleView.text=when(t){"music"->q;"radio"->q;else->when(col){"local"->"Моя музыка";"favorites"->"Избранное";"history"->"История";"folder"->prefs.getString("library_folder_name","Папка")?:"Папка";"downloads"->"Загрузки";else->col.removePrefix("list:")}}
   radioSearchButton?.text=q.ifBlank{"Найти станцию"}
   val filtered=q.isNotBlank()||artist!=null
   resetSearchButton.visibility=if(filtered)View.VISIBLE else View.GONE
-  tools.visibility=if(filtered||t=="music"&&selectedProvider!="easyapps"||t=="library"&&(col=="folder"||col=="history"||col=="downloads"||col.startsWith("list:")))View.VISIBLE else View.GONE
+  tools.visibility=if(filtered||t=="library"&&(col=="folder"||col=="history"||col=="downloads"||col.startsWith("list:")))View.VISIBLE else View.GONE
   showStatus("Загрузка…")
   val pool=if(t=="library")io else network
   catalogWork=pool.submit{
@@ -370,8 +372,11 @@ class MainActivity:AppCompatActivity(){
  private fun catalogRows(rows:List<Track>,artist:String?):List<Track>{
   if(Thread.currentThread().isInterrupted)throw InterruptedException()
   val matches=rows.filter{row->artist==null||ArtistQuery.matches(artist,row.artist)}
-  val saved=dao.lookupTracks(matches.map{it.id})
-  return matches.map{row->row.withLibraryState(saved[row.id])}
+  val saved=dao.lookupTracks(matches.flatMap{listOf(it.id,LibraryLinks.offlineId(it.id))})
+  return matches.map{row->
+   val merged=row.withLibraryState(saved[row.id])
+   if(saved[LibraryLinks.offlineId(row.id)]?.favorite==true)merged.copy(favorite=true)else merged
+  }
  }
  private fun emptyMessage(section:String,col:String,q:String):String=when{
   q.isNotBlank()->"Ничего не найдено"
@@ -444,7 +449,6 @@ class MainActivity:AppCompatActivity(){
  private fun compactActions(){
   val(d,c)=dialog("Другие действия")
   if(tab=="music"){
-   choice(c,"Источники музыки",R.drawable.lucide_library){d.dismiss();sources()}
    choice(c,"Жанры и подборки",R.drawable.lucide_list){d.dismiss();genres()}
   }
   if(tab!="library")choice(c,"Обновить список",R.drawable.lucide_refresh){d.dismiss();load(true)}
@@ -489,16 +493,20 @@ class MainActivity:AppCompatActivity(){
   if(SoundCloudProvider.enabled(this))choice(c,"Удалить токен",R.drawable.lucide_close){controller?.pause();io.execute{SoundCloudProvider.saveToken(applicationContext,"");ui.post{if(!isDestroyed){if(provider=="soundcloud"){provider="auto";prefs.edit().putString("provider",provider).apply()};d.dismiss();load(true)}}}}
  }
  private fun sources(){val(d,c)=dialog("Источники музыки")
+  fun select(key:String){
+   provider=key;resetSearch();category="all";tab="music"
+   prefs.edit().putString("provider",key).apply();d.dismiss();render()
+  }
   wide(c,label("Приоритетные источники",12,muted,true),4)
-  choice(c,"ЗК",if(provider=="easyapps")R.drawable.lucide_check else R.drawable.lucide_music){provider="easyapps";resetSearch();prefs.edit().putString("provider",provider).apply();category="all";d.dismiss();render()}
+  choice(c,"ЗК",if(provider=="easyapps")R.drawable.lucide_check else R.drawable.lucide_music){select("easyapps")}
   for((key,name) in listOf("z3" to "Z3.FM","zaycev" to "Зайцев.NET","ukrtone" to "UKRtone")){
-   choice(c,name+" · каталог",if(key==provider)R.drawable.lucide_check else R.drawable.lucide_music){provider=key;resetSearch();prefs.edit().putString("provider",key).apply();d.dismiss();render()}
+   choice(c,name+" · каталог",if(key==provider)R.drawable.lucide_check else R.drawable.lucide_music){select(key)}
   }
   wide(c,label("Другие источники воспроизведения",12,muted,true),4)
-  for((key,name) in listOf("auto" to "Общий поиск","audius" to "Audius","openverse" to "Openverse · слушать и скачать","commons" to "Commons · слушать и скачать","jamendo" to "Jamendo","archive" to "Internet Archive · открытые лицензии"))choice(c,name,if(key==provider)R.drawable.lucide_check else R.drawable.lucide_music){provider=key;resetSearch();prefs.edit().putString("provider",key).apply();d.dismiss();load()}
-  choice(c,if(SoundCloudProvider.enabled(this))"SoundCloud" else "Подключить SoundCloud",R.drawable.lucide_music){d.dismiss();if(SoundCloudProvider.enabled(this)){provider="soundcloud";resetSearch();prefs.edit().putString("provider",provider).apply();load()}else soundCloudKeys()}
+  for((key,name) in listOf("auto" to "Общий поиск","audius" to "Audius","openverse" to "Openverse · слушать и скачать","commons" to "Commons · слушать и скачать","jamendo" to "Jamendo","archive" to "Internet Archive · открытые лицензии"))choice(c,name,if(key==provider)R.drawable.lucide_check else R.drawable.lucide_music){select(key)}
+  choice(c,if(SoundCloudProvider.enabled(this))"SoundCloud" else "Подключить SoundCloud",R.drawable.lucide_music){d.dismiss();if(SoundCloudProvider.enabled(this)){select("soundcloud")}else soundCloudKeys()}
   wide(c,label("Каталоги",12,muted,true),4)
-  for((key,name) in listOf("pisniua" to "PisniUA","muzportal" to "Музпортал"))choice(c,name,if(key==provider)R.drawable.lucide_check else R.drawable.lucide_search){provider=key;resetSearch();prefs.edit().putString("provider",key).apply();d.dismiss();load()}
+  for((key,name) in listOf("pisniua" to "PisniUA","muzportal" to "Музпортал"))choice(c,name,if(key==provider)R.drawable.lucide_check else R.drawable.lucide_search){select(key)}
  }
  private fun genres(){val(d,c)=dialog("Жанры и подборки");val modes=if(tab=="radio")listOf("all" to "Популярные станции","pop" to "Поп","rock" to "Рок","jazz" to "Джаз","electronic" to "Электронная","classical" to "Классика")else if(provider=="easyapps")listOf("all" to "Популярное","new" to "Новинки")else listOf("all" to "Популярное","new" to "Новинки","international" to "Зарубежная музыка","rock" to "Рок","jazz" to "Джаз","electronic" to "Электронная","classic" to "Классика")
   for((key,name) in modes)choice(c,name,if(key==category)R.drawable.lucide_check else R.drawable.lucide_music){category=key;if(tab!="radio")resetSearch();d.dismiss();load()}
@@ -785,7 +793,7 @@ class MainActivity:AppCompatActivity(){
   button.contentDescription=if(selected)"Убрать из избранного" else "В избранное"
   button.tooltipText=button.contentDescription
  }
- private fun favorite(t:Track){io.execute{val result=runCatching{dao.toggle(t)};ui.post{if(!isDestroyed){result.onSuccess{on->toast(if(on)"Добавлено в избранное" else "Удалено из избранного");if(playerFavoriteId==t.id){playerFavoriteId=null;updateFavoriteButton()};if(miniActionId==t.id)updateMiniActions(force=true);if(tab=="library")load()else{displayed=displayed.map{if(it.id==t.id)it.copy(favorite=on)else it};adapter?.submitList(displayed)}}.onFailure{playerFavoriteId=null;updateFavoriteButton();updateMiniActions(force=true);toast("Не удалось сохранить избранное")}}}}}
+ private fun favorite(t:Track){io.execute{val result=runCatching{dao.toggle(t)};ui.post{if(!isDestroyed){result.onSuccess{on->toast(if(on)"Добавлено в избранное" else "Удалено из избранного");if(LibraryLinks.sameSong(playerFavoriteId,t.id)){playerFavoriteId=null;updateFavoriteButton()};if(LibraryLinks.sameSong(miniActionId,t.id))updateMiniActions(force=true);if(tab=="library")load()else{displayed=displayed.map{if(LibraryLinks.sameSong(it.id,t.id))it.copy(favorite=on)else it};adapter?.submitList(displayed)}}.onFailure{playerFavoriteId=null;updateFavoriteButton();updateMiniActions(force=true);toast("Не удалось сохранить избранное")}}}}}
  private fun trackMenu(t:Track){val(d,c)=dialog(t.title)
   if(t.artist.isNotBlank())wide(c,artistLink(t.artist){openArtist(t)},8) else wide(c,label(t.source,13,muted),8)
   if(Rules.playable(t)){
@@ -1071,7 +1079,11 @@ class MainActivity:AppCompatActivity(){
   miniFavorite.contentDescription="Мини-плеер: в избранное";miniDownload.contentDescription="Мини-плеер: скачивание недоступно"
   if(id==null)return
   io.execute{
-   val track=runCatching{dao.track(id)}.getOrNull()
+   val track=runCatching{dao.track(id)?.let{t->
+     val original=LibraryLinks.originalId(t.id)
+     val pairId=if(original==t.id)LibraryLinks.offlineId(t.id) else original
+     if(!t.favorite&&dao.track(pairId)?.favorite==true)t.copy(favorite=true)else t
+    }}.getOrNull()
    ui.post{
     if(isDestroyed||generation!=miniActionGeneration||controller?.currentMediaItem?.mediaId!=id)return@post
     miniTrack=track
@@ -1104,7 +1116,11 @@ class MainActivity:AppCompatActivity(){
   if(id==playerFavoriteId)return
   playerFavoriteId=id;playerFavoriteTrack=null;button.isEnabled=false;icon(button,R.drawable.lucide_heart,muted)
   if(id==null)return
-  io.execute{val track=runCatching{dao.track(id)}.getOrNull();ui.post{
+  io.execute{val track=runCatching{dao.track(id)?.let{t->
+     val original=LibraryLinks.originalId(t.id)
+     val pairId=if(original==t.id)LibraryLinks.offlineId(t.id) else original
+     if(!t.favorite&&dao.track(pairId)?.favorite==true)t.copy(favorite=true)else t
+    }}.getOrNull();ui.post{
    if(isDestroyed||playerFavorite!==button||controller?.currentMediaItem?.mediaId!=id)return@post
    playerFavoriteTrack=track;button.isEnabled=track!=null
    favoriteIcon(button,track?.favorite==true)
@@ -1117,7 +1133,11 @@ class MainActivity:AppCompatActivity(){
   playerDownloadId=id;playerDownloadTrack=null;button.isEnabled=false;icon(button,R.drawable.lucide_download,muted)
   if(id==null)return
   val generationButton=button
-  io.execute{val track=runCatching{dao.track(id)}.getOrNull();ui.post{
+  io.execute{val track=runCatching{dao.track(id)?.let{t->
+     val original=LibraryLinks.originalId(t.id)
+     val pairId=if(original==t.id)LibraryLinks.offlineId(t.id) else original
+     if(!t.favorite&&dao.track(pairId)?.favorite==true)t.copy(favorite=true)else t
+    }}.getOrNull();ui.post{
    if(isDestroyed||playerDownload!==generationButton||controller?.currentMediaItem?.mediaId!=id)return@post
    playerDownloadTrack=track
    val allowed=track?.let{Rules.canSave(it)}==true
@@ -1163,12 +1183,12 @@ class MainActivity:AppCompatActivity(){
    if(id==nowId&&playing==nowPlaying)return
    val previous=nowId;nowId=id;nowPlaying=playing
    for(key in listOfNotNull(previous,id).distinct()){
-    val index=currentList.indexOfFirst{it.id==key}
+    val index=currentList.indexOfFirst{LibraryLinks.sameSong(key,it.id)}
     if(index>=0)notifyItemChanged(index,playbackPayload)
    }
   }
   private fun applyPlaying(h:Holder,t:Track){
-   val active=t.id==nowId
+   val active=LibraryLinks.sameSong(nowId,t.id)
    h.row.isSelected=active
    h.row.background=if(active)h.activeBackground else h.idleBackground
    h.bars.show(accent,active,nowPlaying)

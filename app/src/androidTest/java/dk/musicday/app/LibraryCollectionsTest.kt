@@ -81,6 +81,25 @@ class LibraryCollectionsTest {
    assertTrue(dao.track(a.id)!!.favorite)
   } finally { db.close() }
  }
+ @Test fun exactDownloadedCopySharesFavoriteWithoutMergingOtherRecordings(){
+  val c=InstrumentationRegistry.getInstrumentation().targetContext
+  val db=androidx.room.Room.inMemoryDatabaseBuilder(c,Library::class.java).build()
+  try{
+   val dao=db.dao()
+   val song=Track("easyapps:ru:111","Одна песня","Исполнитель","https://example.test/one.mp3","Easy Apps",favorite=true,savedAt=20)
+   val local=song.copy(id="download:"+song.id,uri="content://media/downloads/111",source="Офлайн",local=true)
+   val rendition=song.copy(id="easyapps:ru:222",savedAt=5)
+   dao.putAll(listOf(song,local,rendition))
+   assertEquals(listOf(local.id,rendition.id),dao.favorites().map{it.id})
+   assertFalse(dao.toggle(local))
+   assertEquals(listOf(rendition.id),dao.favorites().map{it.id})
+   assertTrue(dao.toggle(song))
+   assertEquals(setOf(local.id,rendition.id),dao.favorites().map{it.id}.toSet())
+   assertTrue(dao.track(local.id)!!.local)
+   assertTrue(dao.track(song.id)!!.favorite)
+   assertTrue(dao.track(local.id)!!.favorite)
+  }finally{db.close()}
+ }
  @Test fun tapHeartShowsSavedTrackInFavoritesAfterRecreation(){
   val instrumentation=InstrumentationRegistry.getInstrumentation()
   val c=instrumentation.targetContext
