@@ -33,16 +33,16 @@ jobs:
         run: |
           APK=app/build/outputs/apk/debug/app-debug.apk
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$APK"
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | grep "package: name='dk.musicday.app' versionCode='32' versionName='0.4.1'"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | grep "package: name='dk.musicday.app' versionCode='33' versionName='0.4.2'"
           mkdir -p dist
-          cp "$APK" dist/MusicDay_Android_v0.4.1.apk
+          cp "$APK" dist/MusicDay_Android_v0.4.2.apk
           cd dist
-          sha256sum MusicDay_Android_v0.4.1.apk > SHA256SUMS.txt
-          zip -9 MusicDay_Android_v0.4.1.zip MusicDay_Android_v0.4.1.apk SHA256SUMS.txt
-          unzip -t MusicDay_Android_v0.4.1.zip
+          sha256sum MusicDay_Android_v0.4.2.apk > SHA256SUMS.txt
+          zip -9 MusicDay_Android_v0.4.2.zip MusicDay_Android_v0.4.2.apk SHA256SUMS.txt
+          unzip -t MusicDay_Android_v0.4.2.zip
       - uses: actions/upload-artifact@v4
         with:
-          name: MusicDay_Android_v0.4.1_APK
+          name: MusicDay_Android_v0.4.2_APK
           path: dist/
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
@@ -132,7 +132,7 @@ jobs:
             easyapps-ci-host.txt
             library-collections.txt
   publish:
-    if: github.ref == 'refs/heads/musicday/v0.4.1' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    if: github.ref == 'refs/heads/musicday/v0.4.2' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     needs: [build, z3-live]
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -141,13 +141,13 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: MusicDay_Android_v0.4.1_APK
+          name: MusicDay_Android_v0.4.2_APK
           path: dist
       - name: Verify release artifact integrity
         working-directory: dist
         run: |
           sha256sum --check SHA256SUMS.txt
-          unzip -t MusicDay_Android_v0.4.1.zip
+          unzip -t MusicDay_Android_v0.4.2.zip
       - name: Publish versioned Android preview release
         env:
           # For tags on commits modifying workflow files, GitHub requires
@@ -158,7 +158,7 @@ jobs:
           BUILD_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
-          TAG=musicday-v0.4.1
+          TAG=musicday-v0.4.2
           if [[ "$RELEASE_TOKEN_CONFIGURED" != "true" ]]; then
             echo "::warning::MUSICDAY_RELEASE_TOKEN is not configured. GitHub may reject release creation for commits that modify workflows. APK and ZIP remain available in the build artifacts."
           fi
@@ -168,9 +168,9 @@ jobs:
           fi
           set +e
           release_output=$(gh release create "$TAG" \
-            dist/MusicDay_Android_v0.4.1.apk dist/MusicDay_Android_v0.4.1.zip dist/SHA256SUMS.txt \
+            dist/MusicDay_Android_v0.4.2.apk dist/MusicDay_Android_v0.4.2.zip dist/SHA256SUMS.txt \
             --target "$BUILD_SHA" \
-            --title "MusicDay Android 0.4.1" \
+            --title "MusicDay Android 0.4.2" \
             --notes "Android preview build with native Z3 catalog restoration with public metadata parsing and mandatory real native Android catalog acceptance test. Native playback acceptance includes local audio and actual selected-provider streams from both Z3.FM and Zaycev.NET. Website playback and availability require on-device verification. Unit tests, lint, APK signing and integrity checks passed. Live catalog and playback availability are not guaranteed. Debug-signed APK; device and upgrade compatibility require verification." \
             --prerelease 2>&1)
           result=$?
@@ -180,7 +180,7 @@ jobs:
             if [[ "$release_output" == *"HTTP 403"* || "$release_output" == *"HTTP 404"* ]]; then
               echo "::error::Release authorization failed. Configure MUSICDAY_RELEASE_TOKEN with Contents and Workflows write permissions for this repository. Do not paste credentials into source code."
             fi
-            printf '%s\n' "APK build and checks passed; release publication failed. Download the MusicDay_Android_v0.4.1_APK artifact from this workflow run." >> "$GITHUB_STEP_SUMMARY"
+            printf '%s\n' "APK build and checks passed; release publication failed. Download the MusicDay_Android_v0.4.2_APK artifact from this workflow run." >> "$GITHUB_STEP_SUMMARY"
             exit "$result"
           fi
           printf '%s\n' "MusicDay release published successfully." >> "$GITHUB_STEP_SUMMARY"
