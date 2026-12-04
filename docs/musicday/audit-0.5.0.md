@@ -18,3 +18,7 @@ Baseline: 0.4.4 (`f2a4f76bc64e3aad47895f1b0a47cd4126228c8d`). Review covered app
 - Live RU/UK acceptance taps the visible track in MusicDay, checks that exact media ID and verifies advancing playback. Synthetic WAV acceptance verifies a following queued song begins automatically. Manual Android EQ is tested when the emulator exposes an equalizer.
 - The legacy Z3.FM and Zaycev HTML sources are separately tested. They are not the app's primary Easy Apps source. Do not claim all providers work if those tests fail. Easy Apps does not currently expose an explicit offline download file in checked catalogue responses.
 - Query counts are based on source and chunk limits, not on measured performance on a physical OnePlus. Debug builds made on separate runners may have different signers. Never instruct someone to uninstall a build with personal data without arranging a backup first.
+
+## 0.5.1 follow-up
+
+Now Playing uses the available viewport for a square cover. Queue and sleep timer moved to More, the equalizer now has one exit control, and source diagnostics moved behind the version label. Download actions say «Скачать» without implying support for tracks whose provider supplies no download. Corrected the missing click callback that blocked compilation of the virtualized queue.
