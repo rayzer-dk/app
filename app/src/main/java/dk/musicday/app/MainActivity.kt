@@ -75,6 +75,11 @@ class MainActivity:AppCompatActivity(){
  private lateinit var miniArt:ImageView
  private lateinit var miniPlay:MaterialButton
  private lateinit var miniBar:LinearLayout
+ private lateinit var miniFavorite:MaterialButton
+ private lateinit var miniDownload:MaterialButton
+ private var miniActionId:String?=null
+ private var miniTrack:Track?=null
+ private var miniActionGeneration=0
  private var adapter:Rows?=null
  private var displayed=emptyList<Track>()
  private var nextCursor:String?=null
@@ -247,9 +252,19 @@ class MainActivity:AppCompatActivity(){
    val languageRow=horizontal().apply{setPadding(dp(4),0,dp(4),0)}
    if(provider=="easyapps")languageRow.addView(button("ЗК"){sources()}.apply{textSize=11f;contentDescription="ЗК · источники музыки";setPadding(dp(3),0,dp(3),0)},LinearLayout.LayoutParams(dp(34),dp(36)))
    for((key,name) in MusicLanguage.optionsFor(provider)){
-    val item=button(name){selectMusicLanguage(key)}.apply{textSize=12f;maxLines=1;minimumHeight=dp(34);insetTop=0;insetBottom=0}
-    if(musicLanguage==key){item.backgroundTintList=ColorStateList.valueOf(accent);item.setTextColor(if(dark)bg else Color.WHITE)}
-    languageRow.addView(item,LinearLayout.LayoutParams(0,dp(36),1f))
+    val active=musicLanguage==key
+    val item=button(name){selectMusicLanguage(key)}.apply{
+     textSize=12f;maxLines=1;minimumHeight=0;insetTop=0;insetBottom=0;isSelected=active
+     setTextColor(if(active)accent else muted)
+     if(active)setTypeface(null,Typeface.BOLD)
+    }
+    val cell=android.widget.FrameLayout(this)
+    cell.addView(item,android.widget.FrameLayout.LayoutParams(-1,-1))
+    if(active)cell.addView(View(this).apply{
+     importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO
+     background=GradientDrawable().apply{setColor(accent);cornerRadius=dp(1).toFloat()}
+    },android.widget.FrameLayout.LayoutParams(dp(23),dp(2),Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply{bottomMargin=dp(2)})
+    languageRow.addView(cell,LinearLayout.LayoutParams(0,dp(35),1f))
    }
    wide(screen,languageRow,2)
   }
@@ -292,13 +307,28 @@ class MainActivity:AppCompatActivity(){
   timeline.addView(miniSeek,LinearLayout.LayoutParams(0,dp(36),1f))
   timeline.addView(miniTotal,LinearLayout.LayoutParams(dp(34),-2))
   dock.addView(timeline,LinearLayout.LayoutParams(-1,-2))
-  miniBar=horizontal().apply{setPadding(0,0,0,0)}
-  miniArt=art(44);miniBar.addView(miniArt);val name=vertical().apply{setPadding(dp(8),0,0,0)}
-  miniTitle=label("Нет воспроизведения",14,fg,true).apply{maxLines=1;ellipsize=TextUtils.TruncateAt.END};miniArtist=label("Выберите композицию",11,muted).apply{maxLines=1;ellipsize=TextUtils.TruncateAt.END};wide(name,miniTitle,3);wide(name,miniArtist,0);weight(miniBar,name)
+  miniBar=horizontal()
+  miniArt=art(40);miniBar.addView(miniArt);val name=vertical().apply{setPadding(dp(6),0,dp(4),0)}
+  miniTitle=label("Нет воспроизведения",13,fg,true).apply{maxLines=1;ellipsize=TextUtils.TruncateAt.END}
+  miniArtist=label("Выберите композицию",11,muted).apply{maxLines=1;ellipsize=TextUtils.TruncateAt.END}
+  wide(name,miniTitle,3);wide(name,miniArtist,0);weight(miniBar,name)
   name.setOnClickListener{playerSheet()};miniArt.setOnClickListener{playerSheet()}
-  addIcon(miniBar,R.drawable.lucide_skipback,"Предыдущая композиция"){controller?.seekToPreviousMediaItem()}
-  miniPlay=addIcon(miniBar,R.drawable.lucide_play,"Воспроизвести или приостановить"){toggle()}.apply{backgroundTintList=ColorStateList.valueOf(accent);cornerRadius=dp(22)}
-  addIcon(miniBar,R.drawable.lucide_skipnext,"Следующая композиция"){controller?.seekToNextMediaItem()}
+  fun dockIcon(drawable:Int,description:String,action:()->Unit):MaterialButton=iconButton(drawable,description,action).also{
+   miniBar.addView(it,LinearLayout.LayoutParams(dp(if(resources.configuration.screenWidthDp<355)39 else 43),dp(44)))
+  }
+  miniFavorite=dockIcon(R.drawable.lucide_heart,"Мини-плеер: в избранное"){
+   val t=miniTrack
+   if(t!=null&&controller?.currentMediaItem?.mediaId==t.id){miniFavorite.isEnabled=false;favorite(t)}
+  }
+  miniDownload=dockIcon(R.drawable.lucide_download,"Мини-плеер: скачивание недоступно"){
+   val t=miniTrack
+   if(t!=null&&controller?.currentMediaItem?.mediaId==t.id)requestDownload(t)
+  }
+  miniActionId=null;miniTrack=null;miniActionGeneration++
+  miniFavorite.isEnabled=false;miniDownload.isEnabled=false
+  dockIcon(R.drawable.lucide_skipback,"Предыдущая композиция"){controller?.seekToPreviousMediaItem()}
+  miniPlay=dockIcon(R.drawable.lucide_play,"Воспроизвести или приостановить"){toggle()}.apply{backgroundTintList=ColorStateList.valueOf(accent);cornerRadius=dp(20)}
+  dockIcon(R.drawable.lucide_skipnext,"Следующая композиция"){controller?.seekToNextMediaItem()}
   wide(dock,miniBar,0);wide(screen,dock,0);setContentView(screen)
   screen.setOnApplyWindowInsetsListener{v,i->if(android.os.Build.VERSION.SDK_INT>=30){val a=i.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout());v.setPadding(a.left+dp(6),a.top+dp(4),a.right+dp(6),a.bottom+dp(4))}else{v.setPadding(i.systemWindowInsetLeft+dp(6),i.systemWindowInsetTop+dp(4),i.systemWindowInsetRight+dp(6),i.systemWindowInsetBottom+dp(4))};i}
   screen.requestApplyInsets()
@@ -755,7 +785,7 @@ class MainActivity:AppCompatActivity(){
   button.contentDescription=if(selected)"Убрать из избранного" else "В избранное"
   button.tooltipText=button.contentDescription
  }
- private fun favorite(t:Track){io.execute{val result=runCatching{dao.toggle(t)};ui.post{if(!isDestroyed){result.onSuccess{on->toast(if(on)"Добавлено в избранное" else "Удалено из избранного");if(playerFavoriteId==t.id){playerFavoriteId=null;updateFavoriteButton()};if(tab=="library")load()else{displayed=displayed.map{if(it.id==t.id)it.copy(favorite=on)else it};adapter?.submitList(displayed)}}.onFailure{playerFavoriteId=null;updateFavoriteButton();toast("Не удалось сохранить избранное")}}}}}
+ private fun favorite(t:Track){io.execute{val result=runCatching{dao.toggle(t)};ui.post{if(!isDestroyed){result.onSuccess{on->toast(if(on)"Добавлено в избранное" else "Удалено из избранного");if(playerFavoriteId==t.id){playerFavoriteId=null;updateFavoriteButton()};if(miniActionId==t.id)updateMiniActions(force=true);if(tab=="library")load()else{displayed=displayed.map{if(it.id==t.id)it.copy(favorite=on)else it};adapter?.submitList(displayed)}}.onFailure{playerFavoriteId=null;updateFavoriteButton();updateMiniActions(force=true);toast("Не удалось сохранить избранное")}}}}}
  private fun trackMenu(t:Track){val(d,c)=dialog(t.title)
   if(t.artist.isNotBlank())wide(c,artistLink(t.artist){openArtist(t)},8) else wide(c,label(t.source,13,muted),8)
   if(Rules.playable(t)){
@@ -1027,7 +1057,36 @@ class MainActivity:AppCompatActivity(){
   miniTitle.text=title;miniArtist.text=artist;playerTitle?.text=title;playerArtist?.apply{text=artist;contentDescription="Песни исполнителя: "+artist}
   val a=md?.artworkUri?.toString().orEmpty();if(a!=artKey){artKey=a;setArt(miniArt,a);playerArt?.let{art->setArt(art,a);if(android.animation.ValueAnimator.areAnimatorsEnabled()){art.animate().cancel();art.alpha=.82f;art.animate().alpha(1f).setDuration(160).start()}}}else if(a.isBlank())playerArt?.setImageResource(R.drawable.ic_musicday)
   val res=if(p?.playWhenReady==true&&p.playbackState!=Player.STATE_ENDED)R.drawable.lucide_pause else R.drawable.lucide_play;icon(miniPlay,res,if(dark)bg else Color.WHITE);playerPlay?.let{icon(it,res,if(dark)bg else Color.WHITE,26)}
-  updatePlayerSource();updateFavoriteButton();updateDownloadButton();updatePosition();ui.removeCallbacks(progress);if(visible&&p?.isPlaying==true)ui.postDelayed(progress,1000)
+  adapter?.showNowPlaying(p?.currentMediaItem?.mediaId,p?.isPlaying==true)
+  updateMiniActions();updatePlayerSource();updateFavoriteButton();updateDownloadButton();updatePosition();ui.removeCallbacks(progress);if(visible&&p?.isPlaying==true)ui.postDelayed(progress,1000)
+ }
+ private fun updateMiniActions(force:Boolean=false){
+  if(!::miniFavorite.isInitialized)return
+  val id=controller?.currentMediaItem?.mediaId
+  if(!force&&id==miniActionId)return
+  miniActionId=id;miniTrack=null
+  val generation=++miniActionGeneration
+  miniFavorite.isEnabled=false;miniDownload.isEnabled=false
+  icon(miniFavorite,R.drawable.lucide_heart,muted,18);icon(miniDownload,R.drawable.lucide_download,muted,18)
+  miniFavorite.contentDescription="Мини-плеер: в избранное";miniDownload.contentDescription="Мини-плеер: скачивание недоступно"
+  if(id==null)return
+  io.execute{
+   val track=runCatching{dao.track(id)}.getOrNull()
+   ui.post{
+    if(isDestroyed||generation!=miniActionGeneration||controller?.currentMediaItem?.mediaId!=id)return@post
+    miniTrack=track
+    miniFavorite.isEnabled=track!=null
+    favoriteIcon(miniFavorite,track?.favorite==true)
+    miniFavorite.contentDescription="Мини-плеер: "+miniFavorite.contentDescription.toString().lowercase(java.util.Locale.ROOT)
+    miniFavorite.tooltipText=miniFavorite.contentDescription
+    val direct=track?.let{Rules.canSave(it)}==true
+    val check=track?.let{ProviderNetworkAdapter.hasDownloadCheck(this,it)}==true
+    miniDownload.isEnabled=direct||check
+    miniDownload.contentDescription=when{direct->"Мини-плеер: скачать";check->"Мини-плеер: проверить скачивание";else->"Мини-плеер: скачивание недоступно"}
+    miniDownload.tooltipText=miniDownload.contentDescription
+    icon(miniDownload,R.drawable.lucide_download,if(miniDownload.isEnabled)accent else muted,18)
+   }
+  }
  }
  private fun soundCloudLogo(parent:LinearLayout,page:String){
   val logo=ImageView(this).apply{layoutParams=LinearLayout.LayoutParams(dp(110),dp(24));setBackgroundColor(Color.rgb(18,18,18));scaleType=ImageView.ScaleType.FIT_CENTER;contentDescription="SoundCloud · открыть оригинал";load(SoundCloudProvider.LOGO);setOnClickListener{open(page)}}
@@ -1089,17 +1148,48 @@ class MainActivity:AppCompatActivity(){
   if(!drag){seek?.progress=percent;timeLabel?.text=if(duration>0)Rules.duration(pos)+" / "+Rules.duration(duration) else if((p?.mediaItemCount?:0)>0)"Прямой эфир / неизвестная длительность" else "—"}
  }
  private inner class Rows:ListAdapter<Track,Rows.Holder>(object:DiffUtil.ItemCallback<Track>(){override fun areItemsTheSame(a:Track,b:Track)=a.id==b.id;override fun areContentsTheSame(a:Track,b:Track)=a==b}){
-  inner class Holder(val row:LinearLayout,val img:ImageView,val title:TextView,val artist:TextView,val fav:MaterialButton,val save:MaterialButton,val more:MaterialButton,val attribution:LinearLayout):RecyclerView.ViewHolder(row){
+  inner class Holder(val row:LinearLayout,val img:ImageView,val title:TextView,val artist:TextView,val fav:MaterialButton,val save:MaterialButton,val more:MaterialButton,val attribution:LinearLayout,val bars:NowPlayingBars):RecyclerView.ViewHolder(row){
+   val idleBackground=glass(16)
+   val activeBackground=GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,intArrayOf(
+    c(if(dark)"#244840" else "#D5F2E6"),c(if(dark)"#1A3435" else "#E4F6F0")
+   )).apply{cornerRadius=dp(16).toFloat();setStroke(dp(1).coerceAtLeast(1),if(dark)c("#64C8A6")else c("#297B62"))}
    var artKey:String?=null
    var attributionKey:String?=null
+  }
+  private var nowId:String?=null
+  private var nowPlaying=false
+  private val playbackPayload=Any()
+  fun showNowPlaying(id:String?,playing:Boolean){
+   if(id==nowId&&playing==nowPlaying)return
+   val previous=nowId;nowId=id;nowPlaying=playing
+   for(key in listOfNotNull(previous,id).distinct()){
+    val index=currentList.indexOfFirst{it.id==key}
+    if(index>=0)notifyItemChanged(index,playbackPayload)
+   }
+  }
+  private fun applyPlaying(h:Holder,t:Track){
+   val active=t.id==nowId
+   h.row.isSelected=active
+   h.row.background=if(active)h.activeBackground else h.idleBackground
+   h.bars.show(accent,active,nowPlaying)
+  }
+  override fun onBindViewHolder(h:Holder,position:Int,payloads:MutableList<Any>){
+   if(payloads.isNotEmpty()&&payloads.all{it===playbackPayload})applyPlaying(h,getItem(position))
+   else super.onBindViewHolder(h,position,payloads)
   }
   override fun onCreateViewHolder(parent:ViewGroup,type:Int):Holder{
    val row=horizontal().apply{background=glass(16);setPadding(dp(6),dp(3),dp(2),dp(3));layoutParams=RecyclerView.LayoutParams(-1,-2).apply{bottomMargin=dp(3)}}
    val img=art(44);row.addView(img);val texts=vertical().apply{setPadding(dp(8),0,0,0)}
-   val title=label("",14,fg,true).apply{maxLines=1;ellipsize=TextUtils.TruncateAt.END};val artist=label("",11,muted).apply{maxLines=1;ellipsize=TextUtils.TruncateAt.END};wide(texts,title,4);wide(texts,artist,0);val attribution=horizontal();wide(texts,attribution,0);weight(row,texts)
-   val fav=addIcon(row,R.drawable.lucide_heart,"Избранное"){};val save=addIcon(row,R.drawable.lucide_download,"Скачать"){};val more=addIcon(row,R.drawable.lucide_more,"Действия"){};return Holder(row,img,title,artist,fav,save,more,attribution)
+   val title=label("",14,fg,true).apply{maxLines=1;ellipsize=TextUtils.TruncateAt.END}
+   val artist=label("",11,muted).apply{maxLines=1;ellipsize=TextUtils.TruncateAt.END}
+   val titleRow=horizontal();val bars=NowPlayingBars(this@MainActivity).apply{visibility=View.GONE}
+   titleRow.addView(bars,LinearLayout.LayoutParams(dp(14),dp(15)).apply{marginEnd=dp(4)})
+   weight(titleRow,title);wide(texts,titleRow,4);wide(texts,artist,0)
+   val attribution=horizontal();wide(texts,attribution,0);weight(row,texts)
+   val fav=addIcon(row,R.drawable.lucide_heart,"Избранное"){};val save=addIcon(row,R.drawable.lucide_download,"Скачать"){};val more=addIcon(row,R.drawable.lucide_more,"Действия"){};return Holder(row,img,title,artist,fav,save,more,attribution,bars)
   }
   override fun onBindViewHolder(h:Holder,position:Int){val t=getItem(position);val playable=Rules.playable(t);val hasWebsite=WebPlaybackRoute.trackPage(t)!=null
+   applyPlaying(h,t)
    val attribution=t.sourcePage.takeIf{t.source=="SoundCloud"}
    if(h.attributionKey!=attribution||h.attribution.childCount==0&&attribution!=null){
     h.attributionKey=attribution;h.attribution.removeAllViews()

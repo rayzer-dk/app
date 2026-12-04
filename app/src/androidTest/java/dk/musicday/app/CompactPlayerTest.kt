@@ -96,6 +96,34 @@ class CompactPlayerTest {
       if(position<1800)SystemClock.sleep(100)
      }
      assertTrue("Seek did not move the paused file to 72%: "+position,position in 1800..2600)
+     scenario.onActivity{a->
+      val download=control(a,"Мини-плеер: скачивание недоступно")
+      assertFalse("A local file must not offer a download",download.isEnabled)
+      control(a,"Медиатека").performClick()
+      a.window.decorView.walk().filterIsInstance<android.widget.TextView>()
+       .first{it.isShown&&it.text.toString()=="Моя музыка"}.performClick()
+     }
+     var favoriteTapped=false
+     var marked=false
+     val markerUntil=SystemClock.elapsedRealtime()+7_000
+     while((!favoriteTapped||!marked)&&SystemClock.elapsedRealtime()<markerUntil){
+      scenario.onActivity{a->
+       val tree=a.window.decorView.walk()
+       marked=tree.any{it.isShown&&it.contentDescription=="Текущий трек на паузе"}
+       if(!favoriteTapped){
+        favoriteTapped=a.window.decorView.walk().firstOrNull{
+         it.isShown&&it.isEnabled&&it.contentDescription=="Мини-плеер: в избранное"
+        }?.performClick()==true
+       }
+      }
+      if(!favoriteTapped||!marked)SystemClock.sleep(120)
+     }
+     assertTrue("The current track must stay marked while paused",marked)
+     assertTrue("Mini-player heart was not usable",favoriteTapped)
+     val favoriteUntil=SystemClock.elapsedRealtime()+5_000
+     while(library.dao().track(track.id)?.favorite!=true&&SystemClock.elapsedRealtime()<favoriteUntil)SystemClock.sleep(100)
+     assertTrue("Mini-player heart did not save the favorite",library.dao().track(track.id)?.favorite==true)
+
     }finally{i.runOnMainSync{p.clearMediaItems();MediaController.releaseFuture(future)}}
    }
   }finally{
