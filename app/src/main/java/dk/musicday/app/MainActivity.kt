@@ -174,7 +174,7 @@ class MainActivity:AppCompatActivity(){
  private fun download(t:Track){
   io.execute{val result=runCatching{Downloads.enqueue(this,t,prefs.getBoolean("wifi_download",false))};ui.post{if(!isDestroyed)toast(if(result.isSuccess)"Загрузка добавлена в шторку" else "Ошибка загрузки: ${result.exceptionOrNull()?.message}")}}
  }
- override fun onCreate(state:Bundle?){super.onCreate(state);tab=state?.getString("tab")?: "music";collection=state?.getString("collection")?:"favorites";category=state?.getString("category")?:"all";if(category in setOf("ru","uk")){if(!prefs.contains("content_language"))prefs.edit().putString("content_language",category).apply();category="all"};query=state?.getString("query").orEmpty();artistFilter=state?.getString("artistFilter");val migrated=prefs.getBoolean("zk_primary_v1",false);provider=ZkSourceSelection.initial(prefs.getString("provider",null),migrated);if(!migrated)prefs.edit().putString("provider",provider).putBoolean("zk_primary_v1",true).apply();readMediaSearch(intent);render()}
+ override fun onCreate(state:Bundle?){super.onCreate(state);tab=state?.getString("tab")?: "music";collection=state?.getString("collection")?:"favorites";category=state?.getString("category")?:"all";if(category in setOf("ru","uk")){if(!prefs.contains("content_language"))prefs.edit().putString("content_language",category).apply();category="all"};query=state?.getString("query").orEmpty();artistFilter=state?.getString("artistFilter");val savedProvider=prefs.getString("provider",null);provider=ZkSourceSelection.initial(savedProvider);if(savedProvider!=provider)prefs.edit().putString("provider",provider).apply();readMediaSearch(intent);render()}
  override fun onNewIntent(intent:Intent){super.onNewIntent(intent);setIntent(intent);if(readMediaSearch(intent))render()}
  private fun readMediaSearch(i:Intent?):Boolean{
   if(i?.action!="android.media.action.MEDIA_PLAY_FROM_SEARCH")return false
@@ -490,23 +490,15 @@ class MainActivity:AppCompatActivity(){
   val token=field(c,"OAuth access token");token.inputType=android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
   choice(c,"Регистрация API",R.drawable.lucide_external){open("https://developers.soundcloud.com/docs/api/register-app")}
   choice(c,"Сохранить токен",R.drawable.lucide_check){val value=token.text?.toString().orEmpty();if(value.isBlank()){toast("Введите токен");return@choice};io.execute{val result=runCatching{SoundCloudProvider.saveToken(applicationContext,value)};ui.post{if(!isDestroyed){result.onSuccess{d.dismiss();toast("Токен сохранён")}.onFailure{toast("Не удалось сохранить токен")}}}}}
-  if(SoundCloudProvider.enabled(this))choice(c,"Удалить токен",R.drawable.lucide_close){controller?.pause();io.execute{SoundCloudProvider.saveToken(applicationContext,"");ui.post{if(!isDestroyed){if(provider=="soundcloud"){provider="auto";prefs.edit().putString("provider",provider).apply()};d.dismiss();load(true)}}}}
+  if(SoundCloudProvider.enabled(this))choice(c,"Удалить токен",R.drawable.lucide_close){controller?.pause();io.execute{SoundCloudProvider.saveToken(applicationContext,"");ui.post{if(!isDestroyed){if(provider=="soundcloud"){provider=ZkSourceSelection.PRIMARY;prefs.edit().putString("provider",provider).apply()};d.dismiss();load(true)}}}}
  }
  private fun sources(){val(d,c)=dialog("Источники музыки")
   fun select(key:String){
    provider=key;resetSearch();category="all";tab="music"
    prefs.edit().putString("provider",key).apply();d.dismiss();render()
   }
-  wide(c,label("Приоритетные источники",12,muted,true),4)
-  choice(c,"ЗК",if(provider=="easyapps")R.drawable.lucide_check else R.drawable.lucide_music){select("easyapps")}
-  for((key,name) in listOf("z3" to "Z3.FM","zaycev" to "Зайцев.NET","ukrtone" to "UKRtone")){
-   choice(c,name+" · каталог",if(key==provider)R.drawable.lucide_check else R.drawable.lucide_music){select(key)}
-  }
-  wide(c,label("Другие источники воспроизведения",12,muted,true),4)
-  for((key,name) in listOf("auto" to "Общий поиск","audius" to "Audius","openverse" to "Openverse · слушать и скачать","commons" to "Commons · слушать и скачать","jamendo" to "Jamendo","archive" to "Internet Archive · открытые лицензии"))choice(c,name,if(key==provider)R.drawable.lucide_check else R.drawable.lucide_music){select(key)}
-  choice(c,if(SoundCloudProvider.enabled(this))"SoundCloud" else "Подключить SoundCloud",R.drawable.lucide_music){d.dismiss();if(SoundCloudProvider.enabled(this)){select("soundcloud")}else soundCloudKeys()}
-  wide(c,label("Каталоги",12,muted,true),4)
-  for((key,name) in listOf("pisniua" to "PisniUA","muzportal" to "Музпортал"))choice(c,name,if(key==provider)R.drawable.lucide_check else R.drawable.lucide_search){select(key)}
+  for((key,name) in ZkSourceSelection.choices)
+   choice(c,name,if(key==provider)R.drawable.lucide_check else R.drawable.lucide_music){select(key)}
  }
  private fun genres(){val(d,c)=dialog("Жанры и подборки");val modes=if(tab=="radio")listOf("all" to "Популярные станции","pop" to "Поп","rock" to "Рок","jazz" to "Джаз","electronic" to "Электронная","classical" to "Классика")else if(provider=="easyapps")listOf("all" to "Популярное","new" to "Новинки")else listOf("all" to "Популярное","new" to "Новинки","international" to "Зарубежная музыка","rock" to "Рок","jazz" to "Джаз","electronic" to "Электронная","classic" to "Классика")
   for((key,name) in modes)choice(c,name,if(key==category)R.drawable.lucide_check else R.drawable.lucide_music){category=key;if(tab!="radio")resetSearch();d.dismiss();load()}
@@ -926,7 +918,7 @@ class MainActivity:AppCompatActivity(){
   val name=ArtistQuery.display(track.artist)
   if(name.isBlank()){toast("Исполнитель не указан");return}
   sheet?.dismiss()
-  provider=ArtistQuery.provider(track.source)?:provider
+  provider=ArtistQuery.provider(track.source)?.takeIf(ZkSourceSelection::selectable)?:provider
   tab="music";category="all";query=name;artistFilter=name
   render()
  }

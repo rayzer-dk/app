@@ -2,10 +2,9 @@ package dk.musicday.app
 
 internal object ZkSourceSelection {
  const val PRIMARY = "easyapps"
- fun initial(saved: String?, migrated: Boolean): String {
-  val provider = saved?.takeIf { it.isNotBlank() } ?: return PRIMARY
-  // The old default and Z3 website did not represent the native ZK source.
-  // An explicit choice made after migration is respected on the next launch.
-  return if (!migrated && provider in setOf("auto", "z3")) PRIMARY else provider
- }
+ // Only native playback sources with an exercised in-app route are listed.
+ // Keep legacy adapters available for old library entries, not as selectable catalogs.
+ val choices = listOf(PRIMARY to "ЗК", "commons" to "Wikimedia Commons")
+ fun selectable(provider:String?)=choices.any { (key,_) -> key==provider }
+ fun initial(saved:String?):String=if(saved!=null&&selectable(saved)) saved else PRIMARY
 }
