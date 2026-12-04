@@ -32,9 +32,10 @@ object Catalog{
   fun once():String=http.newCall(req).execute().use{r->
   if(!r.isSuccessful)throw CatalogHttp(r.code,AudiusNetwork.retryAfter(r.header("Retry-After")))
   val body=r.body?:throw IOException("Пустой ответ")
-  val value=body.string()
+  val input=body.source()
+  if(input.request(8_000_001L))throw IOException("Слишком большой ответ")
+  val value=input.readString(body.contentType()?.charset(Charsets.UTF_8)?:Charsets.UTF_8).removePrefix("\uFEFF")
   if(value.trimStart().startsWith("<"))throw IOException("HTML вместо JSON · возможна веб-защита")
-  if(value.length>8_000_000)throw IOException("Слишком большой ответ")
   value
   }
   try{return once()}catch(e:CatalogHttp){
@@ -68,8 +69,12 @@ object Catalog{
    if(language=="ru")return CatalogResult(emptyList(),"UKRtone — украинский каталог. Выберите другую площадку для русской музыки.","ukrtone")
    return searchRaw(c,source,q,if(language=="uk")"uk" else mode,provider,force,cursor)
   }
-  val result=searchRaw(c,source,q,mode,provider,force,cursor)
-  return if(source=="music")MusicLanguage.apply(result,language) else result
+  val lang=MusicLanguage.normalize(language)
+  // For a fresh automatic language browse, ask the public search APIs for
+  // relevant titles instead of filtering the unrelated global trending page.
+  val actualMode=if(source=="music"&&provider=="auto"&&q.isBlank()&&lang!="all"&&mode=="all")lang else mode
+  val result=searchRaw(c,source,q,actualMode,provider,force,cursor)
+  return if(source=="music")MusicLanguage.apply(result,lang) else result
  }
  private fun searchRaw(c:Context,source:String,q:String,mode:String,provider:String,force:Boolean,cursor:String?):CatalogResult{
   if(source=="music"&&provider=="z3"&&cursor==null){
@@ -77,7 +82,7 @@ object Catalog{
    val loaded=result?:try{searchSingle(c,source,q,mode,provider,force,cursor)}catch(e:Exception){Z3RenderedCatalog.read(c,q,mode)?:throw e}
    return loaded.copy(rows=loaded.rows.map{it.copy(title=Z3Catalog.cleanTitle(it.title,it.artist))}.distinctBy{Z3Catalog.id(it.title,it.artist)})
   }
-  if(source=="music"&&provider=="auto"&&q.isNotBlank())return searchAll(c,q,mode,force,cursor)
+  if(source=="music"&&provider=="auto")return searchAll(c,q,mode,force,cursor)
   return searchSingle(c,source,q,mode,provider,force,cursor)
  }
  private fun searchAll(c:Context,q:String,mode:String,force:Boolean,cursor:String?):CatalogResult{

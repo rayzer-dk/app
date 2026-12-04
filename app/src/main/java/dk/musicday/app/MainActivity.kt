@@ -47,7 +47,7 @@ class MainActivity:AppCompatActivity(){
  private var tab="music"
  private var category="all"
  private val musicLanguage get()=MusicLanguage.forProvider(provider,prefs.getString("content_language","all"))
- private var provider="z3"
+ private var provider="auto"
  private var catalogNotice=""
  private var collection="local"
  private var query=""
@@ -133,7 +133,7 @@ class MainActivity:AppCompatActivity(){
  private fun download(t:Track){
   io.execute{val result=runCatching{Downloads.enqueue(this,t,prefs.getBoolean("wifi_download",false))};ui.post{if(!isDestroyed)toast(if(result.isSuccess)"Загрузка добавлена в шторку" else "Ошибка загрузки: ${result.exceptionOrNull()?.message}")}}
  }
- override fun onCreate(state:Bundle?){super.onCreate(state);tab=state?.getString("tab")?: "music";collection=state?.getString("collection")?:"local";category=state?.getString("category")?:"all";if(category in setOf("ru","uk")){if(!prefs.contains("content_language"))prefs.edit().putString("content_language",category).apply();category="all"};query=state?.getString("query").orEmpty();provider=prefs.getString("provider","z3")?:"z3";readMediaSearch(intent);render()}
+ override fun onCreate(state:Bundle?){super.onCreate(state);tab=state?.getString("tab")?: "music";collection=state?.getString("collection")?:"local";category=state?.getString("category")?:"all";if(category in setOf("ru","uk")){if(!prefs.contains("content_language"))prefs.edit().putString("content_language",category).apply();category="all"};query=state?.getString("query").orEmpty();provider=prefs.getString("provider","auto")?:"auto";readMediaSearch(intent);render()}
  override fun onNewIntent(intent:Intent){super.onNewIntent(intent);setIntent(intent);if(readMediaSearch(intent))render()}
  private fun readMediaSearch(i:Intent?):Boolean{
   if(i?.action!="android.media.action.MEDIA_PLAY_FROM_SEARCH")return false
@@ -199,6 +199,10 @@ class MainActivity:AppCompatActivity(){
    easy.textSize=12f;easy.minimumHeight=dp(34);easy.insetTop=0;easy.insetBottom=0
    if(provider=="easyapps"){easy.backgroundTintList=ColorStateList.valueOf(accent);easy.setTextColor(if(dark)bg else Color.WHITE)}
    wide(screen,easy,2)
+   val online=button("Музыка онлайн · открытые API",R.drawable.lucide_play){if(provider!="auto"){provider="auto";prefs.edit().putString("provider",provider).apply();category="all";render()}else load(true)}
+   online.textSize=12f;online.minimumHeight=dp(34);online.insetTop=0;online.insetBottom=0
+   if(provider=="auto"){online.backgroundTintList=ColorStateList.valueOf(accent);online.setTextColor(if(dark)bg else Color.WHITE)}
+   wide(screen,online,2)
    val available=button("Другие источники аудио",R.drawable.lucide_library){sources()}.apply{textSize=12f;minimumHeight=dp(34);insetTop=0;insetBottom=0}
    wide(screen,available,2)
    val languageRow=horizontal().apply{setPadding(dp(6),0,dp(6),0)}

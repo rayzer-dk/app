@@ -34,10 +34,14 @@ internal object EasyAppsCatalog {
  private fun safe(s:String):HttpUrl?=s.takeIf{it.length<=4096}?.toHttpUrlOrNull()?.takeIf{
   it.isHttps&&it.port==443&&it.username.isEmpty()&&it.password.isEmpty()&&it.fragment==null
  }
- private fun audio(s:String,forDownload:Boolean=false):HttpUrl?=safe(s)?.takeIf{
-  mediaHost(it.host)&& (if(it.host=="labs.easyapps.kz")it.encodedPath.startsWith("/apps/z3/") else it.encodedPath.startsWith("/get/music/"))&&
-  (if(forDownload)Rules.archiveAudioName(it.encodedPath)else Rules.supportedAudio("",it.encodedPath)||
-   (it.host=="eu.hitmotop.com"&&it.encodedPath.startsWith("/get/music/")&&it.encodedPath.substringAfterLast('/').let{part->part.isNotBlank()&&!part.contains('.')}))
+ private fun audio(s:String,forDownload:Boolean=false):HttpUrl?=safe(s.trim())?.takeIf{
+  val path=it.encodedPath
+  val providerPath=when(it.host){"labs.easyapps.kz"->path.startsWith("/apps/z3/")&&path!="/apps/z3/";"eu.hitmotop.com"->path.startsWith("/get/music/")&&path!="/get/music/";else->false}
+  // An API may supply an opaque media URL. Its suffix alone cannot determine
+  // the response format. Media3 still has to decode actual audio on playback.
+  // Offline saving remains a separate explicit grant with a recognized file.
+  providerPath&&if(forDownload)Rules.archiveAudioName(path)else
+   (Rules.supportedAudio("",path)||path.substringAfterLast('/').let{part->part.isNotBlank()&&!part.contains('.')})
  }
  private fun image(s:String)=safe(s)?.takeIf{it.host in setOf("static.hitmcdn.com","hitmcdn.com","labs.easyapps.kz")&&it.encodedPath.substringAfterLast('.',"").lowercase(java.util.Locale.ROOT) in setOf("jpg","jpeg","png","webp")}?.toString().orEmpty()
  fun playable(t:Track)=t.source==SOURCE&&t.playbackBasis==BASIS&&t.id.startsWith("easyapps:")&&t.sourcePage==BASE&&audio(t.uri)!=null
@@ -62,7 +66,11 @@ internal object EasyAppsCatalog {
   if(raw.isBlank())return "missing"
   val u=safe(raw)?:return "invalid_https"
   if(!mediaHost(u.host))return "unverified_host"
-  return if(audio(raw)==null)"unsupported_path_or_format" else "candidate"
+  if(audio(raw)!=null)return "candidate"
+  val family=when(u.host){"labs.easyapps.kz"->if(u.encodedPath.startsWith("/apps/z3/"))"api_namespace" else "other_api_path";"eu.hitmotop.com"->if(u.encodedPath.startsWith("/get/music/"))"media_namespace" else "other_media_path";else->"other"}
+  val suffix=u.encodedPath.substringAfterLast('/').substringAfterLast('.',"").lowercase(java.util.Locale.ROOT)
+  val format=if(suffix in setOf("mp3","mp4","m4a","aac","ogg","wav","flac","opus","m3u8","mpd","php","html","json"))suffix else "opaque"
+  return "unsupported_"+family+"_"+format
  }
  internal fun streamSummary(raw:String):String{
   val arr=JSONArray(raw)
@@ -110,7 +118,7 @@ internal object EasyAppsCatalog {
   val wait=cooldown[language]
   if(wait!=null&&now<wait.first)throw IOException(wait.second)
   val request=Request.Builder().url(url).header("Accept","application/json")
-   .header("User-Agent","MusicDay/0.3.6 (Android)").build()
+   .header("User-Agent","MusicDay/0.3.8 (Android)").build()
   try{
    return client.newCall(request).execute().use{r->
     if(!r.isSuccessful)throw CatalogHttp(r.code,AudiusNetwork.retryAfter(r.header("Retry-After")))
