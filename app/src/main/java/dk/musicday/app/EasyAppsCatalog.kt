@@ -36,7 +36,8 @@ internal object EasyAppsCatalog {
  }
  private fun audio(s:String,forDownload:Boolean=false):HttpUrl?=safe(s)?.takeIf{
   mediaHost(it.host)&& (if(it.host=="labs.easyapps.kz")it.encodedPath.startsWith("/apps/z3/") else it.encodedPath.startsWith("/get/music/"))&&
-  (if(forDownload)Rules.archiveAudioName(it.encodedPath)else Rules.supportedAudio("",it.encodedPath))
+  (if(forDownload)Rules.archiveAudioName(it.encodedPath)else Rules.supportedAudio("",it.encodedPath)||
+   (it.host=="eu.hitmotop.com"&&it.encodedPath.startsWith("/get/music/")&&it.encodedPath.substringAfterLast('/').let{part->part.isNotBlank()&&!part.contains('.')}))
  }
  private fun image(s:String)=safe(s)?.takeIf{it.host in setOf("static.hitmcdn.com","hitmcdn.com","labs.easyapps.kz")&&it.encodedPath.substringAfterLast('.',"").lowercase(java.util.Locale.ROOT) in setOf("jpg","jpeg","png","webp")}?.toString().orEmpty()
  fun playable(t:Track)=t.source==SOURCE&&t.playbackBasis==BASIS&&t.id.startsWith("easyapps:")&&t.sourcePage==BASE&&audio(t.uri)!=null

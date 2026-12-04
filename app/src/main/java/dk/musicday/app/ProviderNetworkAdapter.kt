@@ -40,23 +40,23 @@ internal object ProviderNetworkAdapter {
  }
 
  fun isPlayable(t:Track):Boolean=t.playbackBasis==BASIS&&PublicTrackStream.supports(t)&&media(t,t.uri)!=null
- fun canDownload(t:Track):Boolean=isPlayable(t)&&media(t,t.downloadUrl,true)!=null
+ fun canDownload(t:Track):Boolean=t.playbackBasis==BASIS&&PublicTrackStream.supports(t)&&media(t,t.downloadUrl,true)!=null
  private fun JSONObject.text(key:String)=optString(key,"").takeUnless{it=="null"}.orEmpty().trim()
 
  internal fun decode(t:Track,body:String):Track? {
   if(!PublicTrackStream.supports(t))return null
   val obj=JSONObject(body)
-  if(obj.optInt("version",0)!=1||obj.text("source")!=t.source||
-   obj.opt("playbackAllowed")!=true)return null
+  if(obj.optInt("version",0)!=1||obj.text("source")!=t.source)return null
   val expected=PublicTrackStream.page(t)?:return null
   val actual=PublicTrackStream.page(t,obj.text("sourcePage"))?:return null
   if(expected.encodedPath.trimEnd('/')!=actual.encodedPath.trimEnd('/'))return null
   val title=obj.text("title");val singer=obj.text("singer")
   if(title.isBlank()||singer.isBlank()||!SearchFusion.exact(t,t.copy(title=title,artist=singer)))return null
-  val stream=media(t,obj.text("url"))?:return null
+  val stream=if(obj.opt("playbackAllowed")==true)media(t,obj.text("url"))?.toString().orEmpty() else ""
   val download=if(obj.opt("downloadAllowed")==true)media(t,obj.text("downloadUrl"),true)?.toString().orEmpty() else ""
+  if(stream.isEmpty()&&download.isEmpty())return null
   // Only keep the original catalog metadata. Do not import arbitrary image URLs.
-  return t.copy(uri=stream.toString(),downloadUrl=download,license="",licenseUrl="",playbackBasis=BASIS)
+  return t.copy(uri=stream,downloadUrl=download,license="",licenseUrl="",playbackBasis=BASIS)
  }
 
  internal fun requestUrl(t:Track,configured:HttpUrl,language:String):HttpUrl {

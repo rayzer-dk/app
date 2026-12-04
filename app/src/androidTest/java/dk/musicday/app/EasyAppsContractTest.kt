@@ -30,6 +30,12 @@ class EasyAppsContractTest {
   assertNotEquals(row.uri,row.downloadUrl)
   assertFalse(Rules.canSave(row.copy(downloadUrl="http://labs.easyapps.kz/apps/z3/file.mp3")))
  }
+ @Test fun knownCdnCanReturnExtensionlessMediaWithoutGrantingDownload(){
+  val row=EasyAppsCatalog.decode(sample.replace("https://labs.easyapps.kz/apps/z3/data/stream.mp3?id=123","https://eu.hitmotop.com/get/music/test-id"),"ru").single()
+  assertTrue(Rules.playable(row))
+  assertFalse(Rules.canSave(row))
+  assertFalse(Rules.playable(EasyAppsCatalog.decode(sample.replace("https://labs.easyapps.kz/apps/z3/data/stream.mp3?id=123","https://eu.hitmotop.com/unrelated/test-id"),"ru").single()))
+ }
  @Test fun languageRoutesAndPagination(){
   assertEquals("/apps/z3/data/popular",EasyAppsCatalog.requestUrl("ru","all",2,"").encodedPath)
   assertEquals("2",EasyAppsCatalog.requestUrl("ru","all",2,"").queryParameter("page"))

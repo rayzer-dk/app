@@ -31,6 +31,15 @@ class ProviderNetworkAdapterTest {
   assertFalse(Rules.canSave(denied))
  }
 
+ @Test fun downloadOnlyDoesNotRequirePlayableStream(){
+  val row=ProviderNetworkAdapter.decode(t,record().put("playbackAllowed",false).put("downloadAllowed",true).toString())!!
+  assertFalse(Rules.playable(row))
+  assertTrue(Rules.canSave(row))
+  assertEquals("",row.uri)
+  assertEquals("https://z3.fm/test/download.mp3",row.downloadUrl)
+  assertNull(ProviderNetworkAdapter.decode(t,record().put("playbackAllowed",false).put("downloadAllowed",true).put("downloadUrl","https://outside.example/test.mp3").toString()))
+ }
+
  @Test fun rejectsOtherSongAndProviderAndAccessDenial(){
   assertNull(ProviderNetworkAdapter.decode(t,record().put("sourcePage","https://z3.fm/song/999").toString()))
   assertNull(ProviderNetworkAdapter.decode(t,record().put("title","Another song").toString()))
