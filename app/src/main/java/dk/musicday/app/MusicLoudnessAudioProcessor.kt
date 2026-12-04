@@ -29,6 +29,9 @@ internal class MusicLoudnessAudioProcessor : BaseAudioProcessor() {
     }
 
     override fun queueInput(inputBuffer: ByteBuffer) {
+        // Media3 polls the pipeline with its shared EMPTY_BUFFER before the first
+        // decoded frame. BaseAudioProcessor initially uses that same output buffer.
+        if (!inputBuffer.hasRemaining()) return
         val output = replaceOutputBuffer(inputBuffer.remaining())
         val mode = requestedMode
         val channels = inputAudioFormat.channelCount
