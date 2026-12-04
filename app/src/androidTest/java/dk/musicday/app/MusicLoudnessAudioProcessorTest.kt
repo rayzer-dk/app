@@ -1,10 +1,12 @@
 package dk.musicday.app
 
 import androidx.media3.common.C
+import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.audio.AudioProcessor.AudioFormat
 import androidx.media3.common.audio.AudioProcessingPipeline
 import androidx.media3.common.util.UnstableApi
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.google.common.collect.ImmutableList
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import org.junit.Assert.assertEquals
@@ -18,7 +20,7 @@ import org.junit.runner.RunWith
 class MusicLoudnessAudioProcessorTest {
     @Test fun media3PipelineCanPollBeforeAudioAndAfterFlush() {
         val processor = MusicLoudnessAudioProcessor()
-        val pipeline = AudioProcessingPipeline(listOf(processor))
+        val pipeline = AudioProcessingPipeline(ImmutableList.of<AudioProcessor>(processor))
         val format = AudioFormat(48_000, 2, C.ENCODING_PCM_16BIT)
         assertEquals(format, pipeline.configure(format))
         pipeline.flush()
