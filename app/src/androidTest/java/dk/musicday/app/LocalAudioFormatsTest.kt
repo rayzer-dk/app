@@ -34,6 +34,9 @@ class LocalAudioFormatsTest {
             val instrumentation = InstrumentationRegistry.getInstrumentation()
             val app = instrumentation.targetContext
             val resolver = app.contentResolver
+            val prefs = app.getSharedPreferences("ui",android.content.Context.MODE_PRIVATE)
+            val hadLeveling = prefs.contains("replay_gain")
+            val oldLeveling = prefs.getBoolean("replay_gain",false)
             val library = Library.of(app)
             val trackId = "local:acceptance-format:$extension"
             val uri = checkNotNull(resolver.insert(
@@ -45,6 +48,7 @@ class LocalAudioFormatsTest {
                 }
             ))
             try {
+                if(extension=="mp3") assertTrue(prefs.edit().putBoolean("replay_gain",true).commit())
                 instrumentation.context.assets.open("musicday-formats/tone.$extension").use { input ->
                     checkNotNull(resolver.openOutputStream(uri)).use { output -> input.copyTo(output) }
                 }
@@ -84,6 +88,9 @@ class LocalAudioFormatsTest {
                     instrumentation.runOnMainSync { MediaController.releaseFuture(future) }
                 }
             } finally {
+                if(extension=="mp3") prefs.edit().apply{
+                    if(hadLeveling) putBoolean("replay_gain",oldLeveling) else remove("replay_gain")
+                }.commit()
                 resolver.delete(uri, null, null)
                 library.openHelper.writableDatabase.execSQL("DELETE FROM tracks WHERE id = ?", arrayOf(trackId))
             }

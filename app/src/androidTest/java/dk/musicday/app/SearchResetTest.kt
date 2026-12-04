@@ -56,36 +56,26 @@ class SearchResetTest {
   prefs.edit().putString("provider","zaycev").putBoolean("zk_primary_v1",true).commit()
   try{
    ActivityScenario.launch(MainActivity::class.java).use{scenario->
-    assertEquals("easyapps",prefs.getString("provider",null))
-    fun openPicker(){scenario.onActivity{a->
-     assertTrue(a.window.decorView.walk().first{it.isShown&&it.contentDescription=="Источники музыки"}.performClick())
-    }}
+    scenario.onActivity{a->
+     val root=a.window.decorView
+     assertFalse(root.walk().filterIsInstance<TextView>().any{it.isShown&&it.text.toString()=="Зайцев.NET · каталог"})
+     assertTrue(root.walk().first{it.isShown&&it.contentDescription=="Источники музыки"}.performClick())
+    }
     fun find(node:android.view.accessibility.AccessibilityNodeInfo?,label:String):android.view.accessibility.AccessibilityNodeInfo?{
      if(node==null)return null
      if(node.isVisibleToUser&&node.isClickable&&node.text?.toString()==label)return node
      for(n in 0 until node.childCount)find(node.getChild(n),label)?.let{return it}
      return null
     }
-    fun choose(label:String){
-     val deadline=android.os.SystemClock.elapsedRealtime()+5_000
-     while(android.os.SystemClock.elapsedRealtime()<deadline){
-      i.waitForIdleSync()
-      val root=i.uiAutomation.rootInActiveWindow
-      val item=find(root,label)
-      if(item!=null){
-       for(hidden in listOf("Z3.FM · каталог","Зайцев.NET · каталог","UKRtone · каталог","Audius","Общий поиск"))
-        assertNull("Hidden source is still selectable: $hidden",find(root,hidden))
-       if(item.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)){i.waitForIdleSync();return}
-      }
-      android.os.SystemClock.sleep(120)
-     }
-     fail("Source picker did not expose $label")
+    val deadline=android.os.SystemClock.elapsedRealtime()+5_000
+    var tapped=false
+    while(!tapped&&android.os.SystemClock.elapsedRealtime()<deadline){
+     i.waitForIdleSync()
+     tapped=find(i.uiAutomation.rootInActiveWindow,"ЗК")?.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)==true
+     if(!tapped)android.os.SystemClock.sleep(120)
     }
-    openPicker()
-    choose("Wikimedia Commons")
-    assertEquals("commons",prefs.getString("provider",null))
-    openPicker()
-    choose("ЗК")
+    assertTrue("The persistent source icon did not expose a selectable ZK entry",tapped)
+    i.waitForIdleSync()
     assertEquals("easyapps",prefs.getString("provider",null))
     scenario.onActivity{a->assertTrue(a.window.decorView.walk().any{it.isShown&&it.contentDescription=="Источники музыки"})}
    }

@@ -174,7 +174,7 @@ class MainActivity:AppCompatActivity(){
  private fun download(t:Track){
   io.execute{val result=runCatching{Downloads.enqueue(this,t,prefs.getBoolean("wifi_download",false))};ui.post{if(!isDestroyed)toast(if(result.isSuccess)"Загрузка добавлена в шторку" else "Ошибка загрузки: ${result.exceptionOrNull()?.message}")}}
  }
- override fun onCreate(state:Bundle?){super.onCreate(state);tab=state?.getString("tab")?: "music";collection=state?.getString("collection")?:"favorites";category=state?.getString("category")?:"all";if(category in setOf("ru","uk")){if(!prefs.contains("content_language"))prefs.edit().putString("content_language",category).apply();category="all"};query=state?.getString("query").orEmpty();artistFilter=state?.getString("artistFilter");val savedProvider=prefs.getString("provider",null);provider=ZkSourceSelection.initial(savedProvider);if(savedProvider!=provider)prefs.edit().putString("provider",provider).apply();readMediaSearch(intent);render()}
+ override fun onCreate(state:Bundle?){super.onCreate(state);tab=state?.getString("tab")?: "music";collection=state?.getString("collection")?:"favorites";category=state?.getString("category")?:"all";if(category in setOf("ru","uk")){if(!prefs.contains("content_language"))prefs.edit().putString("content_language",category).apply();category="all"};query=state?.getString("query").orEmpty();artistFilter=state?.getString("artistFilter");val migrated=prefs.getBoolean("zk_primary_v1",false);provider=ZkSourceSelection.initial(prefs.getString("provider",null),migrated);if(!migrated)prefs.edit().putString("provider",provider).putBoolean("zk_primary_v1",true).apply();readMediaSearch(intent);render()}
  override fun onNewIntent(intent:Intent){super.onNewIntent(intent);setIntent(intent);if(readMediaSearch(intent))render()}
  private fun readMediaSearch(i:Intent?):Boolean{
   if(i?.action!="android.media.action.MEDIA_PLAY_FROM_SEARCH")return false
@@ -490,15 +490,23 @@ class MainActivity:AppCompatActivity(){
   val token=field(c,"OAuth access token");token.inputType=android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
   choice(c,"Регистрация API",R.drawable.lucide_external){open("https://developers.soundcloud.com/docs/api/register-app")}
   choice(c,"Сохранить токен",R.drawable.lucide_check){val value=token.text?.toString().orEmpty();if(value.isBlank()){toast("Введите токен");return@choice};io.execute{val result=runCatching{SoundCloudProvider.saveToken(applicationContext,value)};ui.post{if(!isDestroyed){result.onSuccess{d.dismiss();toast("Токен сохранён")}.onFailure{toast("Не удалось сохранить токен")}}}}}
-  if(SoundCloudProvider.enabled(this))choice(c,"Удалить токен",R.drawable.lucide_close){controller?.pause();io.execute{SoundCloudProvider.saveToken(applicationContext,"");ui.post{if(!isDestroyed){if(provider=="soundcloud"){provider=ZkSourceSelection.PRIMARY;prefs.edit().putString("provider",provider).apply()};d.dismiss();load(true)}}}}
+  if(SoundCloudProvider.enabled(this))choice(c,"Удалить токен",R.drawable.lucide_close){controller?.pause();io.execute{SoundCloudProvider.saveToken(applicationContext,"");ui.post{if(!isDestroyed){if(provider=="soundcloud"){provider="auto";prefs.edit().putString("provider",provider).apply()};d.dismiss();load(true)}}}}
  }
  private fun sources(){val(d,c)=dialog("Источники музыки")
   fun select(key:String){
    provider=key;resetSearch();category="all";tab="music"
    prefs.edit().putString("provider",key).apply();d.dismiss();render()
   }
-  for((key,name) in ZkSourceSelection.choices)
+  wide(c,label("Музыкальные источники",12,muted,true),4)
+  choice(c,"ЗК",if(provider=="easyapps")R.drawable.lucide_check else R.drawable.lucide_music){select("easyapps")}
+  for((key,name) in listOf("z3" to "Z3.FM","zaycev" to "Зайцев.NET","ukrtone" to "UKRtone")){
    choice(c,name,if(key==provider)R.drawable.lucide_check else R.drawable.lucide_music){select(key)}
+  }
+  wide(c,label("Другие источники",12,muted,true),4)
+  for((key,name) in listOf("auto" to "Общий поиск","audius" to "Audius","openverse" to "Openverse","commons" to "Wikimedia Commons","jamendo" to "Jamendo","archive" to "Internet Archive"))choice(c,name,if(key==provider)R.drawable.lucide_check else R.drawable.lucide_music){select(key)}
+  choice(c,if(SoundCloudProvider.enabled(this))"SoundCloud" else "Подключить SoundCloud",R.drawable.lucide_music){if(SoundCloudProvider.enabled(this))select("soundcloud")else{d.dismiss();soundCloudKeys()}}
+  wide(c,label("Каталоги",12,muted,true),4)
+  for((key,name) in listOf("pisniua" to "PisniUA","muzportal" to "Музпортал"))choice(c,name,if(key==provider)R.drawable.lucide_check else R.drawable.lucide_search){select(key)}
  }
  private fun genres(){val(d,c)=dialog("Жанры и подборки");val modes=if(tab=="radio")listOf("all" to "Популярные станции","pop" to "Поп","rock" to "Рок","jazz" to "Джаз","electronic" to "Электронная","classical" to "Классика")else if(provider=="easyapps")listOf("all" to "Популярное","new" to "Новинки")else listOf("all" to "Популярное","new" to "Новинки","international" to "Зарубежная музыка","rock" to "Рок","jazz" to "Джаз","electronic" to "Электронная","classic" to "Классика")
   for((key,name) in modes)choice(c,name,if(key==category)R.drawable.lucide_check else R.drawable.lucide_music){category=key;if(tab!="radio")resetSearch();d.dismiss();load()}
@@ -701,35 +709,10 @@ class MainActivity:AppCompatActivity(){
  }
  private fun findInPlayableSources(t:Track){
   if(WebPlaybackRoute.key(t.source)!=null){checkSelectedSource(t);return}
-  val token=++alternativeRequest
   val(d,c)=dialog(t.title)
   wide(c,label(t.artist,14,muted),4)
-  val resultBox=vertical();wide(c,resultBox,4)
-  wide(resultBox,label(if(PublicTrackStream.supports(t))"Проверяем прямое аудио…" else "Ищем ту же композицию в источниках воспроизведения…",13,muted),6)
-  network.execute{
-   val direct=if(PublicTrackStream.supports(t))runCatching{PublicTrackStream.resolve(t)} else Result.success(null)
-   val resolved=direct.getOrNull()
-   if(resolved!=null&&Rules.playable(resolved)){
-    ui.post{if(!isDestroyed&&visible&&token==alternativeRequest&&d.isShowing){d.dismiss();playResolved(resolved)}}
-    return@execute
-   }
-   ui.post{if(!isDestroyed&&visible&&token==alternativeRequest&&d.isShowing){resultBox.removeAllViews();wide(resultBox,label("Прямой поток не подтверждён. Ищем точное совпадение…",13,muted),6)}}
-   val result=runCatching{Catalog.alternatives(applicationContext,t)}
-   ui.post{
-    if(isDestroyed||!visible||token!=alternativeRequest||!d.isShowing)return@post
-    resultBox.removeAllViews()
-    result.onSuccess{options->
-     if(options.isEmpty()){
-      wide(resultBox,label("Точного совпадения с доступным аудиопотоком не найдено. "+t.source+": прямой поток не подтверждён.",13,muted),6)
-     }else{
-      wide(resultBox,label("Совпадение названия и исполнителя. Выберите источник; доступность потока проверяется при воспроизведении.",12,muted),4)
-      options.take(8).forEach{item->choice(resultBox,item.source+" · "+item.title,R.drawable.lucide_play){d.dismiss();play(item)}}
-     }
-    }.onFailure{wide(resultBox,label("Поиск недоступен: "+Catalog.describe(it),13,muted),6)}
-    if(PublicTrackStream.supports(t)){val problem=direct.exceptionOrNull()?.let{Catalog.describe(it)}?: "Нет явно разрешённого HTML-аудиопотока на странице песни";wide(resultBox,label(problem,12,muted),4)}
-    choice(resultBox,"Повторить поиск",R.drawable.lucide_refresh){d.dismiss();findInPlayableSources(t)}
-   }
-  }
+  wide(c,label(SourcePlaybackStatus.message(t.source,"CATALOG_ONLY"),13,muted),6)
+  choice(c,"Найти эту песню в другом источнике",R.drawable.lucide_search){d.dismiss();searchExactAlternative(t)}
  }
  private fun searchExactAlternative(t:Track){
   val token=++alternativeRequest
@@ -766,8 +749,8 @@ class MainActivity:AppCompatActivity(){
     if(resolved!=null&&Rules.playable(resolved)&&resolved.source==t.source&&SearchFusion.exact(t,resolved)){d.dismiss();displayed=displayed.map{if(it.id==resolved.id)resolved.copy(favorite=it.favorite)else it};adapter?.submitList(displayed);playResolved(resolved);return@post}
     resultBox.removeAllViews()
     playbackDiagnostic=direct.exceptionOrNull()?.let{Catalog.describe(it)}?:inspection?.summary().orEmpty()
-    val info=if(inspection?.reason=="PROVIDER_ACCESS_REQUIRED"&&t.source=="Зайцев.NET")
-     "Для прослушивания нужен доступ от Зайцев.NET." else "Источник не предоставил прямой аудиопоток для MusicDay."
+    val error=direct.exceptionOrNull()
+    val info=SourcePlaybackStatus.message(t.source,inspection?.reason,(error as? CatalogHttp)?.code,networkError=error!=null)
     wide(resultBox,label(info,13,muted),6)
     if(ProviderNetworkAdapter.hasDownloadCheck(this,t))choice(resultBox,"Проверить скачивание",R.drawable.lucide_download){d.dismiss();requestDownload(t)}
     choice(resultBox,"Найти эту песню в другом источнике",R.drawable.lucide_search){d.dismiss();searchExactAlternative(t)}
@@ -918,7 +901,7 @@ class MainActivity:AppCompatActivity(){
   val name=ArtistQuery.display(track.artist)
   if(name.isBlank()){toast("Исполнитель не указан");return}
   sheet?.dismiss()
-  provider=ArtistQuery.provider(track.source)?.takeIf(ZkSourceSelection::selectable)?:provider
+  provider=ArtistQuery.provider(track.source)?:provider
   tab="music";category="all";query=name;artistFilter=name
   render()
  }
@@ -1042,7 +1025,7 @@ class MainActivity:AppCompatActivity(){
   choice(c,"Добавить файлы",R.drawable.lucide_plus){d.dismiss();importFiles.launch(arrayOf("audio/*"))}
   choice(c,"Выбрать папку на телефоне",R.drawable.lucide_library){d.dismiss();chooseFolder()}
   val replayGain=com.google.android.material.materialswitch.MaterialSwitch(theme()).apply{
-   text="Выравнивать громкость по тегам ReplayGain"
+   text="Выравнивать громкость музыки"
    setTextColor(fg);setPadding(dp(8),dp(6),dp(8),dp(6))
    isChecked=prefs.getBoolean("replay_gain",false)
    setOnCheckedChangeListener{_,value->prefs.edit().putBoolean("replay_gain",value).apply()}
@@ -1125,11 +1108,7 @@ class MainActivity:AppCompatActivity(){
   playerDownloadId=id;playerDownloadTrack=null;button.isEnabled=false;icon(button,R.drawable.lucide_download,muted)
   if(id==null)return
   val generationButton=button
-  io.execute{val track=runCatching{dao.track(id)?.let{t->
-     val original=LibraryLinks.originalId(t.id)
-     val pairId=if(original==t.id)LibraryLinks.offlineId(t.id) else original
-     if(!t.favorite&&dao.track(pairId)?.favorite==true)t.copy(favorite=true)else t
-    }}.getOrNull();ui.post{
+  io.execute{val track=runCatching{dao.track(id)}.getOrNull();ui.post{
    if(isDestroyed||playerDownload!==generationButton||controller?.currentMediaItem?.mediaId!=id)return@post
    playerDownloadTrack=track
    val allowed=track?.let{Rules.canSave(it)}==true

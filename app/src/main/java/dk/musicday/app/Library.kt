@@ -29,13 +29,10 @@ data class Track(
  @Insert(onConflict=OnConflictStrategy.REPLACE) fun putAll(rows:List<Track>)
  @Query("SELECT * FROM tracks WHERE favorite=1 ORDER BY savedAt DESC, id") fun favoriteRows():List<Track>
  @Transaction fun favorites():List<Track>{
-  val marked=favoriteRows()
-  val localCopies=lookupTracks(marked.map{LibraryLinks.offlineId(it.id)})
-  return marked.distinctBy{LibraryLinks.originalId(it.id)}.map{row->
-   val offline=localCopies[LibraryLinks.offlineId(row.id)]
-   if(offline?.local==true&&offline.uri.startsWith("content://"))
-    offline.copy(favorite=true,savedAt=maxOf(row.savedAt,offline.savedAt))
-   else row
+  // The download and heart are independent. In case old data marked both
+  // copies, show the original selection once, not the downloaded copy.
+  return favoriteRows().groupBy{LibraryLinks.originalId(it.id)}.values.map{rows->
+   rows.firstOrNull{!it.id.startsWith("download:")}?:rows.first()
   }
  }
  @Query("SELECT * FROM tracks WHERE local=1 ORDER BY title COLLATE NOCASE") fun local():List<Track>
@@ -75,8 +72,14 @@ data class Track(
   val counterpart=track(if(original==t.id)LibraryLinks.offlineId(t.id)else original)
   val marked=!current.favorite&&counterpart?.favorite!=true
   val now=System.currentTimeMillis()
-  put(current.copy(favorite=marked,savedAt=now))
-  if(counterpart!=null)put(counterpart.copy(favorite=marked,savedAt=now))
+  if(marked&&original!=t.id&&counterpart!=null){
+   // A heart on the offline copy marks the same song, without promoting
+   // the downloaded file to a second favorite.
+   put(counterpart.copy(favorite=true,savedAt=now))
+  }else{
+   put(current.copy(favorite=marked,savedAt=now))
+   if(!marked&&counterpart?.favorite==true)put(counterpart.copy(favorite=false))
+  }
   return marked
  }
  @Transaction fun add(name:String,t:Track){remember(t);playlist(Playlist(name));entry(Entry(name,t.id,System.currentTimeMillis()))}

@@ -28,7 +28,9 @@ class DownloadStorageTest {
    invalid.writeText("<html>refused</html>")
    assertNull(Downloads.storeVerified(c,t,Uri.fromFile(invalid),"text/html",invalid.length()))
    assertNull(dao.track("download:"+t.id))
-   val output=requireNotNull(Downloads.storeVerified(c,t,Uri.fromFile(staged),"application/octet-stream",staged.length()))
+   val selected=t.copy(favorite=true)
+   dao.put(selected)
+   val output=requireNotNull(Downloads.storeVerified(c,selected,Uri.fromFile(staged),"application/octet-stream",staged.length()))
    exported=output
    assertEquals("media",output.authority)
    resolver.query(output,arrayOf("_display_name","relative_path"),null,null,null)?.use{cur->
@@ -37,13 +39,19 @@ class DownloadStorageTest {
     assertTrue(cur.getString(1).startsWith("Download/MusicDay"))
    }?:fail("The save did not create a MediaStore row")
    assertEquals(output.toString(),dao.track("download:"+t.id)?.uri)
+   assertTrue(dao.track("download:"+t.id)?.local==true)
+   assertFalse(dao.track("download:"+t.id)?.favorite==true)
+   assertEquals(listOf(t.id),dao.favorites().filter{LibraryLinks.sameSong(it.id,t.id)}.map{it.id})
+   assertFalse(dao.toggle(t))
+   assertFalse(dao.favorites().any{LibraryLinks.sameSong(it.id,t.id)})
+   assertTrue(dao.track("download:"+t.id)?.local==true)
    staged.delete()
    assertArrayEquals(bytes,resolver.openInputStream(output)?.use{it.readBytes()})
    assertTrue(Downloads.verifyAudio(c,output))
   }finally{
    exported?.let{c.contentResolver.delete(it,null,null)}
    staged.delete();invalid.delete()
-   Library.of(c).openHelper.writableDatabase.execSQL("DELETE FROM tracks WHERE id = ?",arrayOf("download:"+t.id))
+   Library.of(c).openHelper.writableDatabase.execSQL("DELETE FROM tracks WHERE id IN (?, ?)",arrayOf(t.id,"download:"+t.id))
   }
  }
 }

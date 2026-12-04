@@ -90,14 +90,18 @@ class LibraryCollectionsTest {
    val local=song.copy(id="download:"+song.id,uri="content://media/downloads/111",source="Офлайн",local=true)
    val rendition=song.copy(id="easyapps:ru:222",savedAt=5)
    dao.putAll(listOf(song,local,rendition))
-   assertEquals(listOf(local.id,rendition.id),dao.favorites().map{it.id})
+   assertEquals(listOf(song.id,rendition.id),dao.favorites().map{it.id})
    assertFalse(dao.toggle(local))
    assertEquals(listOf(rendition.id),dao.favorites().map{it.id})
    assertTrue(dao.toggle(song))
-   assertEquals(setOf(local.id,rendition.id),dao.favorites().map{it.id}.toSet())
+   assertEquals(setOf(song.id,rendition.id),dao.favorites().map{it.id}.toSet())
    assertTrue(dao.track(local.id)!!.local)
    assertTrue(dao.track(song.id)!!.favorite)
-   assertTrue(dao.track(local.id)!!.favorite)
+   assertFalse(dao.track(local.id)!!.favorite)
+   assertEquals(listOf(local.id),dao.local().map{it.id})
+   assertFalse(dao.toggle(song))
+   assertEquals(listOf(rendition.id),dao.favorites().map{it.id})
+   assertEquals(listOf(local.id),dao.local().map{it.id})
   }finally{db.close()}
  }
  @Test fun tapHeartShowsSavedTrackInFavoritesAfterRecreation(){

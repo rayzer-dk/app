@@ -69,7 +69,7 @@ object Downloads{
   val url=if(t.source=="Jamendo"||ProviderNetworkAdapter.canDownload(t)||UkrToneCatalog.downloadable(t)||EasyAppsCatalog.downloadable(t))t.downloadUrl else t.uri
   val ext=Uri.parse(url).lastPathSegment?.substringAfterLast('.', "audio")?.lowercase()?.takeIf{it in setOf("mp3","ogg","oga","wav","flac","m4a","m4b","opus","aac","mid","midi","mp2","amr","webm","mka")}?: "audio"
   val filename=fileName(t)+(if(same||t.source in setOf("Jamendo","UKRtone"))"mp3" else ext)
-  val request=DownloadManager.Request(Uri.parse(url)).setTitle(t.title).setDescription(t.artist.ifBlank{"MusicDay · "+t.license}).setAllowedOverMetered(!wifiOnly).setAllowedOverRoaming(c.getSharedPreferences("ui",Context.MODE_PRIVATE).getBoolean("roaming_download",false)).addRequestHeader("User-Agent","MusicDay/0.5.11 (Android)").setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED).setDestinationInExternalFilesDir(c,Environment.DIRECTORY_MUSIC,filename)
+  val request=DownloadManager.Request(Uri.parse(url)).setTitle(t.title).setDescription(t.artist.ifBlank{"MusicDay · "+t.license}).setAllowedOverMetered(!wifiOnly).setAllowedOverRoaming(c.getSharedPreferences("ui",Context.MODE_PRIVATE).getBoolean("roaming_download",false)).addRequestHeader("User-Agent","MusicDay/0.5.12 (Android)").setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED).setDestinationInExternalFilesDir(c,Environment.DIRECTORY_MUSIC,filename)
   val id=dm.enqueue(request);p.edit().putString(id.toString(),t.id).apply();return id
  }
  private fun fileName(t:Track)=listOf(t.artist,t.title).filter{it.isNotBlank()}.joinToString(" - ")
@@ -99,7 +99,7 @@ object Downloads{
   dao.track("download:"+track.id)?.takeIf{it.local}?.let{return Uri.parse(it.uri)}
   val shared=if(same&&Build.VERSION.SDK_INT>=29)publishMp3(c,uri,track) else null
   try{
-   dao.remember(track.copy(id="download:"+track.id,uri=(shared?:uri).toString(),source="Офлайн",local=true))
+   dao.remember(track.copy(id="download:"+track.id,uri=(shared?:uri).toString(),source="Офлайн",local=true,favorite=false))
   }catch(e:Exception){shared?.let{runCatching{c.contentResolver.delete(it,null,null)}};throw e}
   return shared?:uri
  }

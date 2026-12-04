@@ -7,8 +7,10 @@ import kotlin.math.pow
 internal object ReplayGain {
     private val gainPattern = Regex("""([+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+))(?:\s*dB)?""", RegexOption.IGNORE_CASE)
 
-    fun volume(enabled: Boolean, local: Boolean, tags: Sequence<Pair<String, String>>): Float {
-        if (!enabled || !local) return 1f
+    fun volume(enabled: Boolean, local: Boolean, tags: Sequence<Pair<String, String>>): Float =
+        if (enabled && local) taggedVolume(tags) ?: 1f else 1f
+
+    fun taggedVolume(tags: Sequence<Pair<String, String>>): Float? {
         var gainDb: Double? = null
         var peak: Double? = null
         for ((key, value) in tags) {
@@ -22,7 +24,7 @@ internal object ReplayGain {
                 }
             }
         }
-        val gain = gainDb ?: return 1f
+        val gain = gainDb ?: return null
         val attenuation = 10.0.pow(min(gain, 0.0) / 20.0)
         val ceiling = peak?.let { if (it > 1.0) 1.0 / it else 1.0 } ?: 1.0
         return min(attenuation, ceiling).toFloat()

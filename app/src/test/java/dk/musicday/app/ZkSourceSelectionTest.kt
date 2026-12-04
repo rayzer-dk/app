@@ -1,19 +1,17 @@
 package dk.musicday.app
 
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class ZkSourceSelectionTest {
- @Test fun defaultsAndRemovedSourcesReturnToNativeZk() {
-  for(saved in listOf(null,"","auto","z3","zaycev","ukrtone","audius","soundcloud","jamendo","archive","openverse","pisniua","muzportal","unknown"))
-   assertEquals(saved ?: "missing", "easyapps", ZkSourceSelection.initial(saved))
+ @Test fun defaultsAndOldWebChoiceOpenNativeZk() {
+  assertEquals("easyapps", ZkSourceSelection.initial(null, false))
+  assertEquals("easyapps", ZkSourceSelection.initial("auto", false))
+  assertEquals("easyapps", ZkSourceSelection.initial("z3", false))
  }
- @Test fun thePickerHasOneEntryPerNativeSource() {
-  val keys=ZkSourceSelection.choices.map { it.first }
-  val labels=ZkSourceSelection.choices.map { it.second }
-  assertEquals(listOf("easyapps","commons"), keys)
-  assertEquals(labels.size, labels.toSet().size)
-  keys.forEach { assertEquals(it,ZkSourceSelection.initial(it)) }
-  assertFalse(ZkSourceSelection.selectable("z3"))
+ @Test fun explicitSourceChoicesRemainAvailable() {
+  assertEquals("audius", ZkSourceSelection.initial("audius", false))
+  assertEquals("z3", ZkSourceSelection.initial("z3", true))
+  assertEquals("auto", ZkSourceSelection.initial("auto", true))
  }
 }

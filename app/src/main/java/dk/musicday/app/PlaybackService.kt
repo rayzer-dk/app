@@ -6,7 +6,10 @@ import android.content.SharedPreferences
 import android.os.Handler
 import android.os.Looper
 import androidx.media3.common.*
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.extractor.metadata.id3.InternalFrame
 import androidx.media3.extractor.metadata.id3.TextInformationFrame
 import androidx.media3.session.*
@@ -96,13 +99,15 @@ class PlaybackService:MediaLibraryService(){
  }
  private val dao get()=Library.of(this).dao()
  private val resumePrefs get()=getSharedPreferences("playback",MODE_PRIVATE)
+ private val musicLoudness=MusicLoudnessAudioProcessor()
  private val uiPrefs by lazy{getSharedPreferences("ui",MODE_PRIVATE)}
  private val replayGainListener=SharedPreferences.OnSharedPreferenceChangeListener{_,key->
   if(key=="replay_gain"||key==null)updateReplayGain()
  }
  @Suppress("DEPRECATION") // The 1.6.1 Vorbis class extends this type for legacy extractor output.
- private fun updateReplayGain(){
-  val scheme=player.currentMediaItem?.localConfiguration?.uri?.scheme
+ private fun updateReplayGain(startNewTrack:Boolean=false){
+  val item=player.currentMediaItem
+  val scheme=item?.localConfiguration?.uri?.scheme
   val local=scheme=="content"||scheme=="file"
   val enabled=uiPrefs.getBoolean("replay_gain",false)
   val tags=if(local&&enabled)sequence{
@@ -124,7 +129,11 @@ class PlaybackService:MediaLibraryService(){
     }
    }
   }else emptySequence()
-  val scale=ReplayGain.volume(enabled,local,tags)
+  val taggedScale=if(enabled&&local)ReplayGain.taggedVolume(tags) else null
+  val isSong=item!=null&&!item.mediaId.startsWith("radio:")&&
+   (local||scheme=="https"||scheme=="http")
+  musicLoudness.setAdaptive(enabled&&isSong&&taggedScale==null,startNewTrack)
+  val scale=taggedScale?:1f
   if(player.volume!=scale)player.volume=scale
  }
  private var widgetSignature=""
@@ -159,7 +168,14 @@ class PlaybackService:MediaLibraryService(){
     return StreamResolver.resolve(this@PlaybackService,spec)
    }
   })
-  val renderers=androidx.media3.exoplayer.DefaultRenderersFactory(this).setEnableDecoderFallback(true).setExtensionRendererMode(androidx.media3.exoplayer.DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
+  val renderers=object:DefaultRenderersFactory(this){
+   override fun buildAudioSink(context:android.content.Context,enableFloatOutput:Boolean,enableAudioTrackPlaybackParams:Boolean):AudioSink =
+    DefaultAudioSink.Builder(context)
+     .setEnableFloatOutput(enableFloatOutput)
+     .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+     .setAudioProcessors(arrayOf(musicLoudness))
+     .build()
+  }.setEnableDecoderFallback(true).setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
   val errorPolicy=object:androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy(){
    override fun getRetryDelayMsFor(info:androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy.LoadErrorInfo):Long{
     val uri=info.loadEventInfo.dataSpec.uri
@@ -226,7 +242,8 @@ class PlaybackService:MediaLibraryService(){
     mediaItem?.mediaId?.let{id->io.execute{dao.played(id,System.currentTimeMillis())}}
    }
    override fun onEvents(p:Player,events:Player.Events){
-    if(events.containsAny(Player.EVENT_MEDIA_ITEM_TRANSITION,Player.EVENT_TRACKS_CHANGED))updateReplayGain()
+    if(events.containsAny(Player.EVENT_MEDIA_ITEM_TRANSITION,Player.EVENT_TRACKS_CHANGED))
+     updateReplayGain(startNewTrack=events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION))
     if(events.containsAny(Player.EVENT_TIMELINE_CHANGED,Player.EVENT_MEDIA_ITEM_TRANSITION,Player.EVENT_POSITION_DISCONTINUITY)||
      (events.contains(Player.EVENT_IS_PLAYING_CHANGED)&&!p.isPlaying)||
      (events.contains(Player.EVENT_PLAYBACK_STATE_CHANGED)&&p.playbackState==Player.STATE_ENDED))persist()

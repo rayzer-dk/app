@@ -1,0 +1,55 @@
+package dk.musicday.app
+
+import androidx.media3.common.C
+import androidx.media3.common.audio.AudioProcessor.AudioFormat
+import androidx.media3.common.util.UnstableApi
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+@androidx.annotation.OptIn(UnstableApi::class)
+class MusicLoudnessAudioProcessorTest {
+    @Test fun levelsPcmWithoutLosingFramesAndBypassesOrResetsImmediately() {
+        val processor = MusicLoudnessAudioProcessor()
+        val rate = 8_000
+        val samples = rate * 2
+        val format = AudioFormat(rate, 2, C.ENCODING_PCM_16BIT)
+        assertEquals(format, processor.configure(format))
+        processor.flush()
+
+        fun audio(frames: Int): ByteBuffer =
+            ByteBuffer.allocateDirect(frames * format.bytesPerFrame).order(ByteOrder.nativeOrder()).apply {
+                repeat(frames) {
+                    putShort(16_000)
+                    putShort(-16_000)
+                }
+                flip()
+            }
+
+        val input = audio(rate)
+        processor.setAdaptive(enabled = true, startNewTrack = true)
+        processor.queueInput(input)
+        val output = processor.output
+        assertEquals(0, input.remaining())
+        assertEquals(samples * Short.SIZE_BYTES, output.remaining())
+        assertEquals(16_000, output.short.toInt())
+        assertEquals(-16_000, output.short.toInt())
+        assertTrue(output.getShort(output.limit() - 4).toInt() in 4_600..4_660)
+        assertTrue(output.getShort(output.limit() - 2).toInt() in -4_660..-4_600)
+        output.position(output.limit())
+
+        processor.setAdaptive(enabled = true, startNewTrack = true)
+        processor.queueInput(audio(1))
+        assertEquals(16_000, processor.output.short.toInt())
+
+        processor.setAdaptive(enabled = false, startNewTrack = false)
+        val bypass = audio(10)
+        processor.queueInput(bypass.duplicate())
+        assertEquals(bypass, processor.output)
+    }
+}
