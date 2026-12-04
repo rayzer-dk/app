@@ -1,7 +1,8 @@
 package dk.musicday.app
 
 import android.content.ComponentName
-import android.net.Uri
+import android.content.ContentValues
+import android.provider.MediaStore
 import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
@@ -16,7 +17,6 @@ import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
-import java.io.File
 import java.util.concurrent.TimeUnit
 
 @RunWith(AndroidJUnit4::class)
@@ -46,23 +46,36 @@ class CompactPlayerTest {
  @Test fun miniTimelineSeeksWithoutOpeningTrackCard(){
   val i=InstrumentationRegistry.getInstrumentation()
   val c=i.targetContext
-  val file=File(c.cacheDir,"mini-seek-tone.mp3")
-  i.context.assets.open("musicday-formats/tone.mp3").use{input->file.outputStream().use{output->input.copyTo(output)}}
+  val resolver=c.contentResolver
+  val uri=requireNotNull(resolver.insert(MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),ContentValues().apply{
+   put(MediaStore.Audio.Media.DISPLAY_NAME,"MusicDay Mini Seek Test.mp3")
+   put(MediaStore.Audio.Media.MIME_TYPE,"audio/mpeg")
+   put(MediaStore.Audio.Media.IS_PENDING,1)
+  }))
+  val track=Track("local:mini-seek-test","Mini seek test",uri=uri.toString(),source="Локальный файл",local=true)
+  val library=Library.of(c)
   try{
+   i.context.assets.open("musicday-formats/tone.mp3").use{input->
+    requireNotNull(resolver.openOutputStream(uri)).use{output->input.copyTo(output)}
+   }
+   assertEquals(1,resolver.update(uri,ContentValues().apply{put(MediaStore.Audio.Media.IS_PENDING,0)},null,null))
+   library.dao().remember(track)
    ActivityScenario.launch(MainActivity::class.java).use{scenario->
     lateinit var future:com.google.common.util.concurrent.ListenableFuture<MediaController>
     i.runOnMainSync{future=MediaController.Builder(c,SessionToken(c,ComponentName(c,PlaybackService::class.java))).buildAsync()}
     val p=future.get(20,TimeUnit.SECONDS)
     try{
      i.runOnMainSync{
-      p.setMediaItem(Track("local:mini-seek-test","Mini seek test",uri=Uri.fromFile(file).toString(),source="Локальный файл").media())
+      p.setMediaItem(track.media())
       p.prepare();p.pause()
      }
      var ready=false
+     var state=""
      val until=SystemClock.elapsedRealtime()+12_000
      while(!ready&&SystemClock.elapsedRealtime()<until){
       scenario.onActivity{a->
        val slider=control(a,"Перемотка в мини-плеере") as SeekBar
+       state="id=${p.currentMediaItem?.mediaId}, duration=${p.duration}, state=${p.playbackState}, error=${p.playerError?.errorCodeName}"
        ready=slider.isEnabled&&slider.width>0&&p.playbackState==Player.STATE_READY
        if(ready){
         val from=slider.paddingLeft+(slider.width-slider.paddingLeft-slider.paddingRight)*.22f
@@ -75,7 +88,7 @@ class CompactPlayerTest {
       }
       if(!ready)SystemClock.sleep(120)
      }
-     assertTrue("Mini timeline stayed disabled on a seekable file",ready)
+     assertTrue("Mini timeline stayed disabled on a seekable file: "+state,ready)
      var position=0L
      val seekUntil=SystemClock.elapsedRealtime()+4_000
      while(position<1800&&SystemClock.elapsedRealtime()<seekUntil){
@@ -85,6 +98,9 @@ class CompactPlayerTest {
      assertTrue("Seek did not move the paused file to 72%: "+position,position in 1800..2600)
     }finally{i.runOnMainSync{p.clearMediaItems();MediaController.releaseFuture(future)}}
    }
-  }finally{file.delete()}
+  }finally{
+   resolver.delete(uri,null,null)
+   library.openHelper.writableDatabase.execSQL("DELETE FROM tracks WHERE id = ?",arrayOf(track.id))
+  }
  }
 }
