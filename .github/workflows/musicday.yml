@@ -58,6 +58,18 @@ jobs:
     timeout-minutes: 6
     steps:
       - uses: actions/checkout@v4
+      - name: Verify public Z3.FM HTTPS endpoints from the CI host
+        shell: bash
+        run: |
+          {
+            for host in z3.fm m.z3.fm dll.z3.fm; do
+              printf '\nHTTPS host: %s\n' "$host"
+              timeout 12s openssl s_client -connect "$host:443" -servername "$host" \
+                -verify_hostname "$host" -verify_return_error -brief </dev/null 2>&1 || true
+              curl -sS --max-time 12 -o /dev/null \
+                -w 'http=%{http_code} verify=%{ssl_verify_result}\n' "https://$host/" || true
+            done
+          } | tee z3-tls-host.txt
       - name: Probe public catalog endpoints without credentials
         continue-on-error: true
         run: timeout 240s python3 tests/source_probe.py
@@ -65,7 +77,9 @@ jobs:
         if: always()
         with:
           name: MusicDay-source-report
-          path: source-report.json
+          path: |
+            source-report.json
+            z3-tls-host.txt
 
   z3-live:
     runs-on: ubuntu-latest
