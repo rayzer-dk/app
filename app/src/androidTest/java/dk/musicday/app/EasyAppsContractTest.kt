@@ -43,6 +43,14 @@ class EasyAppsContractTest {
   assertEquals("https://labs.easyapps.kz/apps/z3/uk/media/123?x=1",row.uri)
   assertFalse(Rules.playable(EasyAppsCatalog.decode(sample.replace("https://labs.easyapps.kz/apps/z3/data/stream.mp3?id=123","https://labs.easyapps.kz/outside/123"),"uk").single()))
   assertFalse(Rules.playable(EasyAppsCatalog.decode(sample.replace("https://labs.easyapps.kz/apps/z3/data/stream.mp3?id=123","https://labs.easyapps.kz/apps/z3/uk/catalog.html"),"uk").single()))
+  val phpMedia="https://labs.easyapps.kz/apps/z3/uk/stream.php?id=123"
+  val phpRow=EasyAppsCatalog.decode(sample.replace("https://labs.easyapps.kz/apps/z3/data/stream.mp3?id=123",phpMedia),"uk").single()
+  assertEquals(phpMedia,phpRow.uri)
+  assertTrue(Rules.playable(phpRow))
+  assertFalse(Rules.canSave(phpRow))
+  for(untrusted in listOf(phpMedia.replace("stream.php","catalog.php"),phpMedia.replace("labs.easyapps.kz","example.org"),phpMedia.replace("/uk/","/data/"))){
+   assertFalse(Rules.playable(EasyAppsCatalog.decode(sample.replace("https://labs.easyapps.kz/apps/z3/data/stream.mp3?id=123",untrusted),"uk").single()))
+  }
  }
  @Test fun responseFormatValidation(){
   assertEquals(1,EasyAppsCatalog.decodeResponse(sample,"text/html","ru").size)

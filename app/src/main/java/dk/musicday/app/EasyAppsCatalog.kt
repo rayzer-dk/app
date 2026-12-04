@@ -40,8 +40,11 @@ internal object EasyAppsCatalog {
   // An API may supply an opaque media URL. Its suffix alone cannot determine
   // the response format. Media3 still has to decode actual audio on playback.
   // Offline saving remains a separate explicit grant with a recognized file.
+  // The public UK catalog returns this exact handler; its response is MP3.
+  // Keep all other PHP handlers out, and never treat playback as a download grant.
+  val ukrainianStream=it.host=="labs.easyapps.kz"&&path=="/apps/z3/uk/stream.php"
   providerPath&&if(forDownload)Rules.archiveAudioName(path)else
-   (Rules.supportedAudio("",path)||path.substringAfterLast('/').let{part->part.isNotBlank()&&!part.contains('.')})
+   (ukrainianStream||Rules.supportedAudio("",path)||path.substringAfterLast('/').let{part->part.isNotBlank()&&!part.contains('.')})
  }
  private fun image(s:String)=safe(s)?.takeIf{it.host in setOf("static.hitmcdn.com","hitmcdn.com","labs.easyapps.kz")&&it.encodedPath.substringAfterLast('.',"").lowercase(java.util.Locale.ROOT) in setOf("jpg","jpeg","png","webp")}?.toString().orEmpty()
  fun playable(t:Track)=t.source==SOURCE&&t.playbackBasis==BASIS&&t.id.startsWith("easyapps:")&&t.sourcePage==BASE&&audio(t.uri)!=null
