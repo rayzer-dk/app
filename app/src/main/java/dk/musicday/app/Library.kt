@@ -29,6 +29,10 @@ data class Track(
  @Insert(onConflict=OnConflictStrategy.REPLACE) fun putAll(rows:List<Track>)
  @Query("SELECT * FROM tracks WHERE favorite=1 ORDER BY savedAt DESC") fun favorites():List<Track>
  @Query("SELECT * FROM tracks WHERE local=1 ORDER BY title COLLATE NOCASE") fun local():List<Track>
+ @Query("SELECT * FROM tracks WHERE local=1 AND sourcePage=:tree AND id LIKE 'folder:%' ORDER BY title COLLATE NOCASE, id")
+ fun folder(tree:String):List<Track>
+ @Query("UPDATE tracks SET local=0 WHERE sourcePage=:tree AND id IN (:ids) AND id LIKE 'folder:%'")
+ fun hideMissingFolderFiles(tree:String,ids:List<String>)
  @Query("SELECT * FROM tracks WHERE lastPlayed>0 ORDER BY lastPlayed DESC LIMIT 200") fun history():List<Track>
  @Query("SELECT * FROM playlists ORDER BY name COLLATE NOCASE") fun playlists():List<Playlist>
  @Insert(onConflict=OnConflictStrategy.IGNORE) fun playlist(p:Playlist)
@@ -46,6 +50,13 @@ data class Track(
   val unique=rows.associateBy{it.id}.values
   val stored=lookupTracks(unique.map{it.id})
   val changed=unique.mapNotNull{row->val old=stored[row.id];row.withLibraryState(old).takeIf{it!=old}}
+  if(changed.isNotEmpty())putAll(changed)
+ }
+ @Transaction fun replaceFolder(tree:String,rows:List<Track>,complete:Boolean){
+  val unique=rows.filter{it.sourcePage==tree&&it.id.startsWith("folder:")}.associateBy{it.id}
+  if(complete)folder(tree).asSequence().map{it.id}.filter{it !in unique}.toList().chunked(400).forEach{hideMissingFolderFiles(tree,it)}
+  val stored=lookupTracks(unique.keys.toList())
+  val changed=unique.values.mapNotNull{row->val old=stored[row.id];row.withLibraryState(old).copy(local=true).takeIf{it!=old}}
   if(changed.isNotEmpty())putAll(changed)
  }
  @Transaction fun toggle(t:Track):Boolean{

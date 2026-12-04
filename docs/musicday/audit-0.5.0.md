@@ -22,3 +22,9 @@ Baseline: 0.4.4 (`f2a4f76bc64e3aad47895f1b0a47cd4126228c8d`). Review covered app
 ## 0.5.1 follow-up
 
 Now Playing uses the available viewport for a square cover. Queue and sleep timer moved to More, the equalizer now has one exit control, and source diagnostics moved behind the version label. Download actions say «Скачать» without implying support for tracks whose provider supplies no download. Corrected the missing click callback that blocked compilation of the virtualized queue.
+
+## 0.5.2 local music follow-up
+
+- Choose a folder through Android's Storage Access Framework. Remember its read-only grant; scan only that folder and its subfolders on selection or refresh, without copying audio or requiring all-files access. Songs go through the same queue, favorites, and playlists. A partial scan does not prune indexed files; missing files in a complete scan are hidden from that folder, without deleting favorite or playlist records.
+- Optional ReplayGain uses local track-gain tags exposed by Media3; positive boost is intentionally avoided, peak clipping is limited, and untagged/remote tracks retain normal volume.
+- CI generates short synthetic MP3, FLAC, Ogg/Vorbis, Opus, and MP4/AAC files. Native tests confirm playback advances for each, rather than assuming support based on extensions.

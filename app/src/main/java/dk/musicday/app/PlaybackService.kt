@@ -2,10 +2,13 @@ package dk.musicday.app
 
 import android.app.PendingIntent
 import android.content.Intent
+import android.content.SharedPreferences
 import android.os.Handler
 import android.os.Looper
 import androidx.media3.common.*
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.extractor.metadata.id3.InternalFrame
+import androidx.media3.extractor.metadata.id3.TextInformationFrame
 import androidx.media3.session.*
 import androidx.media3.session.MediaLibraryService.MediaLibrarySession
 import androidx.media3.session.MediaLibraryService.LibraryParams
@@ -93,6 +96,37 @@ class PlaybackService:MediaLibraryService(){
  }
  private val dao get()=Library.of(this).dao()
  private val resumePrefs get()=getSharedPreferences("playback",MODE_PRIVATE)
+ private val uiPrefs by lazy{getSharedPreferences("ui",MODE_PRIVATE)}
+ private val replayGainListener=SharedPreferences.OnSharedPreferenceChangeListener{_,key->
+  if(key=="replay_gain"||key==null)updateReplayGain()
+ }
+ @Suppress("DEPRECATION") // The 1.6.1 Vorbis class extends this type for legacy extractor output.
+ private fun updateReplayGain(){
+  val scheme=player.currentMediaItem?.localConfiguration?.uri?.scheme
+  val local=scheme=="content"||scheme=="file"
+  val enabled=uiPrefs.getBoolean("replay_gain",false)
+  val tags=if(local&&enabled)sequence{
+   for(group in player.currentTracks.groups){
+    if(group.type!=C.TRACK_TYPE_AUDIO)continue
+    for(track in 0 until group.length){
+     if(!group.isTrackSelected(track))continue
+     val metadata=group.getTrackFormat(track).metadata?:continue
+     for(i in 0 until metadata.length()){
+      when(val entry=metadata.get(i)){
+       is TextInformationFrame->if(entry.id=="TXXX"||entry.id=="TXX"){
+        entry.description?.let{key->entry.values.forEach{yield(key to it)}}
+       }
+       is androidx.media3.extractor.metadata.flac.VorbisComment->yield(entry.key to entry.value)
+       is InternalFrame->if(entry.domain.equals("com.apple.iTunes",true))yield(entry.description to entry.text)
+       else->Unit
+      }
+     }
+    }
+   }
+  }else emptySequence()
+  val scale=ReplayGain.volume(enabled,local,tags)
+  if(player.volume!=scale)player.volume=scale
+ }
  private var widgetSignature=""
  private data class ResumeState(val ids:List<String>,val index:Int,val position:Long)
  private var lastResumeState:ResumeState?=null
@@ -184,6 +218,7 @@ class PlaybackService:MediaLibraryService(){
     mediaItems.mapNotNull{item->stored[item.mediaId]?.takeIf{Rules.playable(it)}?.media()}
    }
   }).setSessionActivity(open).build()
+  uiPrefs.registerOnSharedPreferenceChangeListener(replayGainListener)
   player.addListener(object:Player.Listener{
    override fun onAudioSessionIdChanged(audioSessionId:Int){applyEqualizer(audioSessionId,resumePrefs.getInt("equalizer",0))}
    override fun onPlayerError(error:PlaybackException){player.pause();updateWidget()}
@@ -191,6 +226,7 @@ class PlaybackService:MediaLibraryService(){
     mediaItem?.mediaId?.let{id->io.execute{dao.played(id,System.currentTimeMillis())}}
    }
    override fun onEvents(p:Player,events:Player.Events){
+    if(events.containsAny(Player.EVENT_MEDIA_ITEM_TRANSITION,Player.EVENT_TRACKS_CHANGED))updateReplayGain()
     if(events.containsAny(Player.EVENT_TIMELINE_CHANGED,Player.EVENT_MEDIA_ITEM_TRANSITION,Player.EVENT_POSITION_DISCONTINUITY)||
      (events.contains(Player.EVENT_IS_PLAYING_CHANGED)&&!p.isPlaying)||
      (events.contains(Player.EVENT_PLAYBACK_STATE_CHANGED)&&p.playbackState==Player.STATE_ENDED))persist()
@@ -200,5 +236,5 @@ class PlaybackService:MediaLibraryService(){
  }
  override fun onGetSession(controllerInfo:MediaSession.ControllerInfo):MediaLibrarySession=session
  private fun updateWidget(){val signature=listOf(player.mediaMetadata.title,player.mediaMetadata.artist,player.isPlaying).joinToString("|");if(signature==widgetSignature)return;widgetSignature=signature;val prefs=getSharedPreferences("widget",MODE_PRIVATE);prefs.edit().putString("title",player.mediaMetadata.title?.toString()?:"MusicDay").putString("artist",player.mediaMetadata.artist?.toString()?:"").putBoolean("playing",player.isPlaying).apply();MusicWidget.updateAll(this)}
- override fun onDestroy(){persist();handler.removeCallbacksAndMessages(null);session.release();runCatching{equalizer?.release()};equalizer=null;player.release();io.shutdown();super.onDestroy()}
+ override fun onDestroy(){uiPrefs.unregisterOnSharedPreferenceChangeListener(replayGainListener);persist();handler.removeCallbacksAndMessages(null);session.release();runCatching{equalizer?.release()};equalizer=null;player.release();io.shutdown();super.onDestroy()}
 }

@@ -59,6 +59,28 @@ class LibraryCollectionsTest {
    assertEquals(listOf(local.id),dao.favorites().map{it.id})
   } finally { db.close() }
  }
+ @Test fun folderRefreshRetainsFavoritesAndPlaylistOnDisappearingFile(){
+  val c=InstrumentationRegistry.getInstrumentation().targetContext
+  val db=Room.inMemoryDatabaseBuilder(c,Library::class.java).build()
+  try {
+   val dao=db.dao()
+   val uri="content://fixture/tree/root"
+   val a=favorite.copy(id="folder:a",local=true,sourcePage=uri)
+   val b=favorite.copy(id="folder:b",local=true,sourcePage=uri)
+   dao.replaceFolder(uri,listOf(a,b),true)
+   dao.toggle(a)
+   dao.add("On the phone",a)
+   dao.replaceFolder(uri,listOf(b),false)
+   assertEquals(setOf(a.id,b.id),dao.folder(uri).map{it.id}.toSet())
+   dao.replaceFolder(uri,listOf(b),true)
+   assertEquals(listOf(b.id),dao.folder(uri).map{it.id})
+   assertEquals(listOf(a.id),dao.favorites().map{it.id})
+   assertEquals(listOf(a.id),dao.items("On the phone").map{it.id})
+   dao.replaceFolder(uri,listOf(a,b),true)
+   assertEquals(setOf(a.id,b.id),dao.folder(uri).map{it.id}.toSet())
+   assertTrue(dao.track(a.id)!!.favorite)
+  } finally { db.close() }
+ }
  @Test fun tapHeartShowsSavedTrackInFavoritesAfterRecreation(){
   val instrumentation=InstrumentationRegistry.getInstrumentation()
   val c=instrumentation.targetContext

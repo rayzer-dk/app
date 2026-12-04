@@ -39,6 +39,9 @@ class MainActivity:AppCompatActivity(){
  private val ui=Handler(Looper.getMainLooper())
  private val io=Executors.newSingleThreadExecutor()
  private val network=Executors.newFixedThreadPool(2)
+ private val folderWorker=Executors.newSingleThreadExecutor()
+ private var folderWork:java.util.concurrent.Future<*>?=null
+ @Volatile private var folderGeneration=0
  private val prefs by lazy{getSharedPreferences("ui",MODE_PRIVATE)}
  private val dao by lazy{Library.of(this).dao()}
  private var controller:MediaController?=null
@@ -120,6 +123,12 @@ class MainActivity:AppCompatActivity(){
  private val webPlayer=registerForActivityResult(ActivityResultContracts.StartActivityForResult()){result->
   if(result.resultCode==RESULT_OK&&result.data?.getBooleanExtra("z3_catalog_imported",false)==true){provider="z3";tab="music";category="all";query="";artistFilter=null;prefs.edit().putString("provider",provider).apply();render()}
  }
+ private val folderPicker=registerForActivityResult(ActivityResultContracts.OpenDocumentTree()){tree->
+  if(tree!=null){
+   val allowed=runCatching{contentResolver.takePersistableUriPermission(tree,Intent.FLAG_GRANT_READ_URI_PERMISSION);LocalFolderCatalog.canRead(this,tree)}.getOrDefault(false)
+   if(allowed)refreshFolder(tree,open=true)else toast("Android не дал постоянный доступ к папке")
+  }
+ }
  private val importFiles=registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()){uris->
   if(uris.isEmpty())return@registerForActivityResult
   uris.forEach{runCatching{contentResolver.takePersistableUriPermission(it,Intent.FLAG_GRANT_READ_URI_PERMISSION)}}
@@ -158,7 +167,7 @@ class MainActivity:AppCompatActivity(){
   f.addListener({if(controllerFuture===f&&visible)runCatching{controller=f.get();controller?.addListener(playerListener);updatePlayer()}.onFailure{toast("Плеер недоступен")}},ContextCompat.getMainExecutor(this))
  }
  override fun onStop(){visible=false;unregisterReceiver(downloadEvents);ui.removeCallbacks(progress);controller?.removeListener(playerListener);controller=null;controllerFuture?.let{MediaController.releaseFuture(it)};controllerFuture=null;super.onStop()}
- override fun onDestroy(){generation++;catalogWork?.cancel(true);ui.removeCallbacksAndMessages(null);sheet?.dismiss();io.shutdown();network.shutdownNow();super.onDestroy()}
+ override fun onDestroy(){generation++;folderGeneration++;folderWork?.cancel(true);folderWorker.shutdownNow();catalogWork?.cancel(true);ui.removeCallbacksAndMessages(null);sheet?.dismiss();io.shutdown();network.shutdownNow();super.onDestroy()}
  private fun dp(v:Int)=(v*resources.displayMetrics.density).toInt()
  private fun c(s:String)=Color.parseColor(s)
  private fun palette(){dark=prefs.getBoolean("dark",resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK==android.content.res.Configuration.UI_MODE_NIGHT_YES);bg=c(if(dark)"#101B24" else "#EDF3F5");surface=c(if(dark)"#1D303C" else "#FFFFFF");fg=c(if(dark)"#E8F4F7" else "#152D38");muted=c(if(dark)"#A4BDC5" else "#526F7B");accent=c(if(dark)"#79DFBF" else "#0B8175")}
@@ -203,19 +212,23 @@ class MainActivity:AppCompatActivity(){
   }
   wide(screen,tabs,4)
   tools=horizontal().apply{setPadding(dp(12),0,dp(4),0)}
-  titleView=label("",15,fg,true);weight(tools,titleView)
+  titleView=label("",15,fg,true).apply{maxLines=1;ellipsize=TextUtils.TruncateAt.END};weight(tools,titleView)
   if(tab=="music")addIcon(tools,R.drawable.lucide_list,"Жанры и подборки"){genres()}
   if(tab=="library"){
    addIcon(tools,R.drawable.lucide_play,"Слушать список"){playLibrary(false)}
    addIcon(tools,R.drawable.lucide_shuffle,"Перемешать список"){playLibrary(true)}
+   if(collection=="folder")addIcon(tools,R.drawable.lucide_refresh,"Обновить папку"){
+    savedFolder()?.let{refreshFolder(it,open=false)}?:chooseFolder()
+   }
   }
   if(tab!="library")addIcon(tools,R.drawable.lucide_refresh,"Обновить список"){load(true)}
   wide(screen,tools,0)
   if(tab=="library"){
    val actions=horizontal()
    libraryChip(actions,"Избранное",if(collection=="favorites")R.drawable.heart_filled else R.drawable.lucide_heart,collection=="favorites"){showFavorites()}
-   libraryChip(actions,"Моя музыка",R.drawable.lucide_music,collection=="local"){openCollection("local")}
-   libraryChip(actions,"Плейлисты",R.drawable.lucide_list,collection.startsWith("list:")){libraryMenu()}
+   libraryChip(actions,"Моя музыка",0,collection=="local"){openCollection("local")}
+   libraryChip(actions,"Папка",0,collection=="folder"){showLocalFolder()}
+   libraryChip(actions,"Плейлисты",0,collection.startsWith("list:")){libraryMenu()}
    wide(screen,actions,0)
   }
   if(tab=="music"){
@@ -252,14 +265,14 @@ class MainActivity:AppCompatActivity(){
  private fun load(force:Boolean=false){
   val token=++generation;catalogWork?.cancel(true);val t=tab;val q=query;val cat=category;val col=collection;val selectedProvider=provider;val language=musicLanguage;val artist=artistFilter
   pageBusy=true;nextCursor=null;pageProvider="";pageFailed=false;emptyPages=0;visitedPages.clear();displayed=emptyList();adapter?.submitList(emptyList())
-  titleView.text=when(t){"music"->if(q.isBlank())when(selectedProvider){"audius"->"Audius";"openverse"->"Openverse";"commons"->"Commons";"jamendo"->"Jamendo";"archive"->"Internet Archive";"soundcloud"->"SoundCloud";"z3"->"Z3.FM · каталог";"pisniua"->"PisniUA · каталог";"muzportal"->"Музпортал · каталог";"zaycev"->"Зайцев.NET · каталог";"ukrtone"->"UKRtone · тест";"easyapps"->"ЗК";else->"Автовыбор"} else q;"radio"->if(q.isBlank())"Интернет-радио" else q;else->when(col){"local"->"Моя музыка";"favorites"->"Избранное";"history"->"История";"downloads"->"Загрузки";else->col.removePrefix("list:")}}
+  titleView.text=when(t){"music"->if(q.isBlank())when(selectedProvider){"audius"->"Audius";"openverse"->"Openverse";"commons"->"Commons";"jamendo"->"Jamendo";"archive"->"Internet Archive";"soundcloud"->"SoundCloud";"z3"->"Z3.FM · каталог";"pisniua"->"PisniUA · каталог";"muzportal"->"Музпортал · каталог";"zaycev"->"Зайцев.NET · каталог";"ukrtone"->"UKRtone · тест";"easyapps"->"ЗК";else->"Автовыбор"} else q;"radio"->if(q.isBlank())"Интернет-радио" else q;else->when(col){"local"->"Моя музыка";"favorites"->"Избранное";"history"->"История";"folder"->prefs.getString("library_folder_name","Папка")?:"Папка";"downloads"->"Загрузки";else->col.removePrefix("list:")}}
   showStatus("Загрузка…")
   val pool=if(t=="library")io else network
   catalogWork=pool.submit{
    if(token!=generation||Thread.currentThread().isInterrupted)return@submit
    var notice="";var next:String?=null;var actualProvider=""
    val res=runCatching{
-    if(t=="library"){val list=when(col){"local"->dao.local();"favorites"->dao.favorites();"history"->dao.history();"downloads"->dao.local().filter{it.id.startsWith("download:")};else->dao.items(col.removePrefix("list:"))};list.filter{q.isBlank()||it.title.contains(q,true)||it.artist.contains(q,true)}}
+    if(t=="library"){val list=when(col){"local"->dao.local();"folder"->{val tree=savedFolder();if(tree!=null&&LocalFolderCatalog.canRead(applicationContext,tree))dao.folder(tree.toString())else emptyList()};"favorites"->dao.favorites();"history"->dao.history();"downloads"->dao.local().filter{it.id.startsWith("download:")};else->dao.items(col.removePrefix("list:"))};list.filter{q.isBlank()||it.title.contains(q,true)||it.artist.contains(q,true)}}
     else {val result=Catalog.search(applicationContext,t,q,cat,selectedProvider,force,language=language);notice=result.notice;next=result.next;actualProvider=result.provider;catalogRows(result.rows,artist)}
    }
    ui.post{
@@ -285,6 +298,7 @@ class MainActivity:AppCompatActivity(){
  private fun emptyMessage(section:String,col:String,q:String):String=when{
   q.isNotBlank()->"Ничего не найдено"
   section=="library"&&col=="favorites"->"Пока пусто. Нажмите сердечко рядом с треком."
+  section=="library"&&col=="folder"->"В папке нет доступных аудиофайлов"
   section=="library"&&col.startsWith("list:")->"В плейлисте пока нет треков"
   else->"Список пуст"
  }
@@ -398,18 +412,56 @@ class MainActivity:AppCompatActivity(){
  }
  private fun libraryChip(row:LinearLayout,name:String,id:Int,active:Boolean,action:()->Unit){
   val item=button(name,id,action).apply{textSize=11f;maxLines=1;minimumHeight=dp(42)}
-  icon(item,id,if(active)accent else muted,16)
+  if(id!=0)icon(item,id,if(active)accent else muted,14)
   if(active){item.backgroundTintList=ColorStateList.valueOf(if(dark)0x3361D39C else 0x19087F4F);item.isSelected=true}
   weight(row,item)
  }
  private fun openCollection(key:String){tab="library";collection=key;query="";artistFilter=null;category="all";render()}
  private fun showFavorites(){openCollection("favorites")}
+ private fun savedFolder():Uri?=prefs.getString("library_folder_uri",null)?.let(Uri::parse)
+ private fun chooseFolder(){
+  runCatching{folderPicker.launch(savedFolder()?.takeIf{LocalFolderCatalog.canRead(this,it)})}
+   .onFailure{toast("Не удалось открыть выбор папки")}
+ }
+ private fun showLocalFolder(){
+  val tree=savedFolder()
+  if(tree==null||!LocalFolderCatalog.canRead(this,tree)){chooseFolder();return}
+  openCollection("folder")
+ }
+ private fun refreshFolder(tree:Uri,open:Boolean){
+  if(!LocalFolderCatalog.canRead(this,tree)){toast("Выберите папку заново");chooseFolder();return}
+  val token=++folderGeneration
+  val screenGeneration=generation
+  folderWork?.cancel(true)
+  showStatus("Читаем папку…")
+  folderWork=folderWorker.submit{
+   val result=runCatching{
+    val scan=LocalFolderCatalog.scan(applicationContext,tree)
+    if(token!=folderGeneration||Thread.currentThread().isInterrupted)throw InterruptedException()
+    dao.replaceFolder(tree.toString(),scan.tracks,scan.complete)
+    scan
+   }
+   ui.post{
+    if(isDestroyed||token!=folderGeneration)return@post
+    result.onSuccess{scan->
+     prefs.edit().putString("library_folder_uri",tree.toString()).putString("library_folder_name",scan.label).apply()
+     if(generation==screenGeneration||tab=="library"&&collection=="folder"){
+      if(open||collection!="folder")openCollection("folder")else load()
+      if(!scan.complete)toast("Папка слишком большая. Показана часть файлов.")
+     }
+    }.onFailure{error->
+     if(generation==screenGeneration)showStatus(if(error is SecurityException)"Выберите папку заново" else "Не удалось прочитать папку. Повторить"){if(error is SecurityException)chooseFolder()else refreshFolder(tree,open)}
+    }
+   }
+  }
+ }
  private fun playLibrary(shuffle:Boolean){
   val eligible=displayed.filter{Rules.playable(it)}
   if(eligible.isEmpty()){toast("В списке нет доступных для воспроизведения треков");return}
   playResolved(if(shuffle)eligible.random()else eligible.first(),shuffle)
  }
  private fun libraryMenu(){val(d,c)=dialog("Медиатека")
+  choice(c,"Выбрать другую папку",R.drawable.lucide_library){d.dismiss();chooseFolder()}
   choice(c,"История",R.drawable.lucide_clock){d.dismiss();openCollection("history")}
   choice(c,"Скачанная музыка",R.drawable.lucide_download){d.dismiss();openCollection("downloads")}
   choice(c,"Активные загрузки",R.drawable.lucide_download){d.dismiss();activeDownloads()}
@@ -862,7 +914,15 @@ class MainActivity:AppCompatActivity(){
   wide(c,label(AppVersion.installedLabel(this),13,muted).apply{setOnClickListener{d.dismiss();sourceTools()};contentDescription="Версия и дополнительные настройки"},5)
   choice(c,"Язык музыки: "+MusicLanguage.label(musicLanguage),R.drawable.lucide_music){d.dismiss();musicLanguageDialog()}
   choice(c,if(dark)"Светлая тема" else "Тёмная тема",if(dark)R.drawable.lucide_sun else R.drawable.lucide_moon){prefs.edit().putBoolean("dark",!dark).apply();d.dismiss();render()}
-  choice(c,"Добавить музыку с телефона",R.drawable.lucide_plus){d.dismiss();importFiles.launch(arrayOf("audio/*"))}
+  choice(c,"Добавить файлы",R.drawable.lucide_plus){d.dismiss();importFiles.launch(arrayOf("audio/*"))}
+  choice(c,"Выбрать папку на телефоне",R.drawable.lucide_library){d.dismiss();chooseFolder()}
+  val replayGain=com.google.android.material.materialswitch.MaterialSwitch(theme()).apply{
+   text="Выравнивать громкость по тегам ReplayGain"
+   setTextColor(fg);setPadding(dp(8),dp(6),dp(8),dp(6))
+   isChecked=prefs.getBoolean("replay_gain",false)
+   setOnCheckedChangeListener{_,value->prefs.edit().putBoolean("replay_gain",value).apply()}
+  }
+  wide(c,replayGain,4)
   choice(c,"Источники музыки",R.drawable.lucide_library){d.dismiss();sources()}
   choice(c,"Эквалайзер",R.drawable.lucide_settings){d.dismiss();equalizerDialog()}
  }
