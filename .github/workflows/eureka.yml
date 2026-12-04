@@ -193,7 +193,7 @@ jobs:
           echo 'f4b34eea1d28dc6da46fc9dff6f47fb30ef5ac5c9d11b56b322e422918e43aa1  '"$RUNNER_TEMP/eureka-covers-311.zip" | sha256sum -c -
           unzip -oq "$RUNNER_TEMP/eureka-covers-311.zip" -d "$RUNNER_TEMP/eureka-vite"
           cat eureka/3.1.2/source/part-*.bin > "$RUNNER_TEMP/eureka-source-312.zip"
-          echo '9655fe3a9bc2252c60ca6bd23cc73daf3eff965a2db1a845fb0c323b9a043186  '"$RUNNER_TEMP/eureka-source-312.zip" | sha256sum -c -
+          echo 'f76169df00bd714fd9ec7ea3304301f3974d17e775b0729a787c69fd6ba57416  '"$RUNNER_TEMP/eureka-source-312.zip" | sha256sum -c -
           unzip -oq "$RUNNER_TEMP/eureka-source-312.zip" -d "$RUNNER_TEMP/eureka-vite"
           cat eureka/3.1.2/covers/part-*.bin > "$RUNNER_TEMP/eureka-covers-312.zip"
           echo 'b73095d5cd76219cd69175c76ef1b7da71f62ad92d48276b8ad1ca01bb5cb65e  '"$RUNNER_TEMP/eureka-covers-312.zip" | sha256sum -c -
