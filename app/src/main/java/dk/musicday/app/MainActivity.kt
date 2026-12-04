@@ -46,7 +46,7 @@ class MainActivity:AppCompatActivity(){
  private var controllerFuture:ListenableFuture<MediaController>?=null
  private var tab="music"
  private var category="all"
- private val musicLanguage get()=MusicLanguage.normalize(prefs.getString("content_language","all"))
+ private val musicLanguage get()=MusicLanguage.forProvider(provider,prefs.getString("content_language","all"))
  private var provider="z3"
  private var catalogNotice=""
  private var collection="local"
@@ -168,7 +168,7 @@ class MainActivity:AppCompatActivity(){
  private fun render(){
   palette();screen=vertical().apply{background=GradientDrawable(GradientDrawable.Orientation.TL_BR,intArrayOf(c(if(dark)"#173440" else "#DCECEB"),bg,c(if(dark)"#101821" else "#F5F7F9")))}
   val header=horizontal().apply{background=glass(22);setPadding(dp(12),0,dp(4),0)}
-  weight(header,label("MusicDay",23,fg,true));addIcon(header,R.drawable.lucide_search,"Поиск"){searchDialog()}
+  val brand=vertical();wide(brand,label("MusicDay",22,fg,true),0);wide(brand,label(AppVersion.installedLabel(this),10,muted),0);weight(header,brand);addIcon(header,R.drawable.lucide_search,"Поиск"){searchDialog()}
   addIcon(header,if(dark)R.drawable.lucide_sun else R.drawable.lucide_moon,"Переключить тему"){prefs.edit().putBoolean("dark",!dark).apply();render()}
   addIcon(header,R.drawable.lucide_settings,"Настройки"){settings()}
   wide(screen,header,4)
@@ -199,8 +199,10 @@ class MainActivity:AppCompatActivity(){
    easy.textSize=12f;easy.minimumHeight=dp(34);easy.insetTop=0;easy.insetBottom=0
    if(provider=="easyapps"){easy.backgroundTintList=ColorStateList.valueOf(accent);easy.setTextColor(if(dark)bg else Color.WHITE)}
    wide(screen,easy,2)
+   val available=button("Другие источники аудио",R.drawable.lucide_library){sources()}.apply{textSize=12f;minimumHeight=dp(34);insetTop=0;insetBottom=0}
+   wide(screen,available,2)
    val languageRow=horizontal().apply{setPadding(dp(6),0,dp(6),0)}
-   for((key,name) in MusicLanguage.options){
+   for((key,name) in MusicLanguage.optionsFor(provider)){
     val item=button(name){selectMusicLanguage(key)}.apply{textSize=12f;maxLines=1;minimumHeight=dp(34);insetTop=0;insetBottom=0}
     if(musicLanguage==key){item.backgroundTintList=ColorStateList.valueOf(accent);item.setTextColor(if(dark)bg else Color.WHITE)}
     languageRow.addView(item,LinearLayout.LayoutParams(0,dp(36),1f))
@@ -250,8 +252,8 @@ class MainActivity:AppCompatActivity(){
     .onFailure{error->
      catalogNotice=Catalog.describe(error)
      displayed=emptyList();adapter?.submitList(emptyList())
-     if(t=="music"&&selectedProvider=="z3"){
-      status.text=catalogNotice.take(240)+"\nНажмите для повторной загрузки каталога."
+     if(t=="music"&&selectedProvider in setOf("z3","zaycev","ukrtone","easyapps")){
+      status.text=catalogNotice.take(600)+"\nНажмите для повторной загрузки. Другие источники — в меню."
       status.setOnClickListener{load(true)}
      }else{
       status.text=catalogNotice+"\n"+(if(t=="music"&&selectedProvider=="zaycev")"Нажмите для открытия плеера источника." else "Нажмите для выбора источника")
@@ -497,7 +499,7 @@ class MainActivity:AppCompatActivity(){
     resultBox.removeAllViews()
     wide(resultBox,label(direct.exceptionOrNull()?.let{Catalog.describe(it)}?:("Источник не предоставил подтверждённый прямой аудиопоток для MusicDay. "+inspection?.summary().orEmpty()),13,muted),6)
     if(WebPlaybackRoute.trackPage(t)!=null)choice(resultBox,"Открыть штатный плеер "+t.source,R.drawable.lucide_external){d.dismiss();openTrackWeb(t)}
-    if(resolved!=null&&Rules.canSave(resolved))choice(resultBox,"Скачать для офлайн",R.drawable.lucide_download){d.dismiss();download(resolved)}
+     choice(resultBox,if(resolved!=null&&Rules.canSave(resolved))"Скачать для офлайн" else "Проверить скачивание",R.drawable.lucide_download){d.dismiss();requestDownload(resolved?:t)}
     choice(resultBox,"Повторить проверку "+t.source,R.drawable.lucide_refresh){d.dismiss();checkSelectedSource(t)}
    }
   }
@@ -534,7 +536,7 @@ class MainActivity:AppCompatActivity(){
  private fun sleep(){val(d,c)=dialog("Таймер сна");for(minutes in listOf(0,15,30,45,60,90,120))choice(c,if(minutes==0)"Выключить" else "$minutes мин",R.drawable.lucide_clock){controller?.sendCustomCommand(SessionCommand("dk.musicday.SLEEP",Bundle.EMPTY),Bundle().apply{putInt("minutes",minutes)});d.dismiss();toast(if(minutes==0)"Таймер выключен" else "Остановка через $minutes мин")}}
  private fun equalizerDialog(){val(d,c)=dialog("Эквалайзер");wide(c,label("Настройки применяются к активной аудиосессии Android. Доступность зависит от устройства.",12,muted),4);for((i,name) in EqualizerPresets.names.withIndex())choice(c,name,R.drawable.lucide_settings){val p=controller;if(p==null){toast("Сначала запустите музыку");return@choice};val future=p.sendCustomCommand(SessionCommand("dk.musicday.EQUALIZER",Bundle.EMPTY),Bundle().apply{putInt("preset",i)});future.addListener({if(!isDestroyed){val ok=runCatching{future.get().resultCode==0}.getOrDefault(false);toast(if(ok)"Эквалайзер: "+name else "Эквалайзер недоступен для этой аудиосессии");if(ok)d.dismiss()}},ContextCompat.getMainExecutor(this))}}
  private fun selectMusicLanguage(value:String){
-  val selected=MusicLanguage.normalize(value)
+  val selected=MusicLanguage.forProvider(provider,value)
   if(selected==musicLanguage)return
   prefs.edit().putString("content_language",selected).apply()
   if(category in setOf("ru","uk"))category="all"

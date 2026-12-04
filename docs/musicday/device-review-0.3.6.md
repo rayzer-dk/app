@@ -1,0 +1,2 @@
+# Device review 0.3.6
+CI 47282862080: Russian Easy Apps playback passed once; Ukrainian, Z3 and Zaycev failed. Screenshots show UKRtone inherited Russian filter and Zaycev DNS failure. Old Easy Apps error screenshot timestamp is 07:49; installed binary unconfirmed. Reopened zk oq5: separate JSON client, not HTML parser. Actual API rights and reliable streams not confirmed. New version, visible version, corrected UKRtone filter, retry and download UI, aggregate URL diagnostics without raw URLs. No access bypass. Existing live tests remain mandatory.

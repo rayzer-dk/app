@@ -4,6 +4,12 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class MusicLanguageTest {
+ @org.junit.Test fun ukrainianOnlySourceDoesNotInheritRussianFilter(){
+  org.junit.Assert.assertEquals("uk",MusicLanguage.forProvider("ukrtone","ru"))
+  org.junit.Assert.assertEquals("all",MusicLanguage.forProvider("ukrtone","all"))
+  org.junit.Assert.assertEquals("ru",MusicLanguage.forProvider("easyapps","ru"))
+  org.junit.Assert.assertFalse(MusicLanguage.optionsFor("ukrtone").any{it.first=="ru"})
+ }
  @Test fun distinguishesOnlyReasonablySpecificTitleSignals(){
   assertEquals("uk",MusicLanguage.classify("Дай же мені цей ритм"))
   assertEquals("uk",MusicLanguage.classify("Вчора у коханого"))

@@ -57,6 +57,23 @@ internal object EasyAppsCatalog {
   else b.addPathSegments("data/$section").addQueryParameter("page",page.toString()).build()
  }
  private fun JSONObject.text(key:String)=optString(key,"").takeUnless{it=="null"}.orEmpty().trim()
+ internal fun streamReason(raw:String,denied:Boolean=false):String{
+  if(denied)return "denied"
+  if(raw.isBlank())return "missing"
+  val u=safe(raw)?:return "invalid_https"
+  if(!mediaHost(u.host))return "unverified_host"
+  return if(audio(raw)==null)"unsupported_path_or_format" else "candidate"
+ }
+ internal fun streamSummary(raw:String):String{
+  val arr=JSONArray(raw)
+  val counts=linkedMapOf<String,Int>()
+  for(i in 0 until arr.length()){
+   val o=arr.optJSONObject(i)?:continue
+   val reason=streamReason(o.text("url"),o.opt("playbackAllowed")==false)
+   counts[reason]=(counts[reason]?:0)+1
+  }
+  return counts.entries.joinToString(", "){it.key+"="+it.value}
+ }
  internal fun decode(raw:String,language:String):List<Track>{
   require(language in setOf("ru","uk"))
   val arr=JSONArray(raw)
@@ -93,14 +110,16 @@ internal object EasyAppsCatalog {
   val wait=cooldown[language]
   if(wait!=null&&now<wait.first)throw IOException(wait.second)
   val request=Request.Builder().url(url).header("Accept","application/json")
-   .header("User-Agent","MusicDay/0.3.5 (Android)").build()
+   .header("User-Agent","MusicDay/0.3.6 (Android)").build()
   try{
    return client.newCall(request).execute().use{r->
     if(!r.isSuccessful)throw CatalogHttp(r.code,AudiusNetwork.retryAfter(r.header("Retry-After")))
     val b=r.body?:throw IOException("Пустой ответ Easy Apps")
     val type=b.contentType()
     val input=b.source();if(input.request(MAX+1))throw IOException("Слишком большой ответ Easy Apps")
-    val rows=decodeResponse(input.readString(type?.charset(Charsets.UTF_8)?:Charsets.UTF_8),type?.toString().orEmpty(),language)
+    val raw=input.readString(type?.charset(Charsets.UTF_8)?:Charsets.UTF_8)
+    val rows=decodeResponse(raw,type?.toString().orEmpty(),language)
+    android.util.Log.i("MusicDayCatalog","Easy Apps "+language+" rows="+rows.size+" "+streamSummary(raw.trimStart().removePrefix("\uFEFF").trimStart()))
     cache[key]=Cached(now,rows);cooldown.remove(language);rows
    }
   }catch(e:Exception){
@@ -123,7 +142,8 @@ internal object EasyAppsCatalog {
   }
   if(successes==0)throw IOException("Easy Apps: "+notes.joinToString(" · "))
   if("uk" in langs&&query.isNotBlank())notes.add("UK: поиск по загруженной странице")
-  notes.add("Easy Apps · доступность потока проверяется при запуске")
+  val candidates=rows.count{playable(it)}
+  notes.add("Easy Apps · адрес аудио получен для "+candidates+" из "+rows.size+" записей; звук проверяется при запуске")
   return CatalogResult(rows.distinctBy{it.id},notes.joinToString(" · "), "easyapps",if(nonempty&&page<100)(page+1).toString()else null)
  }
 }

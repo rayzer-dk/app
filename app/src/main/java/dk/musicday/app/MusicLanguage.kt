@@ -9,6 +9,8 @@ internal object MusicLanguage {
  val options=listOf("all" to "Вся музыка","uk" to "Українська","ru" to "Русская")
  fun normalize(raw:String?):String=raw?.takeIf{it in setOf("all","uk","ru")}?: "all"
  fun label(raw:String)=options.first{it.first==normalize(raw)}.second
+ fun forProvider(provider:String,raw:String?):String=normalize(raw).let{if(provider=="ukrtone"&&it=="ru")"uk" else it}
+ fun optionsFor(provider:String)=if(provider=="ukrtone")options.filter{it.first!="ru"}else options
  private val ukrainianLetters=Regex("[іїєґ]")
  private val russianLetters=Regex("[ыэёъ]")
  private val ukrainianWords=setOf("мені","тобі","кохання","кохана","коханий","кохати","коханого","ніч","нічкою","пісня","пісні","додому","вчора","сьогодні","очі","серце","мрія","мрії","зорі","дощ","червоний","білий","білі","чорний","відлітають","квіти","жінка","жінки","українська","українські")
