@@ -36,6 +36,17 @@ class EasyAppsContractTest {
   assertFalse(Rules.canSave(row))
   assertFalse(Rules.playable(EasyAppsCatalog.decode(sample.replace("https://labs.easyapps.kz/apps/z3/data/stream.mp3?id=123","https://eu.hitmotop.com/unrelated/test-id"),"ru").single()))
  }
+ @Test fun responseFormatValidation(){
+  assertEquals(1,EasyAppsCatalog.decodeResponse(sample,"text/html","ru").size)
+  assertEquals(1,EasyAppsCatalog.decodeResponse("\uFEFF "+sample,"","ru").size)
+  assertEquals(1,EasyAppsCatalog.decodeResponse(sample,"application/octet-stream","ru").size)
+  assertTrue(EasyAppsCatalog.decodeResponse("[]","application/json","ru").isEmpty())
+  for(body in listOf("<html>error</html>","", "{\"error\":true}", "[{}]", "[broken")){
+   val result=runCatching{EasyAppsCatalog.decodeResponse(body,"text/html","ru")}
+   assertTrue("Unexpected acceptance of non-catalog body",result.exceptionOrNull() is java.io.IOException)
+  }
+  assertTrue(runCatching{EasyAppsCatalog.decodeResponse(sample,"audio/mpeg","ru")}.exceptionOrNull() is java.io.IOException)
+ }
  @Test fun languageRoutesAndPagination(){
   assertEquals("/apps/z3/data/popular",EasyAppsCatalog.requestUrl("ru","all",2,"").encodedPath)
   assertEquals("2",EasyAppsCatalog.requestUrl("ru","all",2,"").queryParameter("page"))

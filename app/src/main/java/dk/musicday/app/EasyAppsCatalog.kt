@@ -73,6 +73,18 @@ internal object EasyAppsCatalog {
     sourcePage=BASE,downloadUrl=download,durationLabel=o.text("duration").take(16),playbackBasis=BASIS)
   }.distinctBy{it.id}
  }
+ internal fun decodeResponse(raw:String,mime:String,language:String):List<Track>{
+  val type=mime.substringBefore(';').trim().lowercase(java.util.Locale.ROOT)
+  val payload=raw.trimStart().removePrefix("\uFEFF").trimStart()
+  val knownText=type.isEmpty()||type.startsWith("text/")||type=="application/json"||type.endsWith("+json")||type=="application/octet-stream"
+  if(!knownText)throw IOException("Easy Apps: неподдерживаемый Content-Type ("+type.take(80)+")")
+  if(payload.startsWith("<"))throw IOException("Easy Apps: сервер вернул HTML/XML вместо каталога JSON (HTTP 200)")
+  if(!payload.startsWith("["))throw IOException(if(payload.isBlank())"Easy Apps: пустой ответ" else "Easy Apps: ожидался JSON-массив, получен другой формат")
+  val rows=try{decode(payload,language)}catch(_:org.json.JSONException){throw IOException("Easy Apps: некорректный JSON")}
+  // Do not treat a nonempty array of unknown records as a successful empty catalog.
+  if(rows.isEmpty()&&JSONArray(payload).length()>0)throw IOException("Easy Apps: структура записей каталога не распознана")
+  return rows
+ }
  @Synchronized private fun fetch(language:String,mode:String,page:Int,query:String,force:Boolean):List<Track>{
   val url=requestUrl(language,mode,page,query)
   val key=url.toString();val now=System.currentTimeMillis()
@@ -86,13 +98,9 @@ internal object EasyAppsCatalog {
    return client.newCall(request).execute().use{r->
     if(!r.isSuccessful)throw CatalogHttp(r.code,AudiusNetwork.retryAfter(r.header("Retry-After")))
     val b=r.body?:throw IOException("Пустой ответ Easy Apps")
-    val type=b.contentType()?:throw IOException("Не указан формат ответа Easy Apps")
-    // Some public JSON endpoints use text/plain. Still require the exact
-    // observed array schema and reject HTML or binary data.
-    if(type.subtype!="json"&&!type.subtype.endsWith("+json")&&type.subtype!="plain")throw IOException("Easy Apps вернул не JSON")
+    val type=b.contentType()
     val input=b.source();if(input.request(MAX+1))throw IOException("Слишком большой ответ Easy Apps")
-    val rows=try{decode(input.readString(type.charset(Charsets.UTF_8)?:Charsets.UTF_8),language)}
-     catch(_:org.json.JSONException){throw IOException("Не распознан формат каталога Easy Apps")}
+    val rows=decodeResponse(input.readString(type?.charset(Charsets.UTF_8)?:Charsets.UTF_8),type?.toString().orEmpty(),language)
     cache[key]=Cached(now,rows);cooldown.remove(language);rows
    }
   }catch(e:Exception){
