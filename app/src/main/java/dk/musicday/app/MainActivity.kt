@@ -47,7 +47,7 @@ class MainActivity:AppCompatActivity(){
  private var tab="music"
  private var category="all"
  private val musicLanguage get()=MusicLanguage.forProvider(provider,prefs.getString("content_language","all"))
- private var provider="auto"
+ private var provider=ZkSourceSelection.PRIMARY
  private var catalogNotice=""
  private var collection="local"
  private var query=""
@@ -133,7 +133,7 @@ class MainActivity:AppCompatActivity(){
  private fun download(t:Track){
   io.execute{val result=runCatching{Downloads.enqueue(this,t,prefs.getBoolean("wifi_download",false))};ui.post{if(!isDestroyed)toast(if(result.isSuccess)"Загрузка добавлена в шторку" else "Ошибка загрузки: ${result.exceptionOrNull()?.message}")}}
  }
- override fun onCreate(state:Bundle?){super.onCreate(state);tab=state?.getString("tab")?: "music";collection=state?.getString("collection")?:"local";category=state?.getString("category")?:"all";if(category in setOf("ru","uk")){if(!prefs.contains("content_language"))prefs.edit().putString("content_language",category).apply();category="all"};query=state?.getString("query").orEmpty();provider=prefs.getString("provider","auto")?:"auto";readMediaSearch(intent);render()}
+ override fun onCreate(state:Bundle?){super.onCreate(state);tab=state?.getString("tab")?: "music";collection=state?.getString("collection")?:"local";category=state?.getString("category")?:"all";if(category in setOf("ru","uk")){if(!prefs.contains("content_language"))prefs.edit().putString("content_language",category).apply();category="all"};query=state?.getString("query").orEmpty();val migrated=prefs.getBoolean("zk_primary_v1",false);provider=ZkSourceSelection.initial(prefs.getString("provider",null),migrated);if(!migrated)prefs.edit().putString("provider",provider).putBoolean("zk_primary_v1",true).apply();readMediaSearch(intent);render()}
  override fun onNewIntent(intent:Intent){super.onNewIntent(intent);setIntent(intent);if(readMediaSearch(intent))render()}
  private fun readMediaSearch(i:Intent?):Boolean{
   if(i?.action!="android.media.action.MEDIA_PLAY_FROM_SEARCH")return false
@@ -186,16 +186,7 @@ class MainActivity:AppCompatActivity(){
   else{if(tab=="music")addIcon(tools,R.drawable.lucide_library,"Источники музыки"){sources()};addIcon(tools,R.drawable.lucide_list,"Жанры и подборки"){genres()};addIcon(tools,R.drawable.lucide_refresh,"Обновить список"){load(true)}}
   wide(screen,tools,0)
   if(tab=="music"){
-   val quick=horizontal().apply{setPadding(dp(6),0,dp(6),0)}
-   for((key,name) in listOf("z3" to "Z3.FM","zaycev" to "Зайцев.NET","ukrtone" to "UKRtone")){
-    val item=button(name,R.drawable.lucide_music){if(provider!=key){provider=key;prefs.edit().putString("provider",key).apply();category="all";render()}}
-    item.textSize=11f;item.maxLines=1;item.iconSize=dp(15)
-    if(provider==key){item.backgroundTintList=ColorStateList.valueOf(accent);item.setTextColor(if(dark)bg else Color.WHITE);icon(item,R.drawable.lucide_music,if(dark)bg else Color.WHITE,17)}
-    quick.addView(item,LinearLayout.LayoutParams(0,dp(42),1f))
-   }
-   if(provider in setOf("z3","zaycev"))addIcon(quick,R.drawable.lucide_external,"Открыть веб-плеер выбранного сервиса"){val key=provider;openWebPlayer(key,WebPlaybackRoute.home(key).orEmpty(),if(key=="zaycev")"Зайцев.NET" else "Z3.FM")}
-   wide(screen,quick,2)
-   val easy=button("Easy Apps · тестовый API",R.drawable.lucide_music){if(provider!="easyapps"){provider="easyapps";prefs.edit().putString("provider",provider).apply();category="all";render()}}
+   val easy=button("ЗК · музыка",R.drawable.lucide_music){if(provider!=ZkSourceSelection.PRIMARY){provider=ZkSourceSelection.PRIMARY;prefs.edit().putString("provider",provider).apply();category="all";render()}else load(true)}
    easy.textSize=12f;easy.minimumHeight=dp(34);easy.insetTop=0;easy.insetBottom=0
    if(provider=="easyapps"){easy.backgroundTintList=ColorStateList.valueOf(accent);easy.setTextColor(if(dark)bg else Color.WHITE)}
    wide(screen,easy,2)
@@ -340,9 +331,9 @@ class MainActivity:AppCompatActivity(){
  }
  private fun sources(){val(d,c)=dialog("Источники музыки")
   wide(c,label("Приоритетные источники",12,muted,true),4)
-  choice(c,"Easy Apps · прямой JSON-каталог (тест)",if(provider=="easyapps")R.drawable.lucide_check else R.drawable.lucide_music){provider="easyapps";prefs.edit().putString("provider",provider).apply();category="all";d.dismiss();render()}
+  choice(c,"ЗК · музыка (Easy Apps)",if(provider=="easyapps")R.drawable.lucide_check else R.drawable.lucide_music){provider="easyapps";prefs.edit().putString("provider",provider).apply();category="all";d.dismiss();render()}
   for((key,name) in listOf("z3" to "Z3.FM","zaycev" to "Зайцев.NET","ukrtone" to "UKRtone")){
-   choice(c,name+" · каталог",if(key==provider)R.drawable.lucide_check else R.drawable.lucide_music){provider=key;prefs.edit().putString("provider",key).apply();d.dismiss();render()}
+   choice(c,name+" · веб-каталог",if(key==provider)R.drawable.lucide_check else R.drawable.lucide_music){provider=key;prefs.edit().putString("provider",key).apply();d.dismiss();render()}
    choice(c,name+" · веб-плеер внутри MusicDay",R.drawable.lucide_play){d.dismiss();openWebPlayer(key,WebPlaybackRoute.home(key).orEmpty(),name)}
   }
   wide(c,label("Другие источники воспроизведения",12,muted,true),4)
