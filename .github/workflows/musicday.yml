@@ -76,6 +76,11 @@ jobs:
               printf '\nHTTPS host: %s\n' "$host"
               timeout 12s openssl s_client -connect "$host:443" -servername "$host" \
                 -verify_hostname "$host" -verify_return_error -brief </dev/null 2>&1 || true
+              # Inspect only public certificate metadata; never trust an unverified chain.
+              if [ "$host" = dll.z3.fm ]; then
+                timeout 12s openssl s_client -connect "$host:443" -servername "$host" -showcerts </dev/null 2>/dev/null \
+                  | openssl x509 -noout -subject -issuer -dates -ext authorityInfoAccess || true
+              fi
               curl -sS --max-time 12 -o /dev/null \
                 -w 'http=%{http_code} verify=%{ssl_verify_result}\n' "https://$host/" || true
             done
