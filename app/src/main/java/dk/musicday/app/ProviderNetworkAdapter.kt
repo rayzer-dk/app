@@ -91,6 +91,7 @@ internal object ProviderNetworkAdapter {
  fun hasDownloadCheck(c:Context,t:Track):Boolean {
   val site=WebPlaybackRoute.key(t.source)?:return false
   if(site=="ukrtone")return UkrToneCatalog.trackPage(t.sourcePage)!=null
+  if(site=="z3"&&!t.local)return true // check the selected song’s public download control on demand
   return PublicTrackStream.page(t)!=null&&effectiveEndpoint(c,site,Operation.DOWNLOAD)?.let{endpoint(it,site)!=null}==true
  }
 
