@@ -222,7 +222,7 @@ class MainActivity:AppCompatActivity(){
  private fun open(url:String){if(!Rules.https(url))return;runCatching{startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(url)))}.onFailure{toast("Браузер недоступен")}}
  private fun render(){
   palette();screen=vertical().apply{background=GradientDrawable(GradientDrawable.Orientation.TL_BR,intArrayOf(c(if(dark)"#173440" else "#DCECEB"),bg,c(if(dark)"#101821" else "#F5F7F9")))}
-  val header=horizontal().apply{background=glass(19);setPadding(dp(3),dp(2),dp(3),dp(2));contentDescription="Разделы MusicDay"}
+  val header=horizontal().apply{background=glass(19);setPadding(dp(3),dp(2),dp(3),dp(2));contentDescription="Разделы Sonora"}
   fun headerAction(v:MaterialButton){header.addView(v,LinearLayout.LayoutParams(0,dp(44),1f))}
   for((key,name,id) in listOf(Triple("music","Музыка",R.drawable.lucide_music),Triple("radio","Радио",R.drawable.lucide_radio),Triple("library","Медиатека",R.drawable.lucide_library))){
    val v=iconButton(id,name){if(tab!=key){tab=key;resetSearch();category="all";render()}}
@@ -1012,7 +1012,7 @@ class MainActivity:AppCompatActivity(){
    val status=label("Проверка HTTPS…",12,muted);wide(c,status,6)
    network.execute{val result=UkrToneCatalog.checkEasyApps();ui.post{if(!isDestroyed&&d.isShowing)status.text=result}}
   }
-  wide(c,label("Интеграция через API: каталог, воспроизведение и скачивание. Введите адреса, предоставленные сервисом для MusicDay. Без них используется публичный каталог сайта.",13,muted),8)
+  wide(c,label("Интеграция через API: каталог, воспроизведение и скачивание. Введите адреса, предоставленные сервисом для Sonora. Без них используется публичный каталог сайта.",13,muted),8)
   wide(c,label("Указывайте только выданные сервисом HTTPS-адреса. Прослушивание и скачивание проверяются раздельно. Не вставляйте токены в адреса.",12,muted),6)
   val sites=listOf("z3" to "Z3.FM","zaycev" to "Зайцев.NET")
   val catalogs=sites.map{(site,name)->site to field(c,"$name · каталог",ProviderNetworkAdapter.configuredCatalog(this,site).orEmpty())}
