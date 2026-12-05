@@ -95,7 +95,13 @@ internal object ProviderNetworkAdapter {
   return result.copy(track=playable,reason=reason)
  }
  fun resolveDownload(c:Context,t:Track,language:String)=inspect(c,t,language,Operation.DOWNLOAD)
- fun resolveInspection(c:Context,t:Track,language:String)=inspect(c,t,language,Operation.PLAYBACK)
+ fun resolveInspection(c:Context,t:Track,language:String):PublicTrackStream.Inspection {
+  val selected=if(t.source=="Z3.FM"&&PublicTrackStream.page(t)==null){
+   val page=Z3Catalog.findExactPage(t)?:return PublicTrackStream.Inspection(null,"INVALID_TRACK_PAGE")
+   t.copy(sourcePage=page)
+  }else t
+  return inspect(c,selected,language,Operation.PLAYBACK)
+ }
 
  private fun inspect(c:Context,t:Track,language:String,operation:Operation):PublicTrackStream.Inspection {
   val site=WebPlaybackRoute.key(t.source)?:return PublicTrackStream.Inspection(null,"UNSUPPORTED_SOURCE")
