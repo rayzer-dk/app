@@ -35,6 +35,56 @@ internal object ProviderNetworkAdapter {
  fun configuredEndpoint(c:Context,site:String,operation:Operation=Operation.PLAYBACK):String?=
   c.getSharedPreferences("ui",Context.MODE_PRIVATE).getString(key(site,operation),null)
    ?.trim()?.takeIf{it.isNotBlank()}
+ // Optional, explicitly configured native catalog contract. This is MusicDay's
+ // integration contract, not an assertion that the provider exposes this schema.
+ fun catalogKey(site:String)="provider_catalog_api_"+site
+ fun configuredCatalog(c:Context,site:String):String?=
+  c.getSharedPreferences("ui",Context.MODE_PRIVATE).getString(catalogKey(site),null)?.trim()?.takeIf{it.isNotBlank()}
+ private fun providerName(site:String)=when(site){"z3"->"Z3.FM";"zaycev"->"Зайцев.NET";else->throw IOException("Неизвестный источник")}
+ internal fun catalogUrl(site:String,raw:String,q:String,mode:String,language:String,cursor:String?):HttpUrl {
+  providerName(site)
+  val base=endpoint(raw,site)?:throw IOException("Некорректный адрес API каталога")
+  require(cursor==null||cursor.matches(Regex("[A-Za-z0-9._~-]{1,256}"))){"Некорректный курсор"}
+  return base.newBuilder().addQueryParameter("query",q.trim().take(120))
+   .addQueryParameter("mode",mode.take(40)).addQueryParameter("language",MusicLanguage.normalize(language))
+   .apply{if(cursor!=null)addQueryParameter("cursor",cursor)}.build()
+ }
+ internal fun decodeCatalog(site:String,body:String):CatalogResult {
+  val name=providerName(site)
+  val obj=JSONObject(body)
+  require(obj.optInt("version",0)==1&&obj.optString("source")==name){"Несовместимый формат каталога"}
+  val list=obj.optJSONArray("tracks")?:throw IOException("API не вернул список tracks")
+  val rows=(0 until minOf(list.length(),200)).mapNotNull{i->
+   val item=list.optJSONObject(i)?:return@mapNotNull null
+   val title=item.text("title").take(300)
+   val singer=item.text("singer").take(300)
+   if(title.isBlank()||singer.isBlank())return@mapNotNull null
+   val t=Track("$site:pending",title,singer,"",name,sourcePage=item.text("sourcePage"))
+   val page=PublicTrackStream.page(t)?:return@mapNotNull null
+   val id=if(site=="z3")Z3Catalog.id(title,singer) else "$site:"+page.encodedPath
+   val image=WebPlaybackRoute.trusted(item.text("image"),site)?.takeIf{it.querySize==0&&it.fragment==null}?.toString().orEmpty()
+   val duration=item.text("duration").takeIf{it.matches(Regex("[0-9]{1,3}:[0-5][0-9]"))}.orEmpty()
+   // Always request permission and audio on demand, never accept catalog URLs
+   // as playback or download grants and never store a private session URL.
+   t.copy(id=id,sourcePage=page.toString(),artwork=image,durationLabel=duration)
+  }.distinctBy{it.id}
+  val next=obj.text("next").takeIf{it.matches(Regex("[A-Za-z0-9._~-]{1,256}"))}
+  return CatalogResult(rows,"$name · API каталога",site,next)
+ }
+ fun loadCatalog(site:String,raw:String,q:String,mode:String,language:String,cursor:String?):CatalogResult {
+  val request=Request.Builder().url(catalogUrl(site,raw,q,mode,language,cursor))
+   .header("Accept","application/json").header("User-Agent","MusicDay (Android; independent provider adapter)").build()
+  return client.newCall(request).execute().use{r->
+   if(!r.isSuccessful)throw CatalogHttp(r.code,AudiusNetwork.retryAfter(r.header("Retry-After")))
+   val b=r.body?:throw IOException("Пустой ответ API каталога")
+   val type=b.contentType()?:throw IOException("API не указал формат JSON")
+   if(type.subtype!="json"&&!type.subtype.endsWith("+json"))throw IOException("API вернул не JSON")
+   val input=b.source()
+   if(input.request(MAX+1))throw IOException("Слишком большой ответ API")
+   decodeCatalog(site,input.readString(type.charset(Charsets.UTF_8)?:Charsets.UTF_8))
+  }
+ }
+
  private fun effectiveEndpoint(c:Context,site:String,operation:Operation):String?=
   configuredEndpoint(c,site,operation)?:if(operation==Operation.DOWNLOAD)configuredEndpoint(c,site)else null
  fun hasDownloadCheck(c:Context,t:Track):Boolean {
