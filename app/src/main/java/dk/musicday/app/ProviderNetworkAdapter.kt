@@ -56,13 +56,14 @@ internal object ProviderNetworkAdapter {
   val list=obj.optJSONArray("tracks")?:throw IOException("API не вернул список tracks")
   val rows=(0 until minOf(list.length(),200)).mapNotNull{i->
    val item=list.optJSONObject(i)?:return@mapNotNull null
-   val title=item.text("title").take(300)
-   val singer=item.text("singer").take(300)
+   if(item.rejectedByOwner(site))return@mapNotNull null
+   val title=item.providerText(site,"title","track").take(300)
+   val singer=item.providerText(site,"singer","artistName").take(300)
    if(title.isBlank()||singer.isBlank())return@mapNotNull null
    val t=Track("$site:pending",title,singer,"",name,sourcePage=item.text("sourcePage"))
    val page=PublicTrackStream.page(t)?:return@mapNotNull null
    val id=if(site=="z3")Z3Catalog.id(title,singer) else "$site:"+page.encodedPath
-   val image=WebPlaybackRoute.trusted(item.text("image"),site)?.takeIf{it.querySize==0&&it.fragment==null}?.toString().orEmpty()
+   val image=WebPlaybackRoute.trusted(item.text("image").ifBlank{if(site=="zaycev")item.text("trackImageUrl") else ""},site)?.takeIf{it.querySize==0&&it.fragment==null}?.toString().orEmpty()
    val duration=item.text("duration").takeIf{it.matches(Regex("[0-9]{1,3}:[0-5][0-9]"))}.orEmpty()
    // Always request permission and audio on demand, never accept catalog URLs
    // as playback or download grants and never store a private session URL.
@@ -104,6 +105,16 @@ internal object ProviderNetworkAdapter {
  fun isPlayable(t:Track):Boolean=t.playbackBasis==BASIS&&PublicTrackStream.supports(t)&&media(t,t.uri)!=null
  fun canDownload(t:Track):Boolean=t.playbackBasis==BASIS&&PublicTrackStream.supports(t)&&media(t,t.downloadUrl,true)!=null
  private fun JSONObject.text(key:String)=optString(key,"").takeUnless{it=="null"}.orEmpty().trim()
+ // Zaycev 11.5.1 TrackDto uses track/artistName/trackImageUrl. Accept those
+ // metadata aliases in an authorized response, without interpreting a
+ // first-party entitlement as a third-party playback grant.
+ private fun JSONObject.providerText(site:String,normal:String,native:String):String {
+  val a=text(normal);val b=if(site=="zaycev")text(native) else ""
+  if(a.isNotBlank()&&b.isNotBlank()&&SearchFusion.normalize(a)!=SearchFusion.normalize(b))return ""
+  return a.ifBlank{b}
+ }
+ private fun JSONObject.rejectedByOwner(site:String)=site=="zaycev"&&optJSONObject("constraintRules")?.optBoolean("rejectedByPossessor",false)==true
+
 
  internal fun decode(t:Track,body:String):Track? {
   if(!PublicTrackStream.supports(t))return null
@@ -112,7 +123,9 @@ internal object ProviderNetworkAdapter {
   val expected=PublicTrackStream.page(t)?:return null
   val actual=PublicTrackStream.page(t,obj.text("sourcePage"))?:return null
   if(expected.encodedPath.trimEnd('/')!=actual.encodedPath.trimEnd('/'))return null
-  val title=obj.text("title");val singer=obj.text("singer")
+  val site=WebPlaybackRoute.key(t.source)?:return null
+  if(obj.rejectedByOwner(site))return null
+  val title=obj.providerText(site,"title","track");val singer=obj.providerText(site,"singer","artistName")
   if(title.isBlank()||singer.isBlank()||!SearchFusion.exact(t,t.copy(title=title,artist=singer)))return null
   val stream=if(obj.opt("playbackAllowed")==true)media(t,obj.text("url"))?.toString().orEmpty() else ""
   val download=if(obj.opt("downloadAllowed")==true)media(t,obj.text("downloadUrl"),true)?.toString().orEmpty() else ""
