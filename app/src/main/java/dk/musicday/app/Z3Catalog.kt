@@ -150,6 +150,17 @@ internal object Z3Catalog {
   if(rows.isEmpty()&&!doc.text().contains("не найдено",true)&&!doc.text().contains("нет результатов",true)&&!doc.text().contains("ничего не найдено",true))throw LayoutChanged("Каталог не распознан: сайт изменил разметку или не предоставил список песен")
   return Z3Page(rows,next(doc,current))
  }
+ // A catalog-only row can be upgraded on demand through public search,
+ // but only when one exact artist/title and one distinct recording path match.
+ internal fun exactPage(t:Track,entries:List<Z3Entry>):String? {
+  val matches=entries.filter{SearchFusion.exact(t,t.copy(title=it.title,artist=it.artist))}
+   .mapNotNull{site(it.page)?.takeIf{u->u.querySize==0&&u.fragment==null&&songPath.matches(u.encodedPath)}}
+  return matches.groupBy{it.encodedPath.trimEnd('/')}.values.singleOrNull()?.firstOrNull()?.toString()
+ }
+ fun findExactPage(t:Track):String? {
+  if(t.source!="Z3.FM"||t.artist.isBlank()||t.title.isBlank())return null
+  return exactPage(t,load((t.artist+" "+t.title).take(120),"all",null).entries)
+ }
  fun load(query:String,mode:String,cursor:String?):Z3Page{
   val start=listUrl(initial(query,mode))!!
   val url=if(cursor==null)start else listUrl(cursor)?.takeIf{it.encodedPath.trimEnd('/')==start.encodedPath.trimEnd('/')&&it.queryParameter("keywords")==start.queryParameter("keywords")&&it.queryParameter("sort")==start.queryParameter("sort")}?:throw IOException("Некорректная следующая страница Z3.FM")
