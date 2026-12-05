@@ -121,7 +121,7 @@ internal object Z3PublishedAudio {
 
  /** Retrieve only the explicit same-track public file, not the playback cache.
   * Redirect validation and the CDN trust chain are shared with playback. */
- fun copyPublishedFile(handler:HttpUrl,out:java.io.OutputStream,checkNetwork:()->Unit):Long {
+ fun copyPublishedFile(handler:HttpUrl,out:java.io.OutputStream,siteClient:OkHttpClient=client,checkNetwork:()->Unit):Long {
   val start=route(handler.toString())?.takeIf{it.querySize==0}?:throw IOException("Нет ссылки скачивания Z3.FM")
   val id=routeId(start)?:throw IOException("Неизвестный трек Z3.FM")
   val limit=64L*1024*1024
@@ -130,7 +130,7 @@ internal object Z3PublishedAudio {
   repeat(4){
    checkNetwork()
    val request=Request.Builder().url(current).header("Accept","audio/mpeg,application/octet-stream").header("User-Agent","MusicDay (Android)").build()
-   val transport=if(current.host==cdnHost)Z3Tls.client else client
+   val transport=if(current.host==cdnHost)Z3Tls.client else siteClient
    transport.newBuilder().callTimeout(120,TimeUnit.SECONDS).build().newCall(request).execute().use{r->
     if(r.code in setOf(301,302,303,307,308)){
      val next=atRedirect(current,r.header("Location"),id)?.takeIf{it.host==cdnHost||it.querySize==0}
