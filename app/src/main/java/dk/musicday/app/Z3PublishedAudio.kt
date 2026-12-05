@@ -21,6 +21,9 @@ internal object Z3PublishedAudio {
     (cert?.reason?.let{" ("+it.toString()+")"} ?: "")
   }
  }
+ /** Fixed categories and known hostnames only: no signed URLs or body contents in logs. */
+ class AudioFailure(val phase:String,val host:String,val category:String,cause:Throwable?=null):
+  IOException("Z3.FM: "+phase+" "+host+" · "+category,cause)
  private const val BASIS="z3-public-player-v1"
  private val pageHosts=setOf("z3.fm","m.z3.fm","www.z3.fm")
  private const val cdnHost="dll.z3.fm"
@@ -88,26 +91,40 @@ internal object Z3PublishedAudio {
     .header("Accept","audio/mpeg,*/*").header("User-Agent","MusicDay (Android)").build()
    val response=try{(if(current.host==cdnHost)cdnProbe else client).newCall(request).execute()}catch(e:javax.net.ssl.SSLException){
     throw SecureConnectionFailure("audio",current.host,e)
+   }catch(e:IOException){
+    throw AudioFailure("connect",current.host,e.javaClass.simpleName,e)
    }
    response.use{response->
     if(response.code in setOf(301,302,303,307,308)){
      val next=atRedirect(current,response.header("Location"),id)
-      ?:throw IOException("Z3.FM перенаправил звук на неподдерживаемый адрес")
-     if(!visited.add(next))throw IOException("Циклическое перенаправление Z3.FM")
+      ?:throw AudioFailure("redirect",current.host,"UNSUPPORTED_TARGET")
+     if(!visited.add(next))throw AudioFailure("redirect",current.host,"REDIRECT_LOOP")
      current=next
     }else{
      if(!response.isSuccessful)throw CatalogHttp(response.code,AudiusNetwork.retryAfter(response.header("Retry-After")))
-     val body=response.body?:throw IOException("Z3.FM вернул пустой ответ")
+     val body=response.body?:throw AudioFailure("response",current.host,"EMPTY_BODY")
      val stream=body.byteStream()
      val bytes=ByteArray(64);var size=0
-     while(size<bytes.size){val n=stream.read(bytes,size,bytes.size-size);if(n<=0)break;size+=n}
-     if(!mp3Header(response.header("Content-Type").orEmpty(),bytes.copyOf(size)))
-      throw IOException("Z3.FM вернул не MP3")
+     try{
+      while(size<bytes.size){val n=stream.read(bytes,size,bytes.size-size);if(n<=0)break;size+=n}
+     }catch(e:IOException){throw AudioFailure("read",current.host,e.javaClass.simpleName,e)}
+     if(!mp3Header(response.header("Content-Type").orEmpty(),bytes.copyOf(size))){
+      val type=response.header("Content-Type").orEmpty().substringBefore(';').trim().lowercase(java.util.Locale.ROOT)
+      val category=when{
+       size==0->"EMPTY_AUDIO"
+       type=="text/html"->"HTML_INSTEAD_OF_AUDIO"
+       type=="application/json"||type.endsWith("+json")->"JSON_INSTEAD_OF_AUDIO"
+       type.startsWith("audio/")->"UNRECOGNIZED_AUDIO_SIGNATURE"
+       type=="application/octet-stream"->"UNRECOGNIZED_BINARY_SIGNATURE"
+       else->"UNSUPPORTED_CONTENT_TYPE"
+      }
+      throw AudioFailure("response",current.host,category)
+     }
      recent=Recent(start,current,System.nanoTime()+TimeUnit.SECONDS.toNanos(20))
      return current
     }
    }
   }
-  throw IOException("Слишком много перенаправлений Z3.FM")
+  throw AudioFailure("redirect",current.host,"REDIRECT_LIMIT")
  }
 }
