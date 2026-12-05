@@ -1,0 +1,46 @@
+name: MusicDay Zaycev API availability
+on:
+  push:
+    branches: [musicday/zaycev-0.5.14-diagnostics]
+    paths: ['.github/workflows/musicday-zaycev-api-probe.yml']
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Check public API responses without credentials
+        shell: bash
+        run: |
+          python - <<'PY'
+          import urllib.request, urllib.error, re, json
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, *args, **kwargs):
+                  return None
+          opener=urllib.request.build_opener(NoRedirect())
+          headers={'User-Agent':'MusicDay API compatibility check','Accept':'application/json'}
+          try:
+              with opener.open(urllib.request.Request('https://zaycev.net/new/index.html',headers={'User-Agent':'MusicDay API compatibility check','Accept':'text/html'}),timeout=15) as r:
+                  body=r.read(2000000).decode('utf-8',errors='replace')
+              ids=re.findall(r'/pages/[0-9]+/([0-9]+)\.shtml',body)
+              if not ids: raise ValueError('No public track ID found')
+          except Exception as e:
+              print('Catalog:',type(e).__name__,str(e))
+              raise SystemExit(1)
+          for suffix in ('track/'+ids[0], 'track/'+ids[0]+'/play?is_chipped=1', 'track/'+ids[0]+'/download'):
+              url='https://api.zaycev.net/external/'+suffix
+              try:
+                  with opener.open(urllib.request.Request(url,headers=headers),timeout=12) as r:
+                      mime=r.headers.get_content_type()
+                      print(suffix.split('/')[-1], 'HTTP',r.status,'type',mime)
+                      if mime=='application/json':
+                          data=r.read(262145)
+                          if len(data)<=262144:
+                              obj=json.loads(data)
+                              print('JSON top-level keys:', sorted(obj.keys()) if isinstance(obj,dict) else type(obj).__name__)
+              except urllib.error.HTTPError as e:
+                  print(suffix.split('/')[-1], 'HTTP',e.code)
+              except Exception as e:
+                  print(suffix.split('/')[-1],type(e).__name__)
+          PY
