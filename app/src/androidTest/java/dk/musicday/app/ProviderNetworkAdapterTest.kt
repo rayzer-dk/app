@@ -89,4 +89,22 @@ class ProviderNetworkAdapterTest {
   assertEquals("PROVIDER_ACCESS_REQUIRED",result.reason)
   assertEquals("PROVIDER_ACCESS_REQUIRED",ProviderNetworkAdapter.resolveDownload(c,t,"all").reason)
  }
+
+ @Test fun nativeCatalogPreservesIdentityWithoutGrantingAudio(){
+  val item=JSONObject().put("title","Song").put("singer","Artist")
+   .put("sourcePage","https://zaycev.net/pages/1/123.shtml").put("url","https://zaycev.net/audio.mp3")
+  val body=JSONObject().put("version",1).put("source","Зайцев.NET")
+   .put("tracks",org.json.JSONArray().put(item).put(JSONObject(item.toString()).put("sourcePage","https://else.example/pages/1/123.shtml")))
+   .put("next","next_2")
+  val page=ProviderNetworkAdapter.decodeCatalog("zaycev",body.toString())
+  val row=page.rows.single()
+  assertEquals("zaycev:/pages/1/123.shtml",row.id)
+  assertEquals("next_2",page.next)
+  assertFalse(Rules.playable(row))
+  assertFalse(Rules.canSave(row))
+  val request=ProviderNetworkAdapter.catalogUrl("zaycev","https://api.zaycev.net/authorized-catalog","Song & artist","all","ru",page.next)
+  assertEquals("Song & artist",request.queryParameter("query"))
+  assertEquals("ru",request.queryParameter("language"))
+  assertEquals("next_2",request.queryParameter("cursor"))
+ }
 }
