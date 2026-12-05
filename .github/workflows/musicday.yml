@@ -1,4 +1,4 @@
-name: MusicDay Android
+name: Sonora Android
 on:
   push:
     branches: ['musicday/**']
@@ -42,7 +42,8 @@ jobs:
           APK=app/build/outputs/apk/debug/app-debug.apk
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$APK"
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | grep -F "package: name='dk.musicday.app' versionCode='$CODE' versionName='$VERSION'"
-          BASE="MusicDay_Android_v$VERSION"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | grep -Fx "application-label:'Sonora'"
+          BASE="Sonora_Android_v$VERSION"
           mkdir -p dist
           cp "$APK" "dist/$BASE.apk"
           cd dist
@@ -52,13 +53,13 @@ jobs:
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         with:
-          name: MusicDay_Android_v${{ steps.apk.outputs.version }}_APK
+          name: Sonora_Android_v${{ steps.apk.outputs.version }}_APK
           path: dist/
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: MusicDay-test-reports
+          name: Sonora-test-reports
           path: |
             app/build/reports/tests/
             app/build/reports/lint-results-debug.html
@@ -91,7 +92,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: MusicDay-source-report
+          name: Sonora-source-report
           path: |
             source-report.json
             z3-tls-host.txt
@@ -150,7 +151,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: MusicDay-z3-live-test
+          name: Sonora-z3-live-test
           path: |
             app/build/reports/tests/testDebugUnitTest/
             app/build/test-results/testDebugUnitTest/
@@ -186,7 +187,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: MusicDay_Android_v${{ needs.build.outputs.version }}_APK
+          name: Sonora_Android_v${{ needs.build.outputs.version }}_APK
           path: dist
       - name: Verify release artifact integrity
         working-directory: dist
@@ -194,7 +195,7 @@ jobs:
           VERSION: ${{ needs.build.outputs.version }}
         run: |
           sha256sum --check SHA256SUMS.txt
-          unzip -t "MusicDay_Android_v$VERSION.zip"
+          unzip -t "Sonora_Android_v$VERSION.zip"
       - name: Publish versioned Android preview release
         env:
           # For tags on commits modifying workflow files, GitHub requires
@@ -207,7 +208,7 @@ jobs:
         run: |
           set -euo pipefail
           TAG="musicday-v$VERSION"
-          BASE="MusicDay_Android_v$VERSION"
+          BASE="Sonora_Android_v$VERSION"
           if [[ "$RELEASE_TOKEN_CONFIGURED" != "true" ]]; then
             echo "::warning::MUSICDAY_RELEASE_TOKEN is not configured. GitHub may reject release creation for commits that modify workflows. APK and ZIP remain available in the build artifacts."
           fi
@@ -219,7 +220,7 @@ jobs:
           release_output=$(gh release create "$TAG" \
             "dist/$BASE.apk" "dist/$BASE.zip" dist/SHA256SUMS.txt \
             --target "$BUILD_SHA" \
-            --title "MusicDay Android $VERSION" \
+            --title "Sonora Android $VERSION" \
             --notes "Android preview build with public same-track player inspection for Zaycev.NET and independent HTTPS route validation across Z3 mobile and desktop song pages. Publication requires actual selected-provider native playback for both sources; no TLS verification bypass or radio substitution. Unit tests, lint, APK signing and integrity checks passed. Live catalog and playback availability are not guaranteed. Debug-signed APK; device and upgrade compatibility require verification." \
             --prerelease 2>&1)
           result=$?
@@ -229,7 +230,7 @@ jobs:
             if [[ "$release_output" == *"HTTP 403"* || "$release_output" == *"HTTP 404"* ]]; then
               echo "::error::Release authorization failed. Configure MUSICDAY_RELEASE_TOKEN with Contents and Workflows write permissions for this repository. Do not paste credentials into source code."
             fi
-            printf '%s\n' "APK build and checks passed; release publication failed. Download the MusicDay_Android_v${VERSION}_APK artifact from this workflow run." >> "$GITHUB_STEP_SUMMARY"
+            printf '%s\n' "APK build and checks passed; release publication failed. Download the Sonora_Android_v${VERSION}_APK artifact from this workflow run." >> "$GITHUB_STEP_SUMMARY"
             exit "$result"
           fi
-          printf '%s\n' "MusicDay release published successfully." >> "$GITHUB_STEP_SUMMARY"
+          printf '%s\n' "Sonora release published successfully." >> "$GITHUB_STEP_SUMMARY"
