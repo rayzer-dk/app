@@ -56,6 +56,66 @@ internal object Z3PublishedAudio {
   return widgets.singleOrNull()?.let{route(it.absUrl("data-url"))}?.takeIf{routeId(it)==id}
    ?.newBuilder()?.setQueryParameter("play","on")?.build()
  }
+ /** A separate, visible download control for this exact recording.
+  * A play URL (including play=on) alone never enables downloads. */
+ internal fun publishedDownload(t:Track,doc:Document):HttpUrl? {
+  val id=songId(t)?:return null
+  val artist=doc.select("h1").singleOrNull()?:return null
+  val title=doc.select("h2").singleOrNull{SearchFusion.exact(t,t.copy(artist=artist.text(),title=it.text()))}?:return null
+  val scope=generateSequence(title.parent()){it.parent()}.take(6).firstOrNull{e->
+   e.tagName() !in setOf("body","html")&&e.select("h1").singleOrNull()===artist&&e.select("h2").singleOrNull()===title&&
+   e.select("a,button,span,div").any{downloadControl(it)}
+  }?:return null
+  return scope.select("a,button,span,div").filter{downloadControl(it)&&visible(it)}
+   .flatMap{e->listOf("href","data-url").mapNotNull{attr->
+    route(e.absUrl(attr))?.takeIf{it.querySize==0&&routeId(it)==id}
+   }}.distinct().singleOrNull()
+ }
+ private fun downloadControl(e:Element):Boolean {
+  val labels=setOf("скачать","скачать mp3","завантажити","скачати","download","download mp3")
+  return (e.hasAttr("href")||e.hasAttr("data-url"))&&
+   (e.hasAttr("download")||sequenceOf(e.text(),e.attr("aria-label"),e.attr("title")).any{it.trim().lowercase(java.util.Locale.ROOT) in labels})
+ }
+ /** Retrieve only the explicit same-track public file, not the playback cache.
+  * Redirect validation and the CDN trust chain are shared with playback. */
+ fun copyPublishedFile(handler:HttpUrl,out:java.io.OutputStream,checkNetwork:()->Unit):Long {
+  val start=route(handler.toString())?.takeIf{it.querySize==0}?:throw IOException("Нет ссылки скачивания Z3.FM")
+  val id=routeId(start)?:throw IOException("Неизвестный трек Z3.FM")
+  val limit=64L*1024*1024
+  var current=start
+  val visited=mutableSetOf(current)
+  repeat(4){
+   checkNetwork()
+   val request=Request.Builder().url(current).header("Accept","audio/mpeg,application/octet-stream").header("User-Agent","MusicDay (Android)").build()
+   val transport=if(current.host==cdnHost)Z3Tls.client else client
+   transport.newBuilder().callTimeout(120,TimeUnit.SECONDS).build().newCall(request).execute().use{r->
+    if(r.code in setOf(301,302,303,307,308)){
+     val next=atRedirect(current,r.header("Location"),id)?.takeIf{it.host==cdnHost||it.querySize==0}
+      ?:throw IOException("Неподдерживаемый адрес скачивания Z3.FM")
+     if(!visited.add(next))throw IOException("Циклическое перенаправление Z3.FM")
+     current=next
+    }else{
+     if(!r.isSuccessful)throw CatalogHttp(r.code,AudiusNetwork.retryAfter(r.header("Retry-After")))
+     if(r.code!=200||r.header("Content-Range")!=null)throw IOException("Источник вернул неполный файл")
+     val b=r.body?:throw IOException("Пустой файл")
+     val expected=b.contentLength()
+     if(expected==0L||expected>limit)throw IOException("Недопустимый размер файла")
+     b.byteStream().use{input->
+      val head=ByteArray(64);var n=0
+      while(n<head.size){val k=input.read(head,n,head.size-n);if(k<=0)break;n+=k}
+      if(!mp3Header(r.header("Content-Type").orEmpty(),head.copyOf(n)))throw IOException("Источник вернул не MP3")
+      out.write(head,0,n);var total=n.toLong();val buffer=ByteArray(32*1024)
+      while(true){checkNetwork();val count=input.read(buffer);if(count<0)break;if(count==0)continue
+       total+=count;if(total>limit)throw IOException("Файл слишком большой");out.write(buffer,0,count)
+      }
+      if(expected>=0&&total!=expected)throw IOException("Файл загружен не полностью")
+      return total
+     }
+    }
+   }
+  }
+  throw IOException("Слишком много перенаправлений Z3.FM")
+ }
  internal fun atRedirect(from:HttpUrl,location:String?,id:String):HttpUrl? {
   val next=location?.let(from::resolve)?.takeIf(::safe)?:return null
   return next.takeIf{
