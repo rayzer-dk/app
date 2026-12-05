@@ -107,4 +107,17 @@ class Z3PublishedAudioTest {
   assertFalse(Z3PublishedAudio.attachment("inline; filename=track.mp3"))
   assertFalse(Z3PublishedAudio.attachment(null))
  }
+
+ @Test fun legacyDownloadMimeRequiresAttachmentAndMp3Bytes(){
+  val mp3=byteArrayOf(255.toByte(),251.toByte(),144.toByte(),0)
+  val html="<html>error</html>".toByteArray()
+  for(type in listOf("application/force-download","application/download","application/x-download","binary/octet-stream","audio/mpeg3","")){
+   assertTrue(Z3PublishedAudio.downloadMp3Header(type,"attachment; filename=test.mp3",mp3))
+   assertFalse(Z3PublishedAudio.downloadMp3Header(type,null,mp3))
+   assertFalse(Z3PublishedAudio.downloadMp3Header(type,"attachment",html))
+  }
+  assertFalse(Z3PublishedAudio.downloadMp3Header("text/html","attachment",mp3))
+  assertFalse(Z3PublishedAudio.downloadMp3Header("application/json","attachment",mp3))
+  assertTrue(Z3PublishedAudio.downloadFailure("text/html",null,html).contains("HTML, MARKUP, attachment=false"))
+ }
 }
