@@ -21,8 +21,9 @@ internal object Z3Download {
   val cm=c.getSystemService(ConnectivityManager::class.java)
   val capabilities=cm.getNetworkCapabilities(cm.activeNetwork)?:throw IOException("Нет соединения с интернетом")
   if(wifiOnly&&!capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI))throw IOException("Загрузка разрешена только через Wi-Fi")
-  if(!c.getSharedPreferences("ui",Context.MODE_PRIVATE).getBoolean("roaming_download",false)&&
-   !capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_ROAMING))throw IOException("Загрузка в роуминге отключена")
+  @Suppress("DEPRECATION")
+  val roaming=if(android.os.Build.VERSION.SDK_INT>=28)!capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_ROAMING) else cm.activeNetworkInfo?.isRoaming==true
+  if(!c.getSharedPreferences("ui",Context.MODE_PRIVATE).getBoolean("roaming_download",false)&&roaming)throw IOException("Загрузка в роуминге отключена")
  }
  fun save(c:Context,t:Track,wifiOnly:Boolean):android.net.Uri {
   require(t.source=="Z3.FM"&&!t.local)
