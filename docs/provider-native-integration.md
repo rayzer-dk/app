@@ -1,0 +1,24 @@
+# MusicDay provider-native integration
+
+## Current state
+
+Zaycev.NET and Z3.FM are separate providers. The HTML catalog is only the default when no provider-authorized catalog endpoint has been configured. An official client's private API is not the same as a published third-party API. The supplied Zaycev APK contains the api.zaycev.net host; this does not establish credentials, licensing or a supported integration contract for MusicDay. No official-client credentials, proprietary keys, session tokens or private authorization material are used.
+
+## Configurable API contract
+
+This is MusicDay's contract for a provider-approved endpoint, **not** a description of either service's private API. Configure three HTTPS endpoints in Diagnostics / provider settings: catalog, playback, download. Endpoints must be on the corresponding provider's domain. Without confirmed compatible endpoints, native API integration remains unconfigured.
+
+Catalog GET accepts query, mode, language and optional cursor. Response is JSON with version=1, source (Z3.FM or Зайцев.NET), tracks (array of title, singer, sourcePage, optional image and duration), and optional next cursor. Track page must identify the exact same provider recording. Catalog media URLs are not accepted as a grant to play or download.
+
+Playback and download GET accept sourcePage and language. Response is JSON with version=1, source, sourcePage, title, singer, and separately playbackAllowed/url and downloadAllowed/downloadUrl. Permission is checked separately for each operation. Explicit HTTP denials do not trigger a workaround or substitution.
+
+## Z3 TLS chain
+
+The previous CI run 47522256358 reported an incomplete certificate chain on dll.z3.fm (OpenSSL verify error 20). Leaf issuer was GoGetSSL RSA DV SSL CA 2. Z3Tls includes the published intermediate and the cross-signed Sectigo R46 certificate as chain-building material only; the OS trust store remains authoritative. No trust-all manager, custom trust anchor, cleartext fallback, or disabled hostname verification. Only the exact CDN client uses this chain; actual Media3 playback and the audio probe share the same trust behavior.
+
+Certificate source: https://www.gogetssl.com/wiki/intermediate-certificates/gogetssl-intermediate-root-certificates/
+Fingerprint reference: https://radar.cloudflare.com/certificate-transparency/ca/B5286796DADF16521DE41772AB2FDB5818729971B5274721146C6E8172BEFE07
+
+## Acceptance
+
+Unit tests and compilation alone are insufficient. The release gate still requires actual selected-source playback on Android with advancing player position for both Z3.FM and Зайцев.NET. Do not mark the providers operational based only on a catalog or a synthetic test. Download permission remains separate. 
