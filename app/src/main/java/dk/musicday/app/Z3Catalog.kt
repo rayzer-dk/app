@@ -123,7 +123,7 @@ internal object Z3Catalog {
    val stream=site(media)?.takeIf{Rules.supportedAudio("",it.toString())}?.toString().orEmpty()
    val art=site(row.selectFirst("img.song-img[src], .song-img img[src]")?.absUrl("src").orEmpty())?.takeIf{it.encodedPath.substringAfterLast('.', "").lowercase(java.util.Locale.ROOT) in setOf("jpg","jpeg","png","webp")}?.toString().orEmpty()
    Z3Entry(id(title,artist),title,artist,duration,page,stream,license.takeIf{stream.isNotBlank()}.orEmpty(),art)
-  }.distinctBy{it.id}.take(200)
+  }.take(200)
   val mobile=doc.select("img[alt]").asSequence().take(1000).mapNotNull{img->
    val parts=img.attr("alt").split(" — ",limit=2);if(parts.size!=2)return@mapNotNull null
    val artist=normalize(parts[0]).take(300);val title=normalize(parts[1]).take(300)
@@ -145,6 +145,7 @@ internal object Z3Catalog {
    val exact=group.filter{e->site(e.page)?.let{it.querySize==0&&it.fragment==null&&songPath.matches(it.encodedPath)}==true}
    val paths=exact.map{site(it.page)!!.encodedPath.trimEnd('/')}.distinct()
    if(paths.size==1)exact.firstOrNull{it.stream.isNotBlank()}?:exact.first()
+   else if(paths.size>1)group.first().copy(page=current.toString(),stream="",licenseUrl="")
    else group.first()
   }.take(200)
   if(rows.isEmpty()&&!doc.text().contains("не найдено",true)&&!doc.text().contains("нет результатов",true)&&!doc.text().contains("ничего не найдено",true))throw LayoutChanged("Каталог не распознан: сайт изменил разметку или не предоставил список песен")
