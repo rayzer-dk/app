@@ -1,0 +1,61 @@
+name: CRM secure toolchain retrieval
+on:
+  push:
+    branches: [crm-gontagro-audit-2.0.5]
+    paths: ['.github/workflows/crm-gontagro-secure-toolchain.yml']
+permissions:
+  contents: read
+jobs:
+  packages:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.23.5'
+      - name: Resolve patched versions
+        run: |
+          mkdir -p toolchain
+          cd toolchain
+          cat > package.json <<'JSON'
+          {"name":"crm-gontagro","version":"2.0.8","private":true,"type":"module","description":"CRM_gontagro for CodeCart PRO / ocStore / OpenCart","engines":{"node":">=22.13.0"},"dependencies":{"motion":"12.23.24","echarts":"6.1.0"},"devDependencies":{"vite":"7.3.8","typescript":"5.8.3","@types/node":"25.1.0","undici-types":"7.16.0"}}
+          JSON
+          npm install --ignore-scripts --no-audit --no-fund
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm ls --depth=0
+          tar czf ../crm-toolchain-208.tar.gz node_modules package-lock.json
+      - name: Check resolved dependency tree
+        working-directory: toolchain
+        run: npm audit --audit-level=low
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: crm-toolchain-208
+          path: crm-toolchain-208.tar.gz
+          if-no-files-found: error
+  runtime:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - name: Download official Node.js binary and verify SHA256
+        shell: pwsh
+        run: |
+          $base='https://nodejs.org/dist/v22.23.5'
+          Invoke-WebRequest "$base/win-x64/node.exe" -OutFile node.exe
+          Invoke-WebRequest "$base/SHASUMS256.txt" -OutFile SHASUMS256.txt
+          $line=Get-Content SHASUMS256.txt | Where-Object { $_ -match '^[a-f0-9]{64}\s+win-x64/node\.exe$' }
+          if (@($line).Count -ne 1) { throw 'Official hash unavailable' }
+          $expected=($line -split '\s+')[0]
+          $actual=(Get-FileHash node.exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actual -ne $expected) { throw 'SHA mismatch' }
+          $signature=Get-AuthenticodeSignature node.exe
+          if ($signature.Status -ne 'Valid') { throw 'Invalid Authenticode signature' }
+          & .\node.exe --version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "Node.js v22.23.5 LTS Windows x64`nSHA256 node.exe: $actual`nAuthenticode: $($signature.Status)" | Set-Content -Encoding utf8 VERSION.txt
+          Compress-Archive -Path node.exe,SHASUMS256.txt,VERSION.txt -DestinationPath crm-node-runtime-208.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: crm-node-runtime-208
+          path: crm-node-runtime-208.zip
+          if-no-files-found: error
