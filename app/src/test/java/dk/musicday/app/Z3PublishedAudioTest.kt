@@ -81,4 +81,15 @@ class Z3PublishedAudioTest {
   val markup="""<main><header><h1>Artist</h1><h2>Song</h2></header><div><i data-href="/download/123456" title="Скачать"></i></div></main>"""
   assertEquals("https://m.z3.fm/download/123456",Z3PublishedAudio.publishedDownload(song,org.jsoup.Jsoup.parse(markup,song.sourcePage)).toString())
  }
+
+ @Test fun unlinkedDownloadButtonRequiresVerifiedExactPublicPlayerAndNoOtherRecording(){
+  val control="""<button title="Скачать"></button>"""
+  val html="<section>"+desktop+control+"</section>"
+  fun inspect(markup:String)=Z3PublishedAudio.publishedDownload(song,org.jsoup.Jsoup.parse(markup,song.sourcePage))
+  assertEquals("https://m.z3.fm/download/123456",inspect(html).toString())
+  assertNull(inspect(html.replace("song-play","not-a-player")))
+  assertNull(inspect(html.replace("title=\"Скачать\"","title=\"Слушать\"")))
+  assertNull(inspect(html.replace(control,control+"""<a href="/song/999">Another recording</a>""")))
+  assertNull(inspect(html.replace("<button","<button data-url=\"/download/999\"")))
+ }
 }
