@@ -41,6 +41,20 @@ internal object PublicTrackStream {
    .mapNotNull{publicAudio(t,it)}.distinct().toList()
  private fun publicTrack(t:Track,audio:HttpUrl)=t.copy(uri=audio.toString(),license="",licenseUrl="",downloadUrl="",playbackBasis=PUBLIC_LISTEN)
  private fun publicHeadingLink(t:Track,doc:org.jsoup.nodes.Document):HttpUrl?{
+  if(t.source=="Зайцев.NET"){
+   // The public track page identifies the recording as "Artist - Title",
+   // followed by the performer heading. Restrict playback to that section.
+   val heading=doc.select("h1").singleOrNull()?:return null
+   val expected=SearchFusion.normalize(t.artist+" - "+t.title)
+   if(expected.isBlank()||SearchFusion.normalize(heading.text())!=expected)return null
+   return generateSequence(heading.parent()){it.parent()}.take(6)
+    .filter{section->section.tagName() !in setOf("body","html")&&section.select("h1").singleOrNull()===heading}
+    .mapNotNull{section->
+     val other=section.select("a[href]").any{a->page(t,a.absUrl("href"))?.encodedPath?.let{it!=page(t)?.encodedPath}==true}
+     val artistConfirmed=section.select("h2").any{h->SearchFusion.normalize(h.text().substringAfter(":", ""))==SearchFusion.normalize(t.artist)&&h.text().substringBefore(":").trim().equals("Исполнитель",true)}
+     if(other||!artistConfirmed)null else (publicListenLinks(t,section)+publicControls(t,section)).distinct().singleOrNull()
+    }.firstOrNull()
+  }
   if(t.source!="Z3.FM")return null
   val artist=doc.select("h1").singleOrNull()?:return null
   val titles=doc.select("h2").filter{SearchFusion.exact(t,t.copy(title=it.text(),artist=artist.text()))}
@@ -51,7 +65,7 @@ internal object PublicTrackStream {
    .filter{it.tagName() !in setOf("body","html")&&it.select("h1").singleOrNull()===artist&&it.select("h2").singleOrNull()===title}
    .mapNotNull{section->
     if(section.select("a[href]").any{a->page(t,a.absUrl("href"))?.encodedPath?.trimEnd('/')?.let{it!=page(t)?.encodedPath?.trimEnd('/')}==true})null
-    else publicListenLinks(t,section).singleOrNull()
+    else (publicListenLinks(t,section)+publicControls(t,section)).distinct().singleOrNull()
    }.firstOrNull()
  }
  private fun value(e:Element?,attr:String="content"):String=e?.attr(attr)?.takeIf{it.isNotBlank()}?:e?.text().orEmpty()
