@@ -106,4 +106,21 @@ class PublicTrackStreamTest {
   }catch(e:CatalogHttp){assertEquals(403,e.code)}
   assertEquals(listOf("z3.fm"),visited)
  }
+
+ @Test fun zaycevPublicHeadingAllowsOnlyExactVisibleAudio(){
+  val markup="""<main><section><h1>Artist - Song</h1><h2>Исполнитель: Artist</h2><audio controls src="/public/song.mp3"></audio></section></main>"""
+  val row=PublicTrackStream.parse(zaycev,markup,zaycev.sourcePage)!!
+  assertTrue(Rules.playable(row))
+  assertFalse(Rules.canSave(row))
+  assertNull(PublicTrackStream.parse(zaycev,markup.replace("Artist - Song","Artist - Other"),zaycev.sourcePage))
+  assertNull(PublicTrackStream.parse(zaycev,markup.replace("Исполнитель: Artist","Исполнитель: Other"),zaycev.sourcePage))
+  assertNull(PublicTrackStream.parse(zaycev,markup.replace("audio controls","audio controls hidden"),zaycev.sourcePage))
+  assertNull(PublicTrackStream.parse(zaycev,markup.replace("audio controls","audio controls data-preview"),zaycev.sourcePage))
+  assertNull(PublicTrackStream.parse(zaycev,markup.replace("</section>","<a href='/pages/123/999.shtml'>Other</a></section>"),zaycev.sourcePage))
+ }
+ @Test fun z3ExactHeadingSupportsStandardVisiblePlayer(){
+  val markup="""<main><section><h1>Artist</h1><h2>Song</h2><audio controls src="/music/record.mp3"></audio></section></main>"""
+  assertTrue(Rules.playable(PublicTrackStream.parse(z3,markup,z3.sourcePage)!!))
+  assertNull(PublicTrackStream.parse(z3,markup.replace("audio controls","audio controls data-preview"),z3.sourcePage))
+ }
 }
