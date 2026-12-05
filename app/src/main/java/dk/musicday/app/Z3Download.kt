@@ -35,19 +35,27 @@ internal object Z3Download {
    dao.track("download:"+t.id)?.takeIf{it.local}?.let{return android.net.Uri.parse(it.uri)}
    val selected=if(PublicTrackStream.page(t)!=null)t else t.copy(sourcePage=Z3Catalog.findExactPage(t)?:throw IOException("Не найдена точная композиция"))
    val page=PublicTrackStream.page(selected)?:throw IOException("Не найдена страница композиции")
-   val req=Request.Builder().url(page).header("Accept","text/html").header("User-Agent","MusicDay (Android)").build()
-   val handler=CatalogRedirect.execute(client,req,setOf("z3.fm","m.z3.fm","www.z3.fm")).use{r->
-    if(!r.isSuccessful)throw CatalogHttp(r.code,AudiusNetwork.retryAfter(r.header("Retry-After")))
-    val actual=PublicTrackStream.page(selected,r.request.url.toString())?:throw IOException("Неожиданная страница")
-    if(actual.encodedPath.trimEnd('/')!=page.encodedPath.trimEnd('/'))throw IOException("Другая композиция")
-    val b=r.body?:throw IOException("Пустая страница")
-    val type=b.contentType()?:throw IOException("Неизвестный формат")
-    if(!type.subtype.contains("html"))throw IOException("Ожидалась страница композиции")
-    val input=b.source()
-    if(input.request(2_000_001L))throw IOException("Слишком большая страница")
-    Z3PublishedAudio.publishedDownload(selected,Jsoup.parse(input.readString(type.charset(Charsets.UTF_8)?:Charsets.UTF_8),actual.toString()))
-     ?:throw IOException("Источник не предоставил отдельную ссылку скачивания")
+   val alternate=page.newBuilder().host(if(page.host=="m.z3.fm")"z3.fm" else "m.z3.fm").build()
+   var shape=""
+   fun inspect(url:okhttp3.HttpUrl):okhttp3.HttpUrl?{
+    val req=Request.Builder().url(url).header("Accept","text/html").header("User-Agent","MusicDay (Android)").build()
+    return CatalogRedirect.execute(client,req,setOf("z3.fm","m.z3.fm","www.z3.fm")).use{r->
+     if(!r.isSuccessful)throw CatalogHttp(r.code,AudiusNetwork.retryAfter(r.header("Retry-After")))
+     val actual=PublicTrackStream.page(selected,r.request.url.toString())?:throw IOException("Неожиданная страница")
+     if(actual.encodedPath.trimEnd('/')!=page.encodedPath.trimEnd('/'))throw IOException("Другая композиция")
+     val b=r.body?:throw IOException("Пустая страница")
+     val type=b.contentType()?:throw IOException("Неизвестный формат")
+     if(!type.subtype.contains("html"))throw IOException("Ожидалась страница композиции")
+     val input=b.source()
+     if(input.request(2_000_001L))throw IOException("Слишком большая страница")
+     val doc=Jsoup.parse(input.readString(type.charset(Charsets.UTF_8)?:Charsets.UTF_8),actual.toString())
+     shape+=actual.host+"="+Z3PublishedAudio.downloadShape(doc)+" "
+     Z3PublishedAudio.publishedDownload(selected,doc)
+    }
    }
+   // Only try the alternate public layout if the first page loads successfully
+   // but doesn't expose a recognized download action. HTTP denials stay denials.
+   val handler=inspect(page)?:inspect(alternate)?:throw IOException("Источник не предоставил отдельную ссылку скачивания ("+shape.trim()+")")
    val dir=File(c.filesDir,"provider-audio");if(!dir.exists()&&!dir.mkdirs())throw IOException("Не удалось создать папку")
    val output=File(dir,UUID.randomUUID().toString()+".mp3");file=output
    val bytes=output.outputStream().use{Z3PublishedAudio.copyPublishedFile(handler,it){network(c,wifiOnly)}}
