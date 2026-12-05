@@ -94,4 +94,13 @@ class Z3CatalogTest {
   val row=Z3Catalog.parse(listOnly+exact,base).entries.single()
   assertEquals("https://z3.fm/song/123",row.page)
  }
+
+ @Test fun exactLookupRejectsAmbiguousAndDifferentRecordings(){
+  val t=Track("z3:sample","Example Song","Example Artist","","Z3.FM",sourcePage=base)
+  val one=Z3Entry("one",t.title,t.artist,"3:20","https://z3.fm/song/123")
+  assertEquals(one.page,Z3Catalog.exactPage(t,listOf(one,one.copy(page="https://m.z3.fm/song/123/"))))
+  assertNull(Z3Catalog.exactPage(t,listOf(one,one.copy(page="https://z3.fm/song/456"))))
+  assertNull(Z3Catalog.exactPage(t,listOf(one.copy(title="Different"))))
+  assertNull(Z3Catalog.exactPage(t,Z3Catalog.parse(song+song.replace("/song/123","/song/456"),base).entries))
+ }
 }
