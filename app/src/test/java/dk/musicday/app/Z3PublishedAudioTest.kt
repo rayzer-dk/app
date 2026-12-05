@@ -92,4 +92,19 @@ class Z3PublishedAudioTest {
   assertNull(inspect(html.replace(control,control+"""<a href="/song/999">Another recording</a>""")))
   assertNull(inspect(html.replace("<button","<button data-url=\"/download/999\"")))
  }
+
+ @Test fun originalPublicDownloadIsDistinctFromPlaybackAndRequiresExactRecording(){
+  fun doc(markup:String)=org.jsoup.Jsoup.parse(markup,song.sourcePage)
+  val download=Z3PublishedAudio.originalDownload(song,doc(mobile))!!
+  assertEquals("https://m.z3.fm//download/123456",download.toString())
+  assertNull(Z3PublishedAudio.route(download.toString()))
+  assertNull(Z3PublishedAudio.originalDownload(song,doc(mobile.replace("Artist","Another"))))
+  assertNull(Z3PublishedAudio.originalDownload(song,doc(mobile+"""<button disabled title="Скачать"></button>""")))
+  assertNull(Z3PublishedAudio.downloadRedirect(download,"/download/999","123456"))
+  assertNull(Z3PublishedAudio.downloadRedirect(download,"/download/123456?play=on","123456"))
+  assertNotNull(Z3PublishedAudio.downloadRedirect(download,"/download/123456","123456"))
+  assertTrue(Z3PublishedAudio.attachment("attachment; filename=track.mp3"))
+  assertFalse(Z3PublishedAudio.attachment("inline; filename=track.mp3"))
+  assertFalse(Z3PublishedAudio.attachment(null))
+ }
 }
