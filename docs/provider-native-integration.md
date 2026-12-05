@@ -38,3 +38,11 @@ User confirmed Z3 playback works on the phone with 0.5.19. The public website pu
 Zaycev: inspected actual TrackDto and ConstraintRulesDto again; the DTO provides a recording ID and metadata, not a playable media URL. The public track page requires JavaScript and cookies; its metadata is not the stream. Official app documentation distinguishes online playback and download/cache. No verified third-party authorization/API contract has yet been obtained; existing catalog remains intact. Do not copy private keys or spoof the official client.
 
 Download acceptance now checks a complete offline audio file on Android. Both source-specific live playback gates remain unchanged.
+
+## 0.5.21: download control and public session
+
+0.5.20 build passed, Z3 playback passed; Z3 offline download failed to recognize a separate download control in the actual page. Reopened the supplied Z3 10.4 APK in JADX. In org.angry.z3fm.content.f, the download menu dispatches to U3.c, which builds a separate mobile /download/{recordingId} URL and resolves the response. This confirms the public route is not the play=on stream.
+
+MusicDay now considers both public page layouts, recognizes download controls in sibling wrappers and ID-only controls, and uses the observed mobile route only when a visible, explicit download action and exact-track identity are verified. Ordinary cookies set by the public website stay in a fresh per-download in-memory session; no APK credentials, fabricated tokens or access-control workarounds are used. The CDN remains on its separate validated TLS transport. A refusal or non-audio response still fails the transfer. New tests cover ambiguous/hidden controls and unrelated recording IDs. Diagnostics record only tag and attribute names for unrecognized controls, not credential or URL values.
+
+Zaycev: official Android listing confirms free listening in its own application, but that does not document a compatible third-party audio endpoint. A 2016 developer discussion on Habr mentioned a possible licensed API offering; no current public integration documentation was found. Existing adapter remains available for a provider-authorized endpoint. No new native-playback access has been established.
