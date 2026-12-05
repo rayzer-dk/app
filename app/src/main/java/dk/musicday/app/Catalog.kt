@@ -86,6 +86,11 @@ object Catalog{
    return searchRaw(c,source,q,if(language=="uk")"uk" else mode,provider,force,cursor)
   }
   val lang=MusicLanguage.normalize(language)
+  if(source=="music"&&provider in setOf("z3","zaycev")){
+   ProviderNetworkAdapter.configuredCatalog(c,provider)?.let{endpoint->
+    return ProviderNetworkAdapter.loadCatalog(provider,endpoint,q,mode,lang,cursor)
+   }
+  }
   // For a fresh automatic language browse, ask the public search APIs for
   // relevant titles instead of filtering the unrelated global trending page.
   val actualMode=if(source=="music"&&provider=="auto"&&q.isBlank()&&lang!="all"&&mode=="all")lang else mode
