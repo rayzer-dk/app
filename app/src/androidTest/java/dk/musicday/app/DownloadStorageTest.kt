@@ -36,7 +36,7 @@ class DownloadStorageTest {
    resolver.query(output,arrayOf("_display_name","relative_path"),null,null,null)?.use{cur->
     assertTrue(cur.moveToFirst())
     assertTrue(cur.getString(0).endsWith(".mp3"))
-    assertTrue(cur.getString(1).startsWith("Download/MusicDay"))
+    assertTrue(cur.getString(1).startsWith("Download/Sonora"))
    }?:fail("The save did not create a MediaStore row")
    assertEquals(output.toString(),dao.track("download:"+t.id)?.uri)
    assertTrue(dao.track("download:"+t.id)?.local==true)
