@@ -1,4 +1,4 @@
-name: CRM_gontagro 2.0.8 audit
+name: CRM_gontagro 2.0.9 audit
 on:
   push:
     branches: [crm-gontagro-audit-2.0.5]
@@ -16,8 +16,8 @@ jobs:
       - name: Require exact reviewed source archive
         run: |
           cd crm-gontagro
-          test -f CRM_gontagro_v2.0.8_CI_source.zip
-          echo '729ba48168bd30049bbd2e27841d21176458602e466533725c38190473fbfa4c  CRM_gontagro_v2.0.8_CI_source.zip' | sha256sum -c -
+          test -f CRM_gontagro_v2.0.9_CI_source.zip
+          echo '854f2bb2f72e66fddce29b46a39173644be4e20d61ce6a1c02599198a4cb4b17  CRM_gontagro_v2.0.9_CI_source.zip' | sha256sum -c -
   regression:
     needs: source
     runs-on: ubuntu-latest
@@ -30,7 +30,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: unzip -q crm-gontagro/CRM_gontagro_v2.0.8_CI_source.zip -d work
+      - run: unzip -q crm-gontagro/CRM_gontagro_v2.0.9_CI_source.zip -d work
       - run: npm ci --no-audit --no-fund && npm run build
         working-directory: work/app
       - uses: shivammathur/setup-php@v2
@@ -65,7 +65,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22.23.5'
-      - run: unzip -q crm-gontagro/CRM_gontagro_v2.0.8_CI_source.zip -d work
+      - run: unzip -q crm-gontagro/CRM_gontagro_v2.0.9_CI_source.zip -d work
       - run: npm ci --no-audit --no-fund
         working-directory: work/app
       - name: Static candidate report
@@ -104,7 +104,7 @@ jobs:
         with:
           node-version: '22.23.5'
       - shell: pwsh
-        run: Expand-Archive crm-gontagro/CRM_gontagro_v2.0.8_CI_source.zip work
+        run: Expand-Archive crm-gontagro/CRM_gontagro_v2.0.9_CI_source.zip work
       - name: Populate exact Node runtime for native build
         shell: pwsh
         run: |
@@ -161,7 +161,7 @@ jobs:
         with:
           php-version: ${{ matrix.php }}
           coverage: none
-      - run: unzip -q crm-gontagro/CRM_gontagro_v2.0.8_CI_source.zip -d work
+      - run: unzip -q crm-gontagro/CRM_gontagro_v2.0.9_CI_source.zip -d work
       - name: Validate actual connector
         working-directory: work
         run: |
