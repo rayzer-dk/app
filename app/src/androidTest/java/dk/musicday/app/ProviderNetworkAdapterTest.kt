@@ -78,7 +78,15 @@ class ProviderNetworkAdapterTest {
   val c=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
   val t=Track("zaycev:fixture","Test song","Test artist","","Зайцев.NET",sourcePage="https://zaycev.net/pages/1/123.shtml")
   assertFalse(ProviderNetworkAdapter.hasDownloadCheck(c,t))
-  assertEquals("PROVIDER_ACCESS_REQUIRED",ProviderNetworkAdapter.resolveInspection(c,t,"all").reason)
+  var inspected=false
+  val result=ProviderNetworkAdapter.publicPlayback(t){row->
+   inspected=true
+   assertEquals(t,row)
+   PublicTrackStream.Inspection(null,"NO_HTML_AUDIO_SOURCE")
+  }
+  assertTrue(inspected)
+  assertNull(result.track)
+  assertEquals("PROVIDER_ACCESS_REQUIRED",result.reason)
   assertEquals("PROVIDER_ACCESS_REQUIRED",ProviderNetworkAdapter.resolveDownload(c,t,"all").reason)
  }
 }
