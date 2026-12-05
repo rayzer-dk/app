@@ -123,4 +123,14 @@ class PublicTrackStreamTest {
   assertTrue(Rules.playable(PublicTrackStream.parse(z3,markup,z3.sourcePage)!!))
   assertNull(PublicTrackStream.parse(z3,markup.replace("audio controls","audio controls data-preview"),z3.sourcePage))
  }
+
+ @Test fun zaycevPublicCdnRequiresExactVisibleListeningControl(){
+  val markup="""<main><section><h1>Artist - Song</h1><h2>Исполнитель: Artist</h2><audio controls src="https://cdndl.zaycev.net/public/song.mp3"></audio></section></main>"""
+  val row=PublicTrackStream.parse(zaycev,markup,zaycev.sourcePage)!!
+  assertTrue(Rules.playable(row))
+  assertFalse(Rules.canSave(row))
+  assertNull(PublicTrackStream.parse(zaycev,markup.replace("cdndl.zaycev.net","cdndl.zaycev.net.example.org"),zaycev.sourcePage))
+  assertNull(PublicTrackStream.parse(zaycev,markup.replace("song.mp3","song.mp3?token=example"),zaycev.sourcePage))
+  assertNull(PublicTrackStream.parse(zaycev,markup.replace("audio controls","audio"),zaycev.sourcePage))
+ }
 }
