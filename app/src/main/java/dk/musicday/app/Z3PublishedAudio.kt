@@ -86,8 +86,18 @@ internal object Z3PublishedAudio {
      // Use the verified public handler in download mode only when the control
      // itself explicitly identifies this recording and contains no other target.
      val targetAttributes=listOf("href","data-url","data-href","data-link","data-download").map{e.attr(it)}
-     if(routes.isEmpty()&&ids.isNotEmpty()&&targetAttributes.all{it.isBlank()||it=="#"}&&publicPlay!=null)
-      listOf(publicPlay.newBuilder().query(null).build()) else routes
+     val onlySelected=scope.select("a[href]").none{a->
+      val linked=a.absUrl("href").toHttpUrlOrNull()
+      linked!=null&&linked.host in pageHosts&&pagePath.matches(linked.encodedPath)&&pagePath.matchEntire(linked.encodedPath)?.groupValues?.get(1)!=id
+     }&&scope.select(".song-control-play[data-id],#SongView[data-sid]").all{p->
+      p.attr("data-id").ifBlank{p.attr("data-sid")}==id
+     }
+     // JADX: Z3 10.4 U3.c uses the provider's separate mobile download
+     // route for the selected ID. Require a visible download control and
+     // exact public player before using that route; no private cookies.
+     val button=ids.isNotEmpty()||(onlySelected&&controls.size==1)
+     if(routes.isEmpty()&&button&&targetAttributes.all{it.isBlank()||it=="#"||it.equals("javascript:void(0)",true)||it.equals("javascript:void(0);",true)}&&publicPlay!=null)
+      listOf(publicPlay.newBuilder().host("m.z3.fm").query(null).build()) else routes
     }
    }.distinct()
    if(candidates.size>1)return null
