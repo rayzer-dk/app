@@ -30,6 +30,15 @@ internal object PublicTrackStream {
    .filter{a->generateSequence(a as Element?){it.parent()}.none{it.hasAttr("hidden")||it.attr("aria-hidden").equals("true",true)||it.attr("style").replace(" ","").contains("display:none",true)}}
    .filter{a->sequenceOf(a.text(),a.attr("aria-label"),a.attr("title")).any{it.trim().lowercase(java.util.Locale.ROOT) in listenLabels}}
    .mapNotNull{publicAudio(t,it.absUrl("href"))}.distinct().toList()
+ // A visible standard HTML player is also an explicit public listening
+ // control. Do not treat hidden/preload-only audio, previews, multiple
+ // distinct media alternatives or download links as a full recording.
+ private fun publicControls(t:Track,scope:Element):List<HttpUrl> =
+  scope.select("audio[controls]").asSequence()
+   .filter{a->generateSequence(a as Element?){it.parent()}.none{it.hasAttr("hidden")||it.hasAttr("disabled")||it.attr("aria-hidden").equals("true",true)||it.attr("style").replace(Regex("\\s+"),"").contains("display:none",true)}}
+   .filter{a->!sequenceOf(a.attr("class"),a.attr("id"),a.attr("aria-label"),a.attr("title"),a.attr("data-preview")).any{it.contains("preview",true)||it.contains("превью",true)}&&!a.hasAttr("data-preview")}
+   .flatMap{a->sequenceOf(a.absUrl("src"))+a.select("source[src]").asSequence().map{it.absUrl("src")}}
+   .mapNotNull{publicAudio(t,it)}.distinct().toList()
  private fun publicTrack(t:Track,audio:HttpUrl)=t.copy(uri=audio.toString(),license="",licenseUrl="",downloadUrl="",playbackBasis=PUBLIC_LISTEN)
  private fun publicHeadingLink(t:Track,doc:org.jsoup.nodes.Document):HttpUrl?{
   if(t.source!="Z3.FM")return null
@@ -68,7 +77,7 @@ internal object PublicTrackStream {
    val artist=value(artistNode?.selectFirst("[itemprop=name]")).ifBlank{value(artistNode)}
    if(!SearchFusion.exact(t,t.copy(title=title,artist=artist)))continue
    matched=true
-   val links=publicListenLinks(t,scope)
+   val links=(publicListenLinks(t,scope)+publicControls(t,scope)).distinct()
    if(links.size>1)publicConflict=true
    if(links.size==1){
     if(publicCandidate!=null&&publicCandidate!=links[0])publicConflict=true
@@ -106,7 +115,7 @@ internal object PublicTrackStream {
   val first=try{load(t,start)}catch(e:Z3PublishedAudio.SecureConnectionFailure){failure=e;null}
   if(first?.track!=null)return first
   if(first!=null&&first.reason !in setOf("NO_HTML_AUDIO_SOURCE","NO_TRACK_METADATA_SCOPE","NO_SUPPORTED_SAME_PROVIDER_AUDIO"))return first
-  val next=try{load(t,alternate)}catch(e:Z3PublishedAudio.SecureConnectionFailure){throw failure?:e}
+  val next=try{load(t,alternate)}catch(e:Z3PublishedAudio.SecureConnectionFailure){throw (failure?:e)}
   if(next.track!=null)return next
   if(failure!=null)throw failure
   return first?:next
