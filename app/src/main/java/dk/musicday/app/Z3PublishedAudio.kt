@@ -26,6 +26,7 @@ internal object Z3PublishedAudio {
  private const val cdnHost="dll.z3.fm"
  private val client=OkHttpClient.Builder().connectTimeout(5,TimeUnit.SECONDS).readTimeout(7,TimeUnit.SECONDS)
   .callTimeout(9,TimeUnit.SECONDS).followRedirects(false).followSslRedirects(false).build()
+ private val cdnProbe by lazy{Z3Tls.client.newBuilder().callTimeout(12,TimeUnit.SECONDS).build()}
  private val pagePath=Regex("/song/([0-9]{1,14})/?")
  private val routePath=Regex("/download/([0-9]{1,14})/?")
  private fun safe(url:HttpUrl)=url.isHttps&&url.port==443&&url.username.isEmpty()&&url.password.isEmpty()&&url.fragment==null
@@ -85,7 +86,7 @@ internal object Z3PublishedAudio {
   repeat(4){
    val request=Request.Builder().url(current).header("Range","bytes=0-63")
     .header("Accept","audio/mpeg,*/*").header("User-Agent","MusicDay (Android)").build()
-   val response=try{client.newCall(request).execute()}catch(e:javax.net.ssl.SSLException){
+   val response=try{(if(current.host==cdnHost)cdnProbe else client).newCall(request).execute()}catch(e:javax.net.ssl.SSLException){
     throw SecureConnectionFailure("audio",current.host,e)
    }
    response.use{response->
