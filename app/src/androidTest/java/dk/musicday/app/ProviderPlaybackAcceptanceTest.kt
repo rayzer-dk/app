@@ -18,6 +18,7 @@ import java.util.concurrent.TimeUnit
 class ProviderPlaybackAcceptanceTest {
  @Test fun z3ActualAudio(){verify("z3","Z3.FM")}
  @Test fun zaycevActualAudio(){verify("zaycev","Зайцев.NET")}
+ @Test fun ukrtoneActualAudio(){verify("ukrtone","UKRtone")}
  @Test fun muzportalExactSongUsesItsOwnPublicStream(){
   val ins=InstrumentationRegistry.getInstrumentation()
   val path="/ru/32635-shehryar-khan-hasan-raheem-deewana.html"
