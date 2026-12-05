@@ -1,4 +1,4 @@
-name: CRM_gontagro 2.0.5 audit
+name: CRM_gontagro 2.0.6 audit
 on:
   push:
     branches: [crm-gontagro-audit-2.0.5]
@@ -16,8 +16,8 @@ jobs:
       - name: Require exact reviewed source archive
         run: |
           cd crm-gontagro
-          test -f CRM_gontagro_v2.0.5_source.zip
-          echo '3deab6b26d4d1f829a6b91b8323851504548aabbf263be9b114140e37020a044  CRM_gontagro_v2.0.5_source.zip' | sha256sum -c -
+          test -f CRM_gontagro_v2.0.6_CI_source.zip
+          echo '1bc9664c6d2254b0e9bbad9f80b8799180ce174cbb167410ea67b7d222bf6062  CRM_gontagro_v2.0.6_CI_source.zip' | sha256sum -c -
   regression:
     needs: source
     runs-on: ubuntu-latest
@@ -30,7 +30,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: unzip -q crm-gontagro/CRM_gontagro_v2.0.5_source.zip -d work
+      - run: unzip -q crm-gontagro/CRM_gontagro_v2.0.6_CI_source.zip -d work
       - run: npm ci --no-audit --no-fund && npm run build
         working-directory: work/app
       - run: node --test tests/*.test.mjs
@@ -61,9 +61,16 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22.16.0'
-      - run: unzip -q crm-gontagro/CRM_gontagro_v2.0.5_source.zip -d work
+      - run: unzip -q crm-gontagro/CRM_gontagro_v2.0.6_CI_source.zip -d work
       - run: npm ci --no-audit --no-fund
         working-directory: work/app
+      - name: Static candidate report
+        working-directory: work
+        run: node tests/audit_source.mjs > source-audit.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: crm-source-audit
+          path: work/source-audit.json
       - name: Strict unused code checks
         working-directory: work/app
         run: |
@@ -93,7 +100,12 @@ jobs:
         with:
           node-version: '22.16.0'
       - shell: pwsh
-        run: Expand-Archive crm-gontagro/CRM_gontagro_v2.0.5_source.zip work
+        run: Expand-Archive crm-gontagro/CRM_gontagro_v2.0.6_CI_source.zip work
+      - name: Populate exact Node runtime for native build
+        shell: pwsh
+        run: |
+          if ((node -v) -ne 'v22.16.0') { throw 'Unexpected Node runtime version' }
+          Copy-Item (Get-Command node.exe).Source work/runtime/node.exe
       - name: Build UI
         working-directory: work/app
         run: |
