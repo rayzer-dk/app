@@ -60,22 +60,55 @@ internal object Z3PublishedAudio {
   * A play URL (including play=on) alone never enables downloads. */
  internal fun publishedDownload(t:Track,doc:Document):HttpUrl? {
   val id=songId(t)?:return null
-  val artist=doc.select("h1").singleOrNull()?:return null
-  val title=doc.select("h2").singleOrNull{SearchFusion.exact(t,t.copy(artist=artist.text(),title=it.text()))}?:return null
-  val scope=generateSequence(title.parent()){it.parent()}.take(6).firstOrNull{e->
-   e.tagName() !in setOf("body","html")&&e.select("h1").singleOrNull()===artist&&e.select("h2").singleOrNull()===title&&
-   e.select("a,button,span,div").any{downloadControl(it)}
-  }?:return null
-  return scope.select("a,button,span,div").filter{downloadControl(it)&&visible(it)}
-   .flatMap{e->listOf("href","data-url").mapNotNull{attr->
-    route(e.absUrl(attr))?.takeIf{it.querySize==0&&routeId(it)==id}
-   }}.distinct().singleOrNull()
+  val artist=doc.select("h1").singleOrNull()
+  val title=doc.select("h2").singleOrNull{artist!=null&&SearchFusion.exact(t,t.copy(artist=artist.text(),title=it.text()))}
+  // The desktop and mobile layouts place the controls in different wrappers.
+  // Limit candidates to a verified same-recording section, never the whole page.
+  val scopes=mutableListOf<Element>()
+  if(artist!=null&&title!=null)scopes.addAll(generateSequence(title.parent()){it.parent()}.take(7)
+   .filter{e->e.tagName() !in setOf("body","html")&&e.select("h1").singleOrNull()===artist&&e.select("h2").singleOrNull()===title})
+  val matchingPlay=doc.select("a.song-control-play[data-id][data-artist][data-title][data-url]").filter{e->
+   e.attr("data-id")==id&&visible(e)&&SearchFusion.exact(t,t.copy(artist=e.attr("data-artist"),title=e.attr("data-title")))&&
+   route(e.absUrl("data-url"))?.let{routeId(it)==id}==true}
+  if(matchingPlay.size==1)scopes.addAll(generateSequence(matchingPlay[0].parent()){it.parent()}.take(5)
+   .filter{e->e.tagName() !in setOf("body","html")&&e.select(".song-control-play[data-id]").all{it.attr("data-id")==id}})
+  val controlSelector="a,button,span,div,i"
+  val publicPlay=published(t,doc)
+  for(scope in scopes.distinct()){
+   val controls=scope.select(controlSelector).filter{downloadControl(it)&&visible(it)}
+   val candidates=controls.flatMap{e->
+    val ids=listOf("data-id","data-sid","data-song-id").map{e.attr(it)}.filter{it.isNotBlank()}
+    if(ids.any{it!=id})emptyList() else {
+     val routes=listOf("href","data-url","data-href","data-link","data-download").mapNotNull{attr->
+      route(e.absUrl(attr))?.takeIf{it.querySize==0&&routeId(it)==id}
+     }.distinct()
+     // A visibly labeled, separate control may carry only the recording ID.
+     // Use the verified public handler in download mode only when the control
+     // itself explicitly identifies this recording and contains no other target.
+     val targetAttributes=listOf("href","data-url","data-href","data-link","data-download").map{e.attr(it)}
+     if(routes.isEmpty()&&ids.isNotEmpty()&&targetAttributes.all{it.isBlank()||it=="#"}&&publicPlay!=null)
+      listOf(publicPlay.newBuilder().query(null).build()) else routes
+    }
+   }.distinct()
+   if(candidates.size>1)return null
+   if(candidates.size==1)return candidates[0]
+  }
+  return null
  }
  private fun downloadControl(e:Element):Boolean {
   val labels=setOf("скачать","скачать mp3","завантажити","скачати","download","download mp3")
-  return (e.hasAttr("href")||e.hasAttr("data-url"))&&
-   (e.hasAttr("download")||sequenceOf(e.text(),e.attr("aria-label"),e.attr("title")).any{it.trim().lowercase(java.util.Locale.ROOT) in labels})
+  return e.hasAttr("download")||sequenceOf(e.ownText(),e.attr("aria-label"),e.attr("title")).any{
+   it.trim().lowercase(java.util.Locale.ROOT) in labels
+  }||((e.tagName() in setOf("button","a")||e.attr("role")=="button")&&e.text().trim().lowercase(java.util.Locale.ROOT) in labels)
  }
+ /** Safe diagnostics for public control structure, without URLs, cookies or tokens. */
+ internal fun downloadShape(doc:Document):String =
+  doc.select("a,button,span,div,i").filter{downloadControl(it)&&visible(it)}.take(5).joinToString(";"){e->
+   val attrs=listOf("href","data-url","data-href","data-link","data-download","data-id","data-sid","data-song-id","onclick","download")
+    .filter{e.hasAttr(it)}
+   e.tagName()+":"+attrs.joinToString(",")
+  }.ifBlank{"NO_VISIBLE_DOWNLOAD_CONTROL"}
+
  /** Retrieve only the explicit same-track public file, not the playback cache.
   * Redirect validation and the CDN trust chain are shared with playback. */
  fun copyPublishedFile(handler:HttpUrl,out:java.io.OutputStream,checkNetwork:()->Unit):Long {
