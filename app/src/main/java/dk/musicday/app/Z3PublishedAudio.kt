@@ -105,6 +105,27 @@ internal object Z3PublishedAudio {
   }
   return null
  }
+ /** The supplied Z3 10.4 client has a separate user-initiated download
+  * action (U3.c) using the mobile //download/{id} path. On mobile pages
+  * without a download control we may request that dedicated public action,
+  * but only for a verified recording and only accept a server-offered file
+  * attachment. No APK credentials, synthetic cookies or play-stream caching. */
+ internal fun originalDownload(t:Track,doc:Document):HttpUrl? {
+  val id=songId(t)?:return null
+  if(published(t,doc)==null)return null
+  if(doc.select("a,button,span,div,i").any{downloadControl(it)})return null
+  return "https://m.z3.fm//download/$id".toHttpUrlOrNull()
+ }
+ private val originalFilePath=Regex("//download/([0-9]{1,14})")
+ private fun downloadRoute(raw:String):HttpUrl?=route(raw)?.takeIf{it.querySize==0}
+  ?:raw.toHttpUrlOrNull()?.takeIf{safe(it)&&it.host=="m.z3.fm"&&it.querySize==0&&originalFilePath.matches(it.encodedPath)}
+ private fun downloadId(u:HttpUrl)=routeId(u)?:originalFilePath.matchEntire(u.encodedPath)?.groupValues?.get(1)
+ internal fun downloadRedirect(from:HttpUrl,location:String?,id:String):HttpUrl? {
+  val next=location?.let(from::resolve)?.takeIf(::safe)?:return null
+  if(next.host in pageHosts)return downloadRoute(next.toString())?.takeIf{downloadId(it)==id}
+  return atRedirect(from,location,id)?.takeIf{it.host==cdnHost}
+ }
+ internal fun attachment(disposition:String?):Boolean=disposition.orEmpty().substringBefore(';').trim().equals("attachment",true)
  private fun downloadControl(e:Element):Boolean {
   val labels=setOf("скачать","скачать mp3","завантажити","скачати","download","download mp3")
   return e.hasAttr("download")||sequenceOf(e.ownText(),e.attr("aria-label"),e.attr("title")).any{
@@ -122,8 +143,9 @@ internal object Z3PublishedAudio {
  /** Retrieve only the explicit same-track public file, not the playback cache.
   * Redirect validation and the CDN trust chain are shared with playback. */
  fun copyPublishedFile(handler:HttpUrl,out:java.io.OutputStream,siteClient:OkHttpClient=client,checkNetwork:()->Unit):Long {
-  val start=route(handler.toString())?.takeIf{it.querySize==0}?:throw IOException("Нет ссылки скачивания Z3.FM")
-  val id=routeId(start)?:throw IOException("Неизвестный трек Z3.FM")
+  val start=downloadRoute(handler.toString())?:throw IOException("Нет ссылки скачивания Z3.FM")
+  val id=downloadId(start)?:throw IOException("Неизвестный трек Z3.FM")
+  val requireAttachment=originalFilePath.matches(start.encodedPath)
   val limit=64L*1024*1024
   var current=start
   val visited=mutableSetOf(current)
@@ -133,13 +155,14 @@ internal object Z3PublishedAudio {
    val transport=if(current.host==cdnHost)Z3Tls.client else siteClient
    transport.newBuilder().callTimeout(120,TimeUnit.SECONDS).build().newCall(request).execute().use{r->
     if(r.code in setOf(301,302,303,307,308)){
-     val next=atRedirect(current,r.header("Location"),id)?.takeIf{it.host==cdnHost||it.querySize==0}
+     val next=downloadRedirect(current,r.header("Location"),id)
       ?:throw IOException("Неподдерживаемый адрес скачивания Z3.FM")
      if(!visited.add(next))throw IOException("Циклическое перенаправление Z3.FM")
      current=next
     }else{
      if(!r.isSuccessful)throw CatalogHttp(r.code,AudiusNetwork.retryAfter(r.header("Retry-After")))
      if(r.code!=200||r.header("Content-Range")!=null)throw IOException("Источник вернул неполный файл")
+     if(requireAttachment&&!attachment(r.header("Content-Disposition")))throw IOException("Сервер не предоставил файл как вложение для скачивания")
      val b=r.body?:throw IOException("Пустой файл")
      val expected=b.contentLength()
      if(expected==0L||expected>limit)throw IOException("Недопустимый размер файла")
