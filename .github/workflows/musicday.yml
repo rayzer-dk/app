@@ -10,6 +10,8 @@ permissions:
   contents: read
 jobs:
   build:
+    outputs:
+      version: ${{ steps.apk.outputs.version }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -30,19 +32,27 @@ jobs:
           gradle-version: '8.11.1'
       - run: gradle --no-daemon :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
       - name: Verify APK
+        id: apk
+        shell: bash
         run: |
+          set -euo pipefail
+          VERSION=$(sed -nE 's/.*versionName="([0-9]+\.[0-9]+\.[0-9]+)".*/\1/p' app/build.gradle.kts)
+          CODE=$(sed -nE 's/.*versionCode=([0-9]+);.*/\1/p' app/build.gradle.kts)
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$CODE" =~ ^[0-9]+$ ]]
           APK=app/build/outputs/apk/debug/app-debug.apk
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$APK"
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | grep "package: name='dk.musicday.app' versionCode='52' versionName='0.5.16'"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | grep -F "package: name='dk.musicday.app' versionCode='$CODE' versionName='$VERSION'"
+          BASE="MusicDay_Android_v$VERSION"
           mkdir -p dist
-          cp "$APK" dist/MusicDay_Android_v0.5.16.apk
+          cp "$APK" "dist/$BASE.apk"
           cd dist
-          sha256sum MusicDay_Android_v0.5.16.apk > SHA256SUMS.txt
-          zip -9 MusicDay_Android_v0.5.16.zip MusicDay_Android_v0.5.16.apk SHA256SUMS.txt
-          unzip -t MusicDay_Android_v0.5.16.zip
+          sha256sum "$BASE.apk" > SHA256SUMS.txt
+          zip -9 "$BASE.zip" "$BASE.apk" SHA256SUMS.txt
+          unzip -t "$BASE.zip"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         with:
-          name: MusicDay_Android_v0.5.16_APK
+          name: MusicDay_Android_v${{ steps.apk.outputs.version }}_APK
           path: dist/
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
@@ -162,7 +172,7 @@ jobs:
             music-loudness-processor.txt
             favorites-ui.png
   publish:
-    if: github.ref == 'refs/heads/musicday/v0.5.16' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    if: (github.ref == 'refs/heads/musicday/zk-native-playback' || github.ref == format('refs/heads/musicday/v{0}', needs.build.outputs.version)) && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     needs: [build, z3-live]
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -171,13 +181,15 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: MusicDay_Android_v0.5.16_APK
+          name: MusicDay_Android_v${{ needs.build.outputs.version }}_APK
           path: dist
       - name: Verify release artifact integrity
         working-directory: dist
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
         run: |
           sha256sum --check SHA256SUMS.txt
-          unzip -t MusicDay_Android_v0.5.16.zip
+          unzip -t "MusicDay_Android_v$VERSION.zip"
       - name: Publish versioned Android preview release
         env:
           # For tags on commits modifying workflow files, GitHub requires
@@ -186,9 +198,11 @@ jobs:
           RELEASE_TOKEN_CONFIGURED: ${{ secrets.MUSICDAY_RELEASE_TOKEN != '' }}
           GH_REPO: ${{ github.repository }}
           BUILD_SHA: ${{ github.sha }}
+          VERSION: ${{ needs.build.outputs.version }}
         run: |
           set -euo pipefail
-          TAG=musicday-v0.5.16
+          TAG="musicday-v$VERSION"
+          BASE="MusicDay_Android_v$VERSION"
           if [[ "$RELEASE_TOKEN_CONFIGURED" != "true" ]]; then
             echo "::warning::MUSICDAY_RELEASE_TOKEN is not configured. GitHub may reject release creation for commits that modify workflows. APK and ZIP remain available in the build artifacts."
           fi
@@ -198,9 +212,9 @@ jobs:
           fi
           set +e
           release_output=$(gh release create "$TAG" \
-            dist/MusicDay_Android_v0.5.16.apk dist/MusicDay_Android_v0.5.16.zip dist/SHA256SUMS.txt \
+            "dist/$BASE.apk" "dist/$BASE.zip" dist/SHA256SUMS.txt \
             --target "$BUILD_SHA" \
-            --title "MusicDay Android 0.5.16" \
+            --title "MusicDay Android $VERSION" \
             --notes "Android preview build with public same-track player inspection for Zaycev.NET and independent HTTPS route validation across Z3 mobile and desktop song pages. Publication requires actual selected-provider native playback for both sources; no TLS verification bypass or radio substitution. Unit tests, lint, APK signing and integrity checks passed. Live catalog and playback availability are not guaranteed. Debug-signed APK; device and upgrade compatibility require verification." \
             --prerelease 2>&1)
           result=$?
@@ -210,7 +224,7 @@ jobs:
             if [[ "$release_output" == *"HTTP 403"* || "$release_output" == *"HTTP 404"* ]]; then
               echo "::error::Release authorization failed. Configure MUSICDAY_RELEASE_TOKEN with Contents and Workflows write permissions for this repository. Do not paste credentials into source code."
             fi
-            printf '%s\n' "APK build and checks passed; release publication failed. Download the MusicDay_Android_v0.5.16_APK artifact from this workflow run." >> "$GITHUB_STEP_SUMMARY"
+            printf '%s\n' "APK build and checks passed; release publication failed. Download the MusicDay_Android_v${VERSION}_APK artifact from this workflow run." >> "$GITHUB_STEP_SUMMARY"
             exit "$result"
           fi
           printf '%s\n' "MusicDay release published successfully." >> "$GITHUB_STEP_SUMMARY"
