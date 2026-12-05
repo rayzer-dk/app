@@ -16,6 +16,26 @@ import java.util.concurrent.TimeUnit
 internal object Z3Download {
  private val client=OkHttpClient.Builder().connectTimeout(6,TimeUnit.SECONDS).readTimeout(8,TimeUnit.SECONDS)
   .callTimeout(12,TimeUnit.SECONDS).followRedirects(false).followSslRedirects(false).build()
+ // Each user-initiated download gets a fresh, memory-only public-site
+ // session. Accept normal Set-Cookie responses, never import APK credentials,
+ // fabricate tokens, or persist cookies. The CDN uses a separate client.
+ private class PublicSiteSession:okhttp3.CookieJar {
+  private val allowed=setOf("z3.fm","m.z3.fm","www.z3.fm")
+  private val cookies=mutableListOf<okhttp3.Cookie>()
+  @Synchronized override fun saveFromResponse(url:okhttp3.HttpUrl,received:List<okhttp3.Cookie>){
+   if(!url.isHttps||url.host !in allowed)return
+   for(cookie in received){
+    if(cookie.domain !in allowed||cookie.value.length>4096)continue
+    cookies.removeAll{it.name==cookie.name&&it.domain==cookie.domain&&it.path==cookie.path}
+    if(cookie.expiresAt>System.currentTimeMillis()&&cookies.size<64)cookies.add(cookie)
+   }
+  }
+  @Synchronized override fun loadForRequest(url:okhttp3.HttpUrl):List<okhttp3.Cookie>{
+   if(!url.isHttps||url.host !in allowed)return emptyList()
+   cookies.removeAll{it.expiresAt<=System.currentTimeMillis()}
+   return cookies.filter{it.matches(url)}
+  }
+ }
  private val active=java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
  private fun network(c:Context,wifiOnly:Boolean){
   val cm=c.getSystemService(ConnectivityManager::class.java)
@@ -31,6 +51,7 @@ internal object Z3Download {
   var file:File?=null
   try{
    network(c,wifiOnly)
+   val session=client.newBuilder().cookieJar(PublicSiteSession()).build()
    val dao=Library.of(c).dao()
    dao.track("download:"+t.id)?.takeIf{it.local}?.let{return android.net.Uri.parse(it.uri)}
    val selected=if(PublicTrackStream.page(t)!=null)t else t.copy(sourcePage=Z3Catalog.findExactPage(t)?:throw IOException("Не найдена точная композиция"))
@@ -39,7 +60,7 @@ internal object Z3Download {
    var shape=""
    fun inspect(url:okhttp3.HttpUrl):okhttp3.HttpUrl?{
     val req=Request.Builder().url(url).header("Accept","text/html").header("User-Agent","MusicDay (Android)").build()
-    return CatalogRedirect.execute(client,req,setOf("z3.fm","m.z3.fm","www.z3.fm")).use{r->
+    return CatalogRedirect.execute(session,req,setOf("z3.fm","m.z3.fm","www.z3.fm")).use{r->
      if(!r.isSuccessful)throw CatalogHttp(r.code,AudiusNetwork.retryAfter(r.header("Retry-After")))
      val actual=PublicTrackStream.page(selected,r.request.url.toString())?:throw IOException("Неожиданная страница")
      if(actual.encodedPath.trimEnd('/')!=page.encodedPath.trimEnd('/'))throw IOException("Другая композиция")
@@ -58,7 +79,7 @@ internal object Z3Download {
    val handler=inspect(page)?:inspect(alternate)?:throw IOException("Источник не предоставил отдельную ссылку скачивания ("+shape.trim()+")")
    val dir=File(c.filesDir,"provider-audio");if(!dir.exists()&&!dir.mkdirs())throw IOException("Не удалось создать папку")
    val output=File(dir,UUID.randomUUID().toString()+".mp3");file=output
-   val bytes=output.outputStream().use{Z3PublishedAudio.copyPublishedFile(handler,it){network(c,wifiOnly)}}
+   val bytes=output.outputStream().use{Z3PublishedAudio.copyPublishedFile(handler,it,session){network(c,wifiOnly)}}
    val uri=FileProvider.getUriForFile(c,c.packageName+".provider.audio",output)
    val saved=Downloads.storeVerified(c,selected,uri,"audio/mpeg",bytes,publishMp3File=true)?:throw IOException("Не удалось проверить аудиофайл")
    if(saved!=uri)output.delete()
