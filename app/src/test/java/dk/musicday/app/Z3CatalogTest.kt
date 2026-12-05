@@ -103,4 +103,13 @@ class Z3CatalogTest {
   assertNull(Z3Catalog.exactPage(t,listOf(one.copy(title="Different"))))
   assertNull(Z3Catalog.exactPage(t,Z3Catalog.parse(song+song.replace("/song/123","/song/456"),base).entries))
  }
+
+ @Test fun publicDataPlayIdPreservesRecordingIdentityWithoutGrantingAudio(){
+  val row="""<div class="song song-xl" data-play="123"><span class="song-artist">Example Artist</span><span class="song-name">Example Song</span><span class="song-time">3:20</span></div>"""
+  val selected=Z3Catalog.parse(row,base).entries.single()
+  assertEquals("https://z3.fm/song/123",selected.page)
+  assertEquals("",selected.stream)
+  assertEquals(base,Z3Catalog.parse(row.replace("data-play=\"123\"","data-play=\"bad\""),base).entries.single().page)
+  assertEquals(base,Z3Catalog.parse("<section hidden>"+row+"</section>",base).entries.single().page)
+ }
 }
