@@ -34,7 +34,8 @@ internal object Z3PublishedAudio {
  private val routePath=Regex("/download/([0-9]{1,14})/?")
  private fun safe(url:HttpUrl)=url.isHttps&&url.port==443&&url.username.isEmpty()&&url.password.isEmpty()&&url.fragment==null
  fun route(raw:String):HttpUrl?=raw.toHttpUrlOrNull()?.takeIf{
-  safe(it)&&it.host in pageHosts&&it.querySize==0&&routePath.matches(it.encodedPath)
+  safe(it)&&it.host in pageHosts&&routePath.matches(it.encodedPath)&&
+   (it.querySize==0||(it.querySize==1&&it.queryParameter("play")=="on"))
  }
  private fun songId(t:Track)=PublicTrackStream.page(t)?.takeIf{t.source=="Z3.FM"}?.let{pagePath.matchEntire(it.encodedPath)?.groupValues?.get(1)}
  private fun routeId(u:HttpUrl)=routePath.matchEntire(u.encodedPath)?.groupValues?.get(1)
@@ -53,6 +54,7 @@ internal object Z3PublishedAudio {
    .filter{visible(it)&&it.attr("data-sid")==id}
   val widgets=(mobile+desktop)
   return widgets.singleOrNull()?.let{route(it.absUrl("data-url"))}?.takeIf{routeId(it)==id}
+   ?.newBuilder()?.setQueryParameter("play","on")?.build()
  }
  internal fun atRedirect(from:HttpUrl,location:String?,id:String):HttpUrl? {
   val next=location?.let(from::resolve)?.takeIf(::safe)?:return null
