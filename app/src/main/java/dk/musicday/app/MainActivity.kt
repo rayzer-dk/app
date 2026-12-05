@@ -998,9 +998,11 @@ class MainActivity:AppCompatActivity(){
    val status=label("Проверка HTTPS…",12,muted);wide(c,status,6)
    network.execute{val result=UkrToneCatalog.checkEasyApps();ui.post{if(!isDestroyed&&d.isShowing)status.text=result}}
   }
-  wide(c,label("Экспериментальная интеграция. Введите только адрес API, предоставленный самим музыкальным сервисом для стороннего плеера. Пока подтверждённого адреса нет.",13,muted),8)
+  wide(c,label("Интеграция через API: каталог, воспроизведение и скачивание. Введите адреса, предоставленные сервисом для MusicDay. Без них используется публичный каталог сайта.",13,muted),8)
   wide(c,label("Указывайте только выданные сервисом HTTPS-адреса. Прослушивание и скачивание проверяются раздельно. Не вставляйте токены в адреса.",12,muted),6)
-  val fields=listOf("z3" to "Z3.FM","zaycev" to "Зайцев.NET").flatMap{(site,name)->
+  val sites=listOf("z3" to "Z3.FM","zaycev" to "Зайцев.NET")
+  val catalogs=sites.map{(site,name)->site to field(c,"$name · каталог",ProviderNetworkAdapter.configuredCatalog(this,site).orEmpty())}
+  val fields=sites.flatMap{(site,name)->
    ProviderNetworkAdapter.Operation.entries.map{op->
     val action=if(op==ProviderNetworkAdapter.Operation.PLAYBACK)"прослушивание" else "скачивание"
     Triple(site,op,field(c,"$name · $action",ProviderNetworkAdapter.configuredEndpoint(this,site,op).orEmpty()))
@@ -1008,8 +1010,10 @@ class MainActivity:AppCompatActivity(){
   }
   choice(c,"Сохранить",R.drawable.lucide_check){
    val values=fields.map{(site,op,input)->Triple(site,op,input.text.toString().trim())}
-   if(values.any{(site,_,url)->url.isNotBlank()&&ProviderNetworkAdapter.endpoint(url,site)==null}){toast("Нужен HTTPS-адрес соответствующего сервиса без ключей и параметров");return@choice}
-   val editor=prefs.edit();values.forEach{(site,op,url)->editor.putString(ProviderNetworkAdapter.key(site,op),url)};editor.apply()
+   val catalogValues=catalogs.map{(site,input)->site to input.text.toString().trim()}
+   if(values.any{(site,_,url)->url.isNotBlank()&&ProviderNetworkAdapter.endpoint(url,site)==null}||catalogValues.any{(site,url)->url.isNotBlank()&&ProviderNetworkAdapter.endpoint(url,site)==null}){toast("Нужен HTTPS-адрес соответствующего сервиса без ключей и параметров");return@choice}
+   val editor=prefs.edit();values.forEach{(site,op,url)->editor.putString(ProviderNetworkAdapter.key(site,op),url)}
+   catalogValues.forEach{(site,url)->editor.putString(ProviderNetworkAdapter.catalogKey(site),url)};editor.apply()
    d.dismiss();settings()
   }
  }
