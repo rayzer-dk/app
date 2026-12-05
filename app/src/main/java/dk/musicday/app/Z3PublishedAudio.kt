@@ -169,7 +169,8 @@ internal object Z3PublishedAudio {
      b.byteStream().use{input->
       val head=ByteArray(64);var n=0
       while(n<head.size){val k=input.read(head,n,head.size-n);if(k<=0)break;n+=k}
-      if(!mp3Header(r.header("Content-Type").orEmpty(),head.copyOf(n)))throw IOException("Источник вернул не MP3")
+      if(!downloadMp3Header(r.header("Content-Type").orEmpty(),r.header("Content-Disposition"),head.copyOf(n)))
+       throw IOException(downloadFailure(r.header("Content-Type").orEmpty(),r.header("Content-Disposition"),head.copyOf(n)))
       out.write(head,0,n);var total=n.toLong();val buffer=ByteArray(32*1024)
       var nextCheck=0L
       while(true){val now=System.nanoTime();if(now>=nextCheck){checkNetwork();nextCheck=now+TimeUnit.SECONDS.toNanos(1)};val count=input.read(buffer);if(count<0)break;if(count==0)continue
@@ -189,6 +190,34 @@ internal object Z3PublishedAudio {
    if(it.host in pageHosts)route(it.toString())!=null&&routeId(it)==id
    else it.host==cdnHost&&it.encodedPath.endsWith(".mp3",true)&&it.toString().length<=2048
   }
+ }
+ /** Some file servers use a generic download MIME instead of audio/mpeg.
+  * Only permit this for an explicit attachment; the MP3 bytes must still
+  * pass the existing signature check and Android's audio metadata validation.
+  * Never accept HTML, JSON, an inline page, or a partial response. */
+ internal fun downloadMp3Header(contentType:String,disposition:String?,bytes:ByteArray):Boolean {
+  val type=contentType.substringBefore(';').trim().lowercase(java.util.Locale.ROOT)
+  if(mp3Header(type,bytes))return true
+  val legacy=type in setOf("","application/force-download","application/download","application/x-download","application/octetstream","binary/octet-stream","audio/x-mpeg","audio/mpeg3","audio/x-mpeg-3","audio/mpg")
+  return attachment(disposition)&&legacy&&mp3Header("audio/mpeg",bytes)
+ }
+ internal fun downloadFailure(contentType:String,disposition:String?,bytes:ByteArray):String {
+  val type=contentType.substringBefore(';').trim().lowercase(java.util.Locale.ROOT)
+  val kind=when {
+   type.isEmpty()->"MISSING_MIME"
+   type=="text/html"||type=="application/xhtml+xml"->"HTML"
+   type=="application/json"||type.endsWith("+json")->"JSON"
+   type.startsWith("audio/")->"AUDIO_MIME"
+   type.startsWith("application/")||type=="binary/octet-stream"->"BINARY_MIME"
+   else->"OTHER_MIME"
+  }
+  val signature=when {
+   bytes.isEmpty()->"EMPTY"
+   mp3Header("audio/mpeg",bytes)->"MP3"
+   bytes.take(32).toByteArray().toString(Charsets.US_ASCII).trimStart().startsWith("<")->"MARKUP"
+   else->"OTHER"
+  }
+  return "Источник вернул не MP3 ("+kind+", "+signature+", attachment="+attachment(disposition)+")"
  }
  internal fun mp3Header(contentType:String,bytes:ByteArray):Boolean {
   val type=contentType.substringBefore(';').trim().lowercase(java.util.Locale.ROOT)
