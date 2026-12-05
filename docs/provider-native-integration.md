@@ -22,3 +22,11 @@ Fingerprint reference: https://radar.cloudflare.com/certificate-transparency/ca/
 ## Acceptance
 
 Unit tests and compilation alone are insufficient. The release gate still requires actual selected-source playback on Android with advancing player position for both Z3.FM and Зайцев.NET. Do not mark the providers operational based only on a catalog or a synthetic test. Download permission remains separate. 
+
+## APK comparison (Z3 10.4 and Zaycev 11.5.1)
+
+JADX inspection of Z3 10.4, org.angry.z3fm.content.r, shows that the public catalog parser reads data-play as a numeric recording identifier and hands the public play-mode URL to the player. MusicDay now preserves this public ID and requests play mode only after the selected recording's public play control is verified. It does not import cookies, proprietary session data, or download permissions.
+
+Targeted JADX inspection of Zaycev 11.5.1 TrackDto and ConstraintRulesDto shows native metadata fields track, artistName, trackImageUrl and separate freemium/premium playback, download and cache constraints. The approved-provider adapter now accepts the observed metadata aliases and rejects owner-denied recordings. First-party entitlement flags alone do not authorize a third-party player. No verified compatible third-party endpoint or live authorization has yet been obtained; this is not a completed native Zaycev integration.
+
+Both actual Android playback gates remain mandatory.
