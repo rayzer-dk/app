@@ -21,19 +21,19 @@ internal object Z3Download {
  // fabricate tokens, or persist cookies. The CDN uses a separate client.
  private class PublicSiteSession:okhttp3.CookieJar {
   private val allowed=setOf("z3.fm","m.z3.fm","www.z3.fm")
-  private val cookies=mutableListOf<okhttp3.Cookie>()
-  @Synchronized override fun saveFromResponse(url:okhttp3.HttpUrl,received:List<okhttp3.Cookie>){
+  private val stored=mutableListOf<okhttp3.Cookie>()
+  @Synchronized override fun saveFromResponse(url:okhttp3.HttpUrl,cookies:List<okhttp3.Cookie>){
    if(!url.isHttps||url.host !in allowed)return
-   for(cookie in received){
+   for(cookie in cookies){
     if(cookie.domain !in allowed||cookie.value.length>4096)continue
-    cookies.removeAll{it.name==cookie.name&&it.domain==cookie.domain&&it.path==cookie.path}
-    if(cookie.expiresAt>System.currentTimeMillis()&&cookies.size<64)cookies.add(cookie)
+    stored.removeAll{it.name==cookie.name&&it.domain==cookie.domain&&it.path==cookie.path}
+    if(cookie.expiresAt>System.currentTimeMillis()&&stored.size<64)stored.add(cookie)
    }
   }
   @Synchronized override fun loadForRequest(url:okhttp3.HttpUrl):List<okhttp3.Cookie>{
    if(!url.isHttps||url.host !in allowed)return emptyList()
    cookies.removeAll{it.expiresAt<=System.currentTimeMillis()}
-   return cookies.filter{it.matches(url)}
+   return stored.filter{it.matches(url)}
   }
  }
  private val active=java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
@@ -58,6 +58,8 @@ internal object Z3Download {
    val page=PublicTrackStream.page(selected)?:throw IOException("Не найдена страница композиции")
    val alternate=page.newBuilder().host(if(page.host=="m.z3.fm")"z3.fm" else "m.z3.fm").build()
    var shape=""
+   var original:okhttp3.HttpUrl?=null
+   var explicitControl=false
    fun inspect(url:okhttp3.HttpUrl):okhttp3.HttpUrl?{
     val req=Request.Builder().url(url).header("Accept","text/html").header("User-Agent","MusicDay (Android)").build()
     return CatalogRedirect.execute(session,req,setOf("z3.fm","m.z3.fm","www.z3.fm")).use{r->
@@ -70,13 +72,16 @@ internal object Z3Download {
      val input=b.source()
      if(input.request(2_000_001L))throw IOException("Слишком большая страница")
      val doc=Jsoup.parse(input.readString(type.charset(Charsets.UTF_8)?:Charsets.UTF_8),actual.toString())
-     shape+=actual.host+"="+Z3PublishedAudio.downloadShape(doc)+" "
+     val layout=Z3PublishedAudio.downloadShape(doc)
+     shape+=actual.host+"="+layout+" "
+     if(layout!="NO_VISIBLE_DOWNLOAD_CONTROL")explicitControl=true
+     if(original==null)original=Z3PublishedAudio.originalDownload(selected,doc)
      Z3PublishedAudio.publishedDownload(selected,doc)
     }
    }
    // Only try the alternate public layout if the first page loads successfully
    // but doesn't expose a recognized download action. HTTP denials stay denials.
-   val handler=inspect(page)?:inspect(alternate)?:throw IOException("Источник не предоставил отдельную ссылку скачивания ("+shape.trim()+")")
+   val handler=inspect(page)?:inspect(alternate)?:original?.takeUnless{explicitControl}?:throw IOException("Источник не предоставил отдельную ссылку скачивания ("+shape.trim()+")")
    val dir=File(c.filesDir,"provider-audio");if(!dir.exists()&&!dir.mkdirs())throw IOException("Не удалось создать папку")
    val output=File(dir,UUID.randomUUID().toString()+".mp3");file=output
    val bytes=output.outputStream().use{Z3PublishedAudio.copyPublishedFile(handler,it,session){network(c,wifiOnly)}}
