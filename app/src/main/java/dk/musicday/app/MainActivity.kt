@@ -150,8 +150,22 @@ class MainActivity:AppCompatActivity(){
  private fun syncDownloads(){
   io.execute{val n=runCatching{Downloads.sync(this)}.getOrDefault(0);val state=getSharedPreferences("downloads",MODE_PRIVATE);val error=state.getString("last_error",null);state.edit().remove("last_error").apply();ui.post{if(visible){if(error!=null)toast(error);if(n>0){toast("Загружено: $n");if(tab=="library")load()}}}}
  }
+ private val z3DownloadWorker=java.util.concurrent.Executors.newSingleThreadExecutor()
  private fun requestDownload(t:Track){
   if(Rules.canSave(t)){download(t);return}
+  if(t.source=="Z3.FM"&&!t.local&&ProviderNetworkAdapter.configuredEndpoint(this,"z3",ProviderNetworkAdapter.Operation.DOWNLOAD)==null&&ProviderNetworkAdapter.configuredEndpoint(this,"z3")==null){
+   val context=applicationContext
+   val wifi=prefs.getBoolean("wifi_download",false)
+   toast("Проверка ссылки и скачивание…")
+   z3DownloadWorker.execute{
+    val result=runCatching{Z3Download.save(context,t,wifi)}
+    ui.post{if(!isDestroyed){
+     toast(if(result.isSuccess)"Композиция сохранена" else "Ошибка скачивания: "+Catalog.describe(result.exceptionOrNull()!!))
+     if(result.isSuccess&&tab=="library")load()
+    }}
+   }
+   return
+  }
   if(!ProviderNetworkAdapter.hasDownloadCheck(this,t)){
    toast(if(t.source=="Зайцев.NET")"Для скачивания нужен доступ от Зайцев.NET" else "Источник не предоставляет скачивание")
    return
@@ -185,7 +199,7 @@ class MainActivity:AppCompatActivity(){
   f.addListener({if(controllerFuture===f&&visible)runCatching{controller=f.get();controller?.addListener(playerListener);updatePlayer()}.onFailure{toast("Плеер недоступен")}},ContextCompat.getMainExecutor(this))
  }
  override fun onStop(){visible=false;unregisterReceiver(downloadEvents);ui.removeCallbacks(progress);controller?.removeListener(playerListener);controller=null;controllerFuture?.let{MediaController.releaseFuture(it)};controllerFuture=null;super.onStop()}
- override fun onDestroy(){generation++;folderGeneration++;folderWork?.cancel(true);folderWorker.shutdownNow();catalogWork?.cancel(true);ui.removeCallbacksAndMessages(null);sheet?.dismiss();io.shutdown();network.shutdownNow();super.onDestroy()}
+ override fun onDestroy(){z3DownloadWorker.shutdown();generation++;folderGeneration++;folderWork?.cancel(true);folderWorker.shutdownNow();catalogWork?.cancel(true);ui.removeCallbacksAndMessages(null);sheet?.dismiss();io.shutdown();network.shutdownNow();super.onDestroy()}
  private fun dp(v:Int)=(v*resources.displayMetrics.density).toInt()
  private fun c(s:String)=Color.parseColor(s)
  private fun palette(){dark=prefs.getBoolean("dark",resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK==android.content.res.Configuration.UI_MODE_NIGHT_YES);bg=c(if(dark)"#101B24" else "#EDF3F5");surface=c(if(dark)"#1D303C" else "#FFFFFF");fg=c(if(dark)"#E8F4F7" else "#152D38");muted=c(if(dark)"#A4BDC5" else "#526F7B");accent=c(if(dark)"#79DFBF" else "#0B8175")}
