@@ -50,6 +50,7 @@ class ProviderPlaybackAcceptanceTest {
       diagnostics.add(when(e){
        is CatalogHttp->"HTTP "+e.code
        is Z3PublishedAudio.SecureConnectionFailure->e.diagnostic()
+       is Z3PublishedAudio.AudioFailure->e.message.orEmpty()
        else->e.javaClass.simpleName
       })
       null
