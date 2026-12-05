@@ -92,8 +92,27 @@ internal object PublicTrackStream {
  }
  internal fun parse(t:Track,html:String,url:String):Track?=inspect(t,html,url).track
  fun resolve(t:Track):Track?=resolveInspection(t).track
- internal fun resolveInspection(t:Track):Inspection{
+ internal fun resolveInspection(t:Track):Inspection=resolvePublicPages(t,::resolvePage)
+
+ // Z3 exposes both a mobile and desktop song page. When one page has no
+ // supported player or its published route fails TLS, inspect the other public
+ // page for that exact recording. A rejected TLS connection is never reused;
+ // a successful HTTPS/audio probe is still required for any alternate route.
+ internal fun resolvePublicPages(t:Track,load:(Track,HttpUrl)->Inspection):Inspection {
   val start=page(t)?:return Inspection(null,"INVALID_TRACK_PAGE")
+  if(t.source!="Z3.FM")return load(t,start)
+  val alternate=start.newBuilder().host(if(start.host=="m.z3.fm")"z3.fm" else "m.z3.fm").build()
+  var failure:Z3PublishedAudio.SecureConnectionFailure?=null
+  val first=try{load(t,start)}catch(e:Z3PublishedAudio.SecureConnectionFailure){failure=e;null}
+  if(first?.track!=null)return first
+  if(first!=null&&first.reason !in setOf("NO_HTML_AUDIO_SOURCE","NO_TRACK_METADATA_SCOPE","NO_SUPPORTED_SAME_PROVIDER_AUDIO"))return first
+  val next=try{load(t,alternate)}catch(e:Z3PublishedAudio.SecureConnectionFailure){throw failure?:e}
+  if(next.track!=null)return next
+  if(failure!=null)throw failure
+  return first?:next
+ }
+
+ private fun resolvePage(t:Track,start:HttpUrl):Inspection{
   val request=Request.Builder().url(start).header("Accept","text/html").header("User-Agent","MusicDay/0.3.3 (Android; https://github.com/rayzer-dk/app)").build()
   val pageResponse=try{CatalogRedirect.execute(client,request,hosts(t))}catch(e:javax.net.ssl.SSLException){
    if(t.source=="Z3.FM")throw Z3PublishedAudio.SecureConnectionFailure("track-page",start.host,e)
