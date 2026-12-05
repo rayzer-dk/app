@@ -12,7 +12,7 @@ class Z3PublishedAudioTest {
   for(markup in listOf(mobile,desktop)){
    val r=PublicTrackStream.inspect(song,markup,song.sourcePage)
    assertEquals("PUBLIC_Z3_PLAY_HANDLER",r.reason)
-   assertEquals("https://m.z3.fm/download/123456",r.z3Play.toString())
+   assertEquals("https://m.z3.fm/download/123456?play=on",r.z3Play.toString())
    assertNull(r.track)
   }
   for(markup in listOf(mobile+mobile,mobile.replace("Artist","Other"),mobile.replace("Song","Other"),
@@ -45,5 +45,12 @@ class Z3PublishedAudioTest {
   assertTrue(diagnostic.startsWith("audio dll.z3.fm:"))
   assertTrue(diagnostic.contains("EXPIRED"))
   assertFalse(diagnostic.contains("session"))
+ }
+
+ @Test fun onlyPublicPlayModeIsAccepted(){
+  assertNotNull(Z3PublishedAudio.route("https://z3.fm/download/123456?play=on"))
+  assertNull(Z3PublishedAudio.route("https://z3.fm/download/123456?play=off"))
+  assertNull(Z3PublishedAudio.route("https://z3.fm/download/123456?play=on&session=x"))
+  assertNull(Z3PublishedAudio.route("https://z3.fm/download/123456?play=on&play=on"))
  }
 }
