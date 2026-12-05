@@ -85,6 +85,15 @@ internal object ProviderNetworkAdapter {
   Operation.PLAYBACK->row?.takeIf{Rules.playable(it)}?.copy(downloadUrl="")
   Operation.DOWNLOAD->row?.copy(uri="")?.takeIf{Rules.canSave(it)}
  }
+ // A missing private API is not a reason to ignore a public same-track player.
+ // The public inspector verifies the selected recording and explicit listening
+ // link or license; it never manufactures a media URL or copies authorization.
+ internal fun publicPlayback(t:Track,inspect:(Track)->PublicTrackStream.Inspection=PublicTrackStream::resolveInspection):PublicTrackStream.Inspection {
+  val result=inspect(t)
+  val playable=onlyOperation(result.track,Operation.PLAYBACK)
+  val reason=if(t.source=="Зайцев.NET"&&playable==null&&result.reason in setOf("NO_HTML_AUDIO_SOURCE","NO_TRACK_METADATA_SCOPE","NO_CONFIRMED_NATIVE_PERMISSION","NO_SUPPORTED_SAME_PROVIDER_AUDIO"))"PROVIDER_ACCESS_REQUIRED" else result.reason
+  return result.copy(track=playable,reason=reason)
+ }
  fun resolveDownload(c:Context,t:Track,language:String)=inspect(c,t,language,Operation.DOWNLOAD)
  fun resolveInspection(c:Context,t:Track,language:String)=inspect(c,t,language,Operation.PLAYBACK)
 
@@ -93,9 +102,8 @@ internal object ProviderNetworkAdapter {
   if(site=="ukrtone")return PublicTrackStream.Inspection(onlyOperation(UkrToneCatalog.resolve(t),operation),"UKRTONE_PUBLIC_PAGE")
   val raw=effectiveEndpoint(c,site,operation)
   if(raw==null){
-   if(site=="zaycev"||operation==Operation.DOWNLOAD)return PublicTrackStream.Inspection(null,"PROVIDER_ACCESS_REQUIRED")
-   val result=PublicTrackStream.resolveInspection(t)
-   return result.copy(track=onlyOperation(result.track,operation))
+   if(operation==Operation.DOWNLOAD)return PublicTrackStream.Inspection(null,"PROVIDER_ACCESS_REQUIRED")
+   return publicPlayback(t)
   }
   val configured=endpoint(raw,site)?:throw IOException("Не подтверждён адрес сетевого адаптера")
   val request=Request.Builder().url(requestUrl(t,configured,language))
