@@ -72,16 +72,38 @@ internal object UkrToneCatalog {
   if(expected.encodedPath.trimEnd('/')!=actual.encodedPath.trimEnd('/'))return null
   val doc=Jsoup.parse(markup,url)
   val heading=doc.select("h1").singleOrNull()?:return null
-  val names=pair(heading.text())?:return null
-  if(!SearchFusion.exact(t,t.copy(artist=names.first,title=names.second)))return null
-  // Only the exact track section; never a recommended track or script-derived address.
+  val expectedHeading=SearchFusion.normalize(t.artist+" "+t.title)
+  val names=pair(heading.text())
+  val headingMatches=names?.let{SearchFusion.exact(t,t.copy(artist=it.first,title=it.second))}==true||
+   SearchFusion.normalize(heading.text())==expectedHeading
+  if(!headingMatches)return null
+  // Restrict all candidates to the verified track section, excluding
+  // recommendation rows and their players. A separate public download
+  // control is not a streaming URL.
   val scopes=generateSequence(heading.parent()){it.parent()}.take(7)
    .filter{it.tagName() !in setOf("html","body")&&it.select("h1").singleOrNull()===heading}
    .takeWhile{scope->scope.select("a[href]").none{a->trackPage(a.absUrl("href"))?.encodedPath?.trimEnd('/')?.let{it!=expected.encodedPath.trimEnd('/')}==true}}
    .toList()
   val scope=scopes.lastOrNull()?:return null
-  val stream=scope.select("audio[controls][src], audio[controls] source[src]").mapNotNull{audio(it.absUrl("src"))}.distinct().singleOrNull()
-  val downloadable=scope.select("a[href]").filter{a->a.hasAttr("download")||sequenceOf(a.text(),a.attr("aria-label"),a.attr("title")).any{clean(it).lowercase() in setOf("скачати","завантажити","скачать","download")}}
+  fun visible(e:Element)=generateSequence(e){it.parent()}.none{
+   it.hasAttr("hidden")||it.hasAttr("disabled")||it.attr("aria-hidden").equals("true",true)||
+    it.attr("style").replace(Regex("\\s+"),"").contains("display:none",true)
+  }
+  val labels=setOf("слухати","слухати онлайн","відтворити","слушать","слушать онлайн","play","listen","listen online")
+  fun preview(e:Element)=e.hasAttr("data-preview")||sequenceOf(e.id(),e.className(),e.attr("title"),e.attr("aria-label")).any{
+   it.contains("preview",true)||it.contains("превью",true)||it.contains("уривок",true)
+  }
+  // Accept a normal public audio player or the literal media address on
+  // an explicit Play control. Do not execute arbitrary scripts, infer
+  // private URLs, or turn the separate download action into a stream.
+  val standard=scope.select("audio[controls]").filter{visible(it)&&!preview(it)}.flatMap{e->
+   (listOf(e.absUrl("src"))+e.select("source[src]").map{it.absUrl("src")}).mapNotNull{audio(it)}
+  }
+  val custom=scope.select("button,a,[role=button]").filter{e->
+   visible(e)&&!preview(e)&&!e.hasAttr("download")&&sequenceOf(e.text(),e.attr("aria-label"),e.attr("title")).any{clean(it).lowercase(java.util.Locale.ROOT) in labels}
+  }.flatMap{e->listOf("href","data-src","data-url","data-audio","data-mp3","data-file").mapNotNull{audio(e.absUrl(it))}}
+  val stream=(standard+custom).distinct().singleOrNull()
+  val downloadable=scope.select("a[href]").filter{a->visible(a)&&(a.hasAttr("download")||sequenceOf(a.text(),a.attr("aria-label"),a.attr("title")).any{clean(it).lowercase() in setOf("скачати","завантажити","скачать","download")})}
    .mapNotNull{download(it.absUrl("href"))}.distinct().singleOrNull()
   if(stream==null&&downloadable==null)return null
   return t.copy(uri=stream?.toString().orEmpty(),downloadUrl=downloadable?.toString().orEmpty(),playbackBasis=BASIS,license="",licenseUrl="")
