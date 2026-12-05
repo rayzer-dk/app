@@ -85,4 +85,18 @@ class ProviderPlaybackAcceptanceTest {
     assertTrue("Native stream from "+source+" did not advance: "+position,playing&&position>=1500)
    }finally{ins.runOnMainSync{controller.pause();controller.clearMediaItems();MediaController.releaseFuture(future)}}
  }
+
+ @Test fun z3ExplicitDownloadProducesVerifiedOfflineFile(){
+  val c=InstrumentationRegistry.getInstrumentation().targetContext
+  val rows=LiveNetworkRetry.dns{Catalog.search(c,"music","","all","z3",true)}.rows
+  val t=rows.firstOrNull{it.source=="Z3.FM"&&PublicTrackStream.page(it)!=null}
+  assertNotNull("No exact Z3 recording in catalog",t)
+  val chosen=t!!
+  val uri=Z3Download.save(c,chosen,false)
+  assertTrue(Downloads.verifyAudio(c,uri))
+  val saved=Library.of(c).dao().track("download:"+chosen.id)
+  assertNotNull(saved)
+  assertTrue(saved!!.local)
+  assertEquals(uri.toString(),saved.uri)
+ }
 }
