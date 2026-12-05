@@ -32,7 +32,7 @@ internal object Z3Download {
   }
   @Synchronized override fun loadForRequest(url:okhttp3.HttpUrl):List<okhttp3.Cookie>{
    if(!url.isHttps||url.host !in allowed)return emptyList()
-   cookies.removeAll{it.expiresAt<=System.currentTimeMillis()}
+   stored.removeAll{it.expiresAt<=System.currentTimeMillis()}
    return stored.filter{it.matches(url)}
   }
  }
