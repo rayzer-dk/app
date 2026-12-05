@@ -115,7 +115,24 @@ internal object Z3Catalog {
    val artist=normalize(row.selectFirst(".song-artist")?.text().orEmpty()).take(300)
    if(title.isBlank()||artist.isBlank())return@mapNotNull null
    val duration=row.selectFirst(".song-time")?.text().orEmpty().trim().takeIf{it.matches(Regex("[0-9]{1,3}:[0-5][0-9]"))}.orEmpty()
-   val page=row.select(".song-name a[href], a.song-name[href], a[href]").asSequence().mapNotNull{site(it.absUrl("href"))}.firstOrNull{it.encodedPath.matches(Regex("/song/[0-9]+/?"))&&it.querySize==0}?.toString()?:current.toString()
+   val linked=row.select(".song-name a[href], a.song-name[href], a[href]").asSequence()
+    .mapNotNull{site(it.absUrl("href"))}.filter{songPath.matches(it.encodedPath)&&it.querySize==0&&it.fragment==null}
+    .distinctBy{it.encodedPath.trimEnd('/')}.toList()
+   // The original Z3 catalog uses the numeric data-play ID on each song row.
+   // Preserve it as recording identity when no public song link is present.
+   // The resulting song page must still confirm the same title/artist before audio resolution.
+   val playId=row.attr("data-play").takeIf{it.matches(Regex("[0-9]{1,14}"))&&
+    row.hasClass("song")&&row.hasClass("song-xl")&&generateSequence(row){it.parent()}.none{
+     it.hasAttr("hidden")||it.hasAttr("disabled")||it.attr("aria-hidden").equals("true",true)||
+      it.attr("style").replace(Regex("\\s+"),"").contains("display:none",true)
+    }}
+   val page=when{
+    linked.size>1->current.toString()
+    linked.size==1&&playId!=null&&linked[0].encodedPath.trimEnd('/')!="/song/$playId"->current.toString()
+    linked.size==1->linked[0].toString()
+    playId!=null->current.newBuilder().encodedPath("/song/$playId").query(null).fragment(null).build().toString()
+    else->current.toString()
+   }
    // Only explicit open-license declarations associated with this row and a standard public audio element.
    // Do not inspect player scripts, tokens, private endpoints, download buttons or challenge pages.
    val license=row.select("a[rel~=license][href]").map{it.absUrl("href")}.firstOrNull{u->u.startsWith("https://creativecommons.org/")&&Rules.archiveLicense(u)!=null}.orEmpty()
