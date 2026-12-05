@@ -92,12 +92,12 @@ object Downloads{
    output
   }.getOrElse{runCatching{resolver.delete(output,null,null)};null}
  }
- @Synchronized internal fun storeVerified(c:Context,track:Track,uri:Uri,mime:String,bytes:Long):Uri?{
+ @Synchronized internal fun storeVerified(c:Context,track:Track,uri:Uri,mime:String,bytes:Long,publishMp3File:Boolean=false):Uri?{
   val dao=Library.of(c).dao()
   val same=EasyAppsCatalog.publicSameFile(track)
-  if(mime.contains("text/html",true)||mime.contains("application/json",true)||(same&&bytes !in 1..64L*1024*1024)||!verifyAudio(c,uri))return null
+  if(mime.contains("text/html",true)||mime.contains("application/json",true)||((same||publishMp3File)&&bytes !in 1..64L*1024*1024)||!verifyAudio(c,uri))return null
   dao.track("download:"+track.id)?.takeIf{it.local}?.let{return Uri.parse(it.uri)}
-  val shared=if(same&&Build.VERSION.SDK_INT>=29)publishMp3(c,uri,track) else null
+  val shared=if((same||publishMp3File)&&Build.VERSION.SDK_INT>=29)publishMp3(c,uri,track) else null
   try{
    dao.remember(track.copy(id="download:"+track.id,uri=(shared?:uri).toString(),source="Офлайн",local=true,favorite=false))
   }catch(e:Exception){shared?.let{runCatching{c.contentResolver.delete(it,null,null)}};throw e}
