@@ -66,4 +66,44 @@ class PublicTrackStreamTest {
   assertFalse(PublicTrackStream.supports(z3.copy(sourcePage="https://example.org/song/123")))
   assertFalse(PublicTrackStream.supports(z3.copy(sourcePage="https://z3.fm/song/123?token=x")))
  }
+
+ @Test fun visibleExactTrackControlsAllowPublicListeningButNotDownload(){
+  val markup="""<div itemscope itemtype="https://schema.org/MusicRecording"><span itemprop="name">Song</span><span itemprop="byArtist">Artist</span><audio controls src="https://zaycev.net/public/song.mp3"></audio></div>"""
+  val row=PublicTrackStream.parse(zaycev,markup,zaycev.sourcePage)!!
+  assertTrue(Rules.playable(row))
+  assertFalse(Rules.canSave(row))
+  assertNull(PublicTrackStream.parse(zaycev,markup.replace("audio controls","audio controls hidden"),zaycev.sourcePage))
+  assertNull(PublicTrackStream.parse(zaycev,markup.replace("audio controls","audio controls data-preview"),zaycev.sourcePage))
+  assertNull(PublicTrackStream.parse(zaycev,markup.replace("audio controls","audio"),zaycev.sourcePage))
+  assertNull(PublicTrackStream.parse(zaycev,markup.replace("/song.mp3","/song.mp3?token=x"),zaycev.sourcePage))
+  assertNull(PublicTrackStream.parse(zaycev,markup.replace(">Song<",">Different<"),zaycev.sourcePage))
+ }
+ @Test fun missingPrivateApiDoesNotPreventExplicitPublicZaycevPlayback(){
+  val public=PublicTrackStream.parse(zaycev,html("zaycev.net"),zaycev.sourcePage)!!
+  val result=ProviderNetworkAdapter.publicPlayback(zaycev){PublicTrackStream.Inspection(public,"AVAILABLE")}
+  assertTrue(Rules.playable(result.track!!))
+  assertEquals("",result.track!!.downloadUrl)
+  val denied=ProviderNetworkAdapter.publicPlayback(zaycev){PublicTrackStream.Inspection(null,"NO_HTML_AUDIO_SOURCE",2,3,4)}
+  assertEquals("PROVIDER_ACCESS_REQUIRED",denied.reason)
+  assertEquals(4,denied.audioSources)
+ }
+ @Test fun alternateZ3PagePreservesExactRecordingAndFailsClosedOnAccessDenial(){
+  val visited=mutableListOf<String>()
+  val playable=PublicTrackStream.parse(z3,html("z3.fm"),z3.sourcePage)!!
+  val result=PublicTrackStream.resolvePublicPages(z3){track,url->
+   assertEquals(z3,track)
+   assertEquals("/song/123",url.encodedPath)
+   visited.add(url.host)
+   if(visited.size==1)throw Z3PublishedAudio.SecureConnectionFailure("audio","dll.z3.fm",javax.net.ssl.SSLHandshakeException("fixture"))
+   PublicTrackStream.Inspection(playable,"AVAILABLE")
+  }
+  assertEquals(listOf("z3.fm","m.z3.fm"),visited)
+  assertEquals(playable,result.track)
+  visited.clear()
+  try{
+   PublicTrackStream.resolvePublicPages(z3){_,url->visited.add(url.host);throw CatalogHttp(403,0)}
+   fail("HTTP refusal cannot trigger alternate request")
+  }catch(e:CatalogHttp){assertEquals(403,e.code)}
+  assertEquals(listOf("z3.fm"),visited)
+ }
 }
