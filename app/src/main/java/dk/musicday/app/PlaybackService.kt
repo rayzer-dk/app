@@ -152,7 +152,8 @@ class PlaybackService:MediaLibraryService(){
  override fun onCreate(){
   super.onCreate()
   val http=androidx.media3.datasource.DefaultHttpDataSource.Factory().setUserAgent("MusicDay/0.3.3 (Android; https://github.com/rayzer-dk/app)").setConnectTimeoutMs(8000).setReadTimeoutMs(15000).setAllowCrossProtocolRedirects(false)
-  val upstream=androidx.media3.datasource.DefaultDataSource.Factory(this,http)
+  val standard=androidx.media3.datasource.DefaultDataSource.Factory(this,http)
+  val upstream=androidx.media3.datasource.DataSource.Factory{Z3AudioDataSource(standard)}
   val alternateStreams=java.util.concurrent.ConcurrentHashMap<String,Long>()
   val resolver=androidx.media3.datasource.ResolvingDataSource.Factory(upstream,object:androidx.media3.datasource.ResolvingDataSource.Resolver{
    override fun resolveDataSpec(spec:androidx.media3.datasource.DataSpec):androidx.media3.datasource.DataSpec{
