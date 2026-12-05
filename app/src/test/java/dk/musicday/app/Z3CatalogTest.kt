@@ -87,4 +87,11 @@ class Z3CatalogTest {
   assertTrue(Z3Catalog.initial("A & B","all").contains("keywords=A%20%26%20B"))
   assertEquals("https://z3.fm/new",Z3Catalog.initial("","new"))
  }
+
+ @Test fun exactSongLinkSurvivesEarlierCatalogOnlyDuplicate(){
+  val listOnly=song.replace("href=\"/song/123\"","href=\"/\"")
+  val exact="""<article><a href="/artist/42">Example Artist</a><a href="/song/123">Example Song</a><span>3:20</span></article>"""
+  val row=Z3Catalog.parse(listOnly+exact,base).entries.single()
+  assertEquals("https://z3.fm/song/123",row.page)
+ }
 }
