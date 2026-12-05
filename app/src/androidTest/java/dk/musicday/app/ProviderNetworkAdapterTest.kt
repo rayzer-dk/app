@@ -107,4 +107,26 @@ class ProviderNetworkAdapterTest {
   assertEquals("ru",request.queryParameter("language"))
   assertEquals("next_2",request.queryParameter("cursor"))
  }
+
+ @Test fun zaycevNativeMetadataDoesNotGrantThirdPartyPlayback(){
+  val item=JSONObject().put("track","Song").put("artistName","Artist")
+   .put("sourcePage","https://zaycev.net/pages/1/123.shtml")
+   .put("trackImageUrl","https://zaycev.net/cover.jpg")
+   .put("constraintRules",JSONObject().put("freemiumPL",true))
+  val body=JSONObject().put("version",1).put("source","Зайцев.NET")
+   .put("tracks",org.json.JSONArray().put(item))
+  val row=ProviderNetworkAdapter.decodeCatalog("zaycev",body.toString()).rows.single()
+  assertEquals("Song",row.title)
+  assertEquals("Artist",row.artist)
+  assertEquals("https://zaycev.net/cover.jpg",row.artwork)
+  assertFalse(Rules.playable(row))
+  assertFalse(Rules.canSave(row))
+  val response=JSONObject(item.toString()).put("version",1).put("source","Зайцев.NET")
+   .put("url","https://zaycev.net/audio.mp3")
+  assertNull(ProviderNetworkAdapter.decode(row,response.toString()))
+  response.put("playbackAllowed",true)
+  assertTrue(Rules.playable(ProviderNetworkAdapter.decode(row,response.toString())!!))
+  response.put("constraintRules",JSONObject().put("rejectedByPossessor",true))
+  assertNull(ProviderNetworkAdapter.decode(row,response.toString()))
+ }
 }
