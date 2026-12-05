@@ -105,7 +105,8 @@ internal object Z3PublishedAudio {
       while(n<head.size){val k=input.read(head,n,head.size-n);if(k<=0)break;n+=k}
       if(!mp3Header(r.header("Content-Type").orEmpty(),head.copyOf(n)))throw IOException("Источник вернул не MP3")
       out.write(head,0,n);var total=n.toLong();val buffer=ByteArray(32*1024)
-      while(true){checkNetwork();val count=input.read(buffer);if(count<0)break;if(count==0)continue
+      var nextCheck=0L
+      while(true){val now=System.nanoTime();if(now>=nextCheck){checkNetwork();nextCheck=now+TimeUnit.SECONDS.toNanos(1)};val count=input.read(buffer);if(count<0)break;if(count==0)continue
        total+=count;if(total>limit)throw IOException("Файл слишком большой");out.write(buffer,0,count)
       }
       if(expected>=0&&total!=expected)throw IOException("Файл загружен не полностью")
