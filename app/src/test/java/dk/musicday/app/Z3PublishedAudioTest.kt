@@ -65,4 +65,20 @@ class Z3PublishedAudioTest {
   }
   assertNull(inspect(desktop))
  }
+
+ @Test fun downloadControlCanUsePublicMobileRecordingIdentity(){
+  val control="""<button data-id="123456" title="Скачать"></button>"""
+  val html="<section>"+mobile+control+"</section>"
+  fun inspect(markup:String)=Z3PublishedAudio.publishedDownload(song,org.jsoup.Jsoup.parse(markup,song.sourcePage))
+  assertEquals("https://m.z3.fm/download/123456",inspect(html).toString())
+  assertNull(inspect(html.replace("button data-id=\"123456\"","button data-id=\"999\"")))
+  assertNull(inspect(html.replace("title=\"Скачать\"","title=\"Слушать\"")))
+  assertNull(inspect(html.replace("<button","<button hidden")))
+  assertNull(inspect(html.replace("<button","<button data-url=\"/download/123456?play=on\"")))
+  assertNull(inspect("<section>"+mobile+"</section>"))
+ }
+ @Test fun desktopDownloadControlsMayBeInSiblingWrappers(){
+  val markup="""<main><header><h1>Artist</h1><h2>Song</h2></header><div><i data-href="/download/123456" title="Скачать"></i></div></main>"""
+  assertEquals("https://m.z3.fm/download/123456",Z3PublishedAudio.publishedDownload(song,org.jsoup.Jsoup.parse(markup,song.sourcePage)).toString())
+ }
 }
