@@ -53,4 +53,16 @@ class Z3PublishedAudioTest {
   assertNull(Z3PublishedAudio.route("https://z3.fm/download/123456?play=on&session=x"))
   assertNull(Z3PublishedAudio.route("https://z3.fm/download/123456?play=on&play=on"))
  }
+
+ @Test fun downloadRequiresAnExplicitVisibleControlForTheExactSong(){
+  val html="""<main><h1>Artist</h1><h2>Song</h2><button data-url="/download/123456">Скачать</button></main>"""
+  fun inspect(markup:String)=Z3PublishedAudio.publishedDownload(song,org.jsoup.Jsoup.parse(markup,song.sourcePage))
+  assertEquals("https://m.z3.fm/download/123456",inspect(html).toString())
+  for(markup in listOf(html.replace("Скачать","Слушать"),html.replace("123456","789"),
+   html.replace("Artist","Other"),html.replace("<button","<button hidden"),
+   html.replace("123456","123456?play=on"),html.replace("/download/123456","https://else.example/download/123456"))){
+   assertNull(inspect(markup))
+  }
+  assertNull(inspect(desktop))
+ }
 }
