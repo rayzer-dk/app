@@ -1,4 +1,4 @@
-name: CRM_gontagro 2.0.6 audit
+name: CRM_gontagro 2.0.7 audit
 on:
   push:
     branches: [crm-gontagro-audit-2.0.5]
@@ -16,8 +16,8 @@ jobs:
       - name: Require exact reviewed source archive
         run: |
           cd crm-gontagro
-          test -f CRM_gontagro_v2.0.6_CI_source.zip
-          echo '1bc9664c6d2254b0e9bbad9f80b8799180ce174cbb167410ea67b7d222bf6062  CRM_gontagro_v2.0.6_CI_source.zip' | sha256sum -c -
+          test -f CRM_gontagro_v2.0.7_CI_source.zip
+          echo '1c4893636f86c3ee647c7663659b5a234a0920b1db8d7b14da0cfd6e78f2aea2  CRM_gontagro_v2.0.7_CI_source.zip' | sha256sum -c -
   regression:
     needs: source
     runs-on: ubuntu-latest
@@ -30,9 +30,13 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: unzip -q crm-gontagro/CRM_gontagro_v2.0.6_CI_source.zip -d work
+      - run: unzip -q crm-gontagro/CRM_gontagro_v2.0.7_CI_source.zip -d work
       - run: npm ci --no-audit --no-fund && npm run build
         working-directory: work/app
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          coverage: none
       - run: node --test tests/*.test.mjs
         working-directory: work
       - run: |
@@ -61,7 +65,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22.16.0'
-      - run: unzip -q crm-gontagro/CRM_gontagro_v2.0.6_CI_source.zip -d work
+      - run: unzip -q crm-gontagro/CRM_gontagro_v2.0.7_CI_source.zip -d work
       - run: npm ci --no-audit --no-fund
         working-directory: work/app
       - name: Static candidate report
@@ -100,7 +104,7 @@ jobs:
         with:
           node-version: '22.16.0'
       - shell: pwsh
-        run: Expand-Archive crm-gontagro/CRM_gontagro_v2.0.6_CI_source.zip work
+        run: Expand-Archive crm-gontagro/CRM_gontagro_v2.0.7_CI_source.zip work
       - name: Populate exact Node runtime for native build
         shell: pwsh
         run: |
@@ -124,9 +128,45 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           go test -v .
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          go build -trimpath '-ldflags=-s -w -H=windowsgui' -o ../CRM_gontagro.exe .
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python fix_pe_resources.py ../CRM_gontagro.exe
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python ../tests/test_embedded_payload.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           go test -c -tags crm_native_smoke -o ../native-qa.exe .
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python fix_pe_resources.py ../native-qa.exe
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           & ../native-qa.exe -test.v -test.run '^TestNative' -test.timeout 90s
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Windows static pointer audit
+        if: always()
+        working-directory: work/desktop-src
+        env:
+          GO111MODULE: 'off'
+          CGO_ENABLED: '0'
+          GOARCH: amd64
+        run: go vet .
+  connector-php:
+    needs: source
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ['8.1', '8.2', '8.3', '8.4', '8.5']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          coverage: none
+      - run: unzip -q crm-gontagro/CRM_gontagro_v2.0.7_CI_source.zip -d work
+      - name: Validate actual connector
+        working-directory: work
+        run: |
+          unzip -q CRM_gontagro_Connector_v1.3.0.ocmod.zip -d connector
+          find connector -name '*.php' -print0 | xargs -0 -n1 php -l
+          controller=connector/upload/catalog/controller/extension/module/multistore_crm_connector.php
+          php tests/connector_auth_test.php "$controller"
+          php tests/connector_write_test.php "$controller"
