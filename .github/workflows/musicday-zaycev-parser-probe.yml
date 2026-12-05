@@ -1,0 +1,68 @@
+name: MusicDay Zaycev parser probe
+on:
+  push:
+    branches: [musicday/zaycev-0.5.14-diagnostics]
+    paths: ['.github/workflows/musicday-zaycev-parser-probe.yml']
+permissions:
+  contents: read
+jobs:
+  parser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - name: Fetch public HTML and check row conditions
+        shell: bash
+        run: |
+          set -eu
+          curl --fail --silent --show-error --max-time 25 -o jsoup.jar https://repo.maven.apache.org/maven2/org/jsoup/jsoup/1.21.1/jsoup-1.21.1.jar
+          for name in new popular; do
+            curl --fail --silent --show-error --max-time 20 --max-filesize 2000000 -A 'MusicDay/0.3.3 (Android; https://github.com/rayzer-dk/app)' -H 'Accept: text/html' -o "$name.html" "https://zaycev.net/$name/index.html"
+          done
+          cat > Probe.java <<'JAVA'
+          import java.io.*;
+          import java.net.*;
+          import java.util.*;
+          import java.util.regex.*;
+          import org.jsoup.*;
+          import org.jsoup.nodes.*;
+          class Probe {
+            static String path(Element a) {
+              try {
+                URI u=URI.create(a.absUrl("href"));
+                if (!"https".equals(u.getScheme()) || !Set.of("zaycev.net","www.zaycev.net","ru.zaycev.net").contains(u.getHost()) || u.getRawQuery()!=null || !u.getRawPath().matches("/pages/[0-9]+/[0-9]+\\.shtml")) return null;
+                return u.getRawPath();
+              } catch(Exception e){return null;}
+            }
+            public static void main(String[] args) throws Exception {
+              Pattern duration=Pattern.compile("(?<![0-9])([0-9]{1,3}:[0-5][0-9])(?![0-9])");
+              for(String name:List.of("new","popular")){
+                String base="https://zaycev.net/"+name+"/index.html";
+                Document doc=Jsoup.parse(new File(name+".html"),"UTF-8",base);
+                Set<String> links=new HashSet<>(), rows=new HashSet<>(), artists=new HashSet<>();
+                for(Element a:doc.select("a[href]")){
+                  String id=path(a);
+                  if(id==null||a.text().isBlank()) continue;
+                  links.add(id);
+                  Element row=a.parent();
+                  for(int i=0;i<6 && row!=null;i++,row=row.parent()){
+                    if(row.text().length()>1000||!duration.matcher(row.text()).find()) continue;
+                    Set<String> ids=new HashSet<>();
+                    for(Element e:row.select("a[href]")){String p=path(e);if(p!=null)ids.add(p);}
+                    if(ids.size()!=1) continue;
+                    rows.add(id);
+                    Element explicit=row.selectFirst("[itemprop=byArtist], [itemprop=artist], .song-artist, .track-artist, .artist-name");
+                    if(explicit!=null&&!explicit.text().isBlank()&&!explicit.text().equals(a.text()))artists.add(id);
+                    else for(Element e:row.select("a[href]")){
+                      if(e==a||e.text().isBlank()||e.text().equals(a.text())||path(e)!=null)continue;
+                      try{URI u=URI.create(e.absUrl("href"));if("https".equals(u.getScheme())&&Set.of("zaycev.net","www.zaycev.net","ru.zaycev.net").contains(u.getHost())){artists.add(id);break;}}catch(Exception ignored){}
+                    }
+                    break;
+                  }
+                }
+                System.out.printf("%s: nonempty track links=%d, row predicates matched=%d, explicit or linked artist=%d%n",name,links.size(),rows.size(),artists.size());
+                if(rows.isEmpty()) throw new IllegalStateException("No matching rows");
+              }
+            }
+          }
+          JAVA
+          java -cp jsoup.jar Probe.java
