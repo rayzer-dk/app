@@ -22,7 +22,12 @@ internal object PublicTrackStream {
  }
  fun supports(t:Track)=page(t)!=null
  private const val PUBLIC_LISTEN="public-listen-link"
- private fun publicAudio(t:Track,raw:String):HttpUrl?=valid(raw,hosts(t))?.takeIf{it.querySize==0&&it.fragment==null&&Rules.archiveAudioName(it.encodedPath)}
+ // The provider-owned media host is accepted only from a visible, exact-track
+ // public listening control. This is not an API or a download authorization.
+ private fun publicAudio(t:Track,raw:String):HttpUrl? {
+  val allowed=if(t.source=="Зайцев.NET")hosts(t)+setOf("cdndl.zaycev.net") else hosts(t)
+  return valid(raw,allowed)?.takeIf{it.querySize==0&&it.fragment==null&&Rules.archiveAudioName(it.encodedPath)}
+ }
  fun isPublicListenTrack(t:Track)=t.playbackBasis==PUBLIC_LISTEN&&supports(t)&&publicAudio(t,t.uri)!=null
  private val listenLabels=setOf("слушать","слушать онлайн","слухати","слухати онлайн","listen","listen online","play")
  private fun publicListenLinks(t:Track,scope:Element):List<HttpUrl> =
@@ -128,7 +133,7 @@ internal object PublicTrackStream {
   var failure:Z3PublishedAudio.SecureConnectionFailure?=null
   val first=try{load(t,start)}catch(e:Z3PublishedAudio.SecureConnectionFailure){failure=e;null}
   if(first?.track!=null)return first
-  if(first!=null&&first.reason !in setOf("NO_HTML_AUDIO_SOURCE","NO_TRACK_METADATA_SCOPE","NO_SUPPORTED_SAME_PROVIDER_AUDIO"))return first
+  if(first!=null&&first.reason !in setOf("NO_HTML_AUDIO_SOURCE","NO_TRACK_METADATA_SCOPE","NO_SUPPORTED_SAME_PROVIDER_AUDIO","NO_CONFIRMED_NATIVE_PERMISSION"))return first
   val next=try{load(t,alternate)}catch(e:Z3PublishedAudio.SecureConnectionFailure){throw (failure?:e)}
   if(next.track!=null)return next
   if(failure!=null)throw failure
