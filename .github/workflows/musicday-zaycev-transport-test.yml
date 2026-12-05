@@ -1,0 +1,22 @@
+name: MusicDay Zaycev transport tests
+on:
+  push:
+    branches: [musicday/zaycev-0.5.14-diagnostics]
+    paths:
+      - 'android-tests/musicday/zaycev-transport/**'
+      - '.github/workflows/musicday-zaycev-transport-test.yml'
+permissions:
+  contents: read
+jobs:
+  contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Compile and run isolated tests
+        working-directory: android-tests/musicday/zaycev-transport
+        run: |
+          javac --release 8 -d classes ZaycevApiTransport.java ZaycevApiTransportTest.java
+          java -cp classes dk.musicday.app.ZaycevApiTransportTest
