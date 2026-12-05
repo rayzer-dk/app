@@ -26,4 +26,27 @@ class UkrToneCatalogTest {
   val rows=UkrToneCatalog.parse(html,"https://ukrtone.com/ukrainska-muzyka/","","all",1)
   assertEquals("Test artist",rows.tracks.single().artist);assertEquals("Test song",rows.tracks.single().title);assertEquals("2",rows.next)
  }
+
+ @Test fun publicPlayControlSupportsHeadingWithoutSeparator(){
+  val html="""<main><section><h1>Test artist Test song</h1><button title="Слухати" data-src="/music/example.mp3"></button><a href="/index.php?do=download&amp;id=456">Скачати</a></section><a href="/999-other/">Other recording</a></main>"""
+  val row=UkrToneCatalog.resolvePage(t,html,page)!!
+  assertEquals("https://ukrtone.com/music/example.mp3",row.uri)
+  assertTrue(Rules.playable(row));assertTrue(Rules.canSave(row))
+  for(markup in listOf(html.replace("title=\"Слухати\"","title=\"Скачати\""),
+   html.replace("<button","<button hidden"),html.replace("<button","<button data-preview=\"1\""),
+   html.replace("/music/example.mp3","https://evil.example/track.mp3"),
+   html.replace("/music/example.mp3","/music/example.mp3?token=sample"))){
+   assertFalse(Rules.playable(UkrToneCatalog.resolvePage(t,markup,page)!!))
+  }
+  assertNull(UkrToneCatalog.resolvePage(t,html.replace("<h1>Test artist Test song</h1>","<h1>Other artist Test song</h1>"),page))
+ }
+ @Test fun hiddenStandardPlayerIsNotAccepted(){
+  val html="""<section><h1>Test artist - Test song</h1><audio hidden controls src="/music/example.mp3"></audio></section>"""
+  assertNull(UkrToneCatalog.resolvePage(t,html,page))
+ }
+ @Test fun downloadControlCannotBeUsedAsAnAudioStream(){
+  val html="""<section><h1>Test artist Test song</h1><a download href="/music/example.mp3">Скачати</a></section>"""
+  val row=UkrToneCatalog.resolvePage(t,html,page)!!
+  assertTrue(Rules.canSave(row));assertFalse(Rules.playable(row))
+ }
 }
