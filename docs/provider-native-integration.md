@@ -30,3 +30,11 @@ JADX inspection of Z3 10.4, org.angry.z3fm.content.r, shows that the public cata
 Targeted JADX inspection of Zaycev 11.5.1 TrackDto and ConstraintRulesDto shows native metadata fields track, artistName, trackImageUrl and separate freemium/premium playback, download and cache constraints. The approved-provider adapter now accepts the observed metadata aliases and rejects owner-denied recordings. First-party entitlement flags alone do not authorize a third-party player. No verified compatible third-party endpoint or live authorization has yet been obtained; this is not a completed native Zaycev integration.
 
 Both actual Android playback gates remain mandatory.
+
+## 0.5.20: independent Z3 download
+
+User confirmed Z3 playback works on the phone with 0.5.19. The public website publishes a separate Download control (e.g. https://z3.fm/song/16888152). This is separate from the Play control and is checked for the exact recording. Z3Download fetches the complete explicitly offered MP3 with strict HTTPS redirects and the established CDN certificate path, rejects non-audio/partial/oversized responses, checks audio metadata before publishing, and registers an offline file. It does not record arbitrary streams, read protected caches, or reinterpret a playback grant as a download grant. Wi-Fi/roaming preferences apply, repeated requests cannot start duplicate simultaneous transfers. New controls use an on-demand download check, so a displayed control does not promise that every track can be saved.
+
+Zaycev: inspected actual TrackDto and ConstraintRulesDto again; the DTO provides a recording ID and metadata, not a playable media URL. The public track page requires JavaScript and cookies; its metadata is not the stream. Official app documentation distinguishes online playback and download/cache. No verified third-party authorization/API contract has yet been obtained; existing catalog remains intact. Do not copy private keys or spoof the official client.
+
+Download acceptance now checks a complete offline audio file on Android. Both source-specific live playback gates remain unchanged.
