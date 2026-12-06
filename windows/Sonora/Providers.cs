@@ -51,7 +51,7 @@ public sealed class Providers : IDisposable
         {
             if(!Host(source,current,media)||(media&&!MediaRoute(source,current))||!seen.Add(current.AbsoluteUri))throw new IOException("Недопустимый адрес или перенаправление");
             using var req=new HttpRequestMessage(method??HttpMethod.Get,current);
-            req.Headers.UserAgent.ParseAdd("Sonora/0.1.8 (Windows)");
+            req.Headers.UserAgent.ParseAdd("Sonora/0.1.9 (Windows)");
             req.Headers.Accept.ParseAdd(media?"audio/mpeg, application/octet-stream, */*":current.AbsolutePath.StartsWith("/api/external/track/download/",StringComparison.Ordinal)?"text/plain":current.AbsolutePath.Contains("/api/")?"application/json":"text/html, application/json, */*");
             if(referer!=null)req.Headers.Referrer=referer;
             if(range)req.Headers.Range=new RangeHeaderValue(offset,null);
@@ -115,14 +115,23 @@ public sealed class Providers : IDisposable
         }
         var url=source switch
         {
-            "Z3.FM"=>query.Length==0?$"https://z3.fm/?sort=views&page={page}":$"https://z3.fm/mp3/search?keywords={Uri.EscapeDataString(query)}&page={page}",
+            "Z3.FM"=>(query.Length==0?"https://z3.fm/?sort=views":"https://z3.fm/mp3/search?keywords="+Uri.EscapeDataString(query))+(page>1?"&page="+page:""),
             "Зайцев.NET"=>$"https://zaycev.net/popular/index.html?page={page}",
             "UKRtone"=>"https://ukrtone.com/ukrainska-muzyka/"+(page==1?"":$"page/{page}/"),
             "Музпортал"=>"https://muzportal.net/ru/novinki/"+(page==1?"":$"page/{page}/"),
             _=>throw new IOException("Неизвестный источник")
         };
         var (html,actual)=await GetText(source,new Uri(url),ct);
-        return Parse(source,html,actual).Where(t=>source=="Z3.FM"||Matches(t,query)).ToList();
+        var parsed=Parse(source,html,actual);
+        // Same public alternate representation as Android, only after HTTP success
+        // and unrecognized layout. A 403/429 or other access denial is not retried.
+        if(source=="Z3.FM"&&parsed.Count==0&&!html.Contains("не найдено",StringComparison.OrdinalIgnoreCase)&&!html.Contains("нет результатов",StringComparison.OrdinalIgnoreCase))
+        {
+            var alternate=new UriBuilder(actual){Host=actual.Host=="m.z3.fm"?"z3.fm":"m.z3.fm"}.Uri;
+            var (mobile,mobileUrl)=await GetText(source,alternate,ct);
+            parsed=Parse(source,mobile,mobileUrl);
+        }
+        return parsed.Where(t=>source=="Z3.FM"||Matches(t,query)).ToList();
     }
     private static bool Matches(Track t,string q)=>q.Split(' ',StringSplitOptions.RemoveEmptyEntries).All(x=>(t.Title+" "+t.Artist+" "+t.Album).Contains(x,StringComparison.CurrentCultureIgnoreCase));
     private static string RowArtwork(HtmlNode row,Uri page)
@@ -143,11 +152,11 @@ public sealed class Providers : IDisposable
                 // Match public mobile song and artist anchors as in the Android parser.
                 if(p!=null&&title.Length==0)title=links.Where(a=>Link(actual,Attr(a,"href"),source)==p).Select(Text).FirstOrDefault(t=>t.Length>0)??"";
                 if(artist.Length==0)artist=links.Where(a=>Link(actual,Attr(a,"href"),source) is Uri u&&Regex.IsMatch(u.AbsolutePath,@"^/artist/\d+/?$")).Select(Text).FirstOrDefault(t=>t.Length>0)??"";
-                if(p==null)
-                {
-                    var id=Nodes(row,".//*[@data-play]").Select(a=>Attr(a,"data-play")).Where(v=>Regex.IsMatch(v,@"^\d+$")).Distinct().SingleOrDefaultSafe();
-                    if(id!=null)p=new Uri(actual,"/song/"+id);
-                }
+                if(!Visible(row))continue;
+                var rowId=Attr(row,"data-play");
+                if(!Regex.IsMatch(rowId,@"^\d{1,14}$")||!Regex.IsMatch(Attr(row,"class"),@"(^|\s)song-xl(\s|$)"))rowId="";
+                if(p!=null&&rowId.Length>0&&p.AbsolutePath.TrimEnd('/')!="/song/"+rowId)continue;
+                if(p==null&&rowId.Length>0&&!links.Any(a=>Link(actual,Attr(a,"href"),source) is Uri u&&IsPage(source,u)))p=new Uri(actual,"/song/"+rowId);
                 if(p!=null&&title.Length>0&&artist.Length>0)results.Add(new Track(source+":"+p.AbsolutePath,title,artist,source,p.AbsoluteUri,Regex.Match(Text(row),@"\b\d{1,3}:[0-5]\d\b").Value,ArtworkUrl:RowArtwork(row,actual)));
             }
         }
