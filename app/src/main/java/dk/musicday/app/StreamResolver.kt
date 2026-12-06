@@ -19,6 +19,9 @@ internal object StreamResolver{
    return spec.withUri(Uri.parse(Z3PublishedAudio.resolve(route).toString()))
   }
  },object:StreamProvider{
+  override fun accepts(uri:Uri)=UkrToneCatalog.playRoute(uri.toString())!=null
+  override fun resolve(context:Context,spec:DataSpec)=spec.withUri(Uri.parse(UkrToneCatalog.resolvePlayback(spec.uri.toString()).toString()))
+ },object:StreamProvider{
   override fun accepts(uri:Uri)=SoundCloudProvider.isStreamEndpoint(uri.toString())
   override fun resolve(context:Context,spec:DataSpec)=spec.withUri(Uri.parse(SoundCloudProvider.resolve(context,spec.uri.toString())))
  })
