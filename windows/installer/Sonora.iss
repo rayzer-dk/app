@@ -1,5 +1,5 @@
 #define AppName "Sonora"
-#define AppVersion "0.1.7"
+#define AppVersion "0.1.8"
 [Setup]
 AppId=SonoraDesktop
 AppName={#AppName}
@@ -10,7 +10,7 @@ PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir=output
-OutputBaseFilename=Sonora_Windows_v0.1.7_Setup
+OutputBaseFilename=Sonora_Windows_v0.1.8_Setup
 Compression=lzma2/ultra64
 SolidCompression=yes
 WizardStyle=modern
