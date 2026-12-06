@@ -32,7 +32,7 @@ internal static class Artwork
     internal static Task<BitmapSource?> Get(string? address,int size=96)
     {
         var url=Allowed(address);if(url.Length==0)return Task.FromResult<BitmapSource?>(null);
-        size=size>96?320:96;var key=url+"|"+size;
+        size=size>320?500:size>96?320:96;var key=url+"|"+size;
         lock(Gate)
         {
             if(Cache.TryGetValue(key,out var hit)&&DateTime.UtcNow-hit.At<TimeSpan.FromMinutes(hit.Image==null?3:30))return Task.FromResult(hit.Image);
