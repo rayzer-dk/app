@@ -66,7 +66,7 @@ object Downloads{
   if(dao.track("download:"+t.id)?.let{it.local&&readableOffline(c,it)}==true)error("Композиция уже сохранена")
   dao.remember(t)
   val same=EasyAppsCatalog.publicSameFile(t)
-  val url=if(t.source=="Jamendo"||ProviderNetworkAdapter.canDownload(t)||UkrToneCatalog.downloadable(t)||EasyAppsCatalog.downloadable(t))t.downloadUrl else t.uri
+  val url=if(t.source=="Jamendo"||AudiusDownload.canSave(t)||ProviderNetworkAdapter.canDownload(t)||UkrToneCatalog.downloadable(t)||EasyAppsCatalog.downloadable(t))t.downloadUrl else t.uri
   val ext=Uri.parse(url).lastPathSegment?.substringAfterLast('.', "audio")?.lowercase()?.takeIf{it in setOf("mp3","ogg","oga","wav","flac","m4a","m4b","opus","aac","mid","midi","mp2","amr","webm","mka")}?: "audio"
   val filename=fileName(t)+(if(same||t.source in setOf("Jamendo","UKRtone"))"mp3" else ext)
   val request=DownloadManager.Request(Uri.parse(url)).setTitle(t.title).setDescription(t.artist.ifBlank{"Sonora · "+t.license}).setAllowedOverMetered(!wifiOnly).setAllowedOverRoaming(true).addRequestHeader("User-Agent","MusicDay/0.5.15 (Android)").setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED).setDestinationInExternalFilesDir(c,Environment.DIRECTORY_MUSIC,filename)
