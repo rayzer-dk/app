@@ -41,6 +41,22 @@ internal static class SelfTest
             Check(rows.Count==1&&rows[0].Title=="Test song"&&rows[0].Page=="https://z3.fm/song/123","Z3 fixture");
             var uk=Providers.Parse("UKRtone","""<main><div><a href="/123-example/"><span>Test artist</span><span>Test song</span></a><span>3:21</span></div></main>""",new Uri("https://ukrtone.com/ukrainska-muzyka/"));
             Check(uk.Count==1&&uk[0].Artist=="Test artist","UKRtone fixture");
+            Check(!Radio.PublicAddress(System.Net.IPAddress.Parse("127.0.0.1"))&&!Radio.PublicAddress(System.Net.IPAddress.Parse("192.168.1.1"))&&!Radio.PublicAddress(System.Net.IPAddress.Parse("::1")),"Radio rejects private IP");
+            Check(Radio.PublicAddress(System.Net.IPAddress.Parse("8.8.8.8")),"Public IPv4");
+            var bytes=new byte[]{0,1,2,3,4,5,6,7};
+            System.Net.Http.HttpResponseMessage Range(long offset)
+            {
+                var response=new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.PartialContent);
+                response.Content=new System.Net.Http.ByteArrayContent(bytes[(int)offset..]);
+                response.Content.Headers.ContentRange=new System.Net.Http.Headers.ContentRangeHeaderValue(offset,bytes.Length-1,bytes.Length);
+                return response;
+            }
+            using(var stream=RangeMediaStream.Create(Range(0),(offset,ct)=>System.Threading.Tasks.Task.FromResult(Range(offset)),CancellationToken.None,true).GetAwaiter().GetResult())
+            {
+                Check(stream.CanSeek&&stream.Length==8,"Full range");
+                Check(stream.Seek(4,SeekOrigin.Begin)==4&&stream.ReadByte()==4,"Seek and read");
+                Check(stream.Seek(-1,SeekOrigin.End)==7&&stream.ReadByte()==7&&stream.ReadByte()==-1,"Seek end");
+            }
             Core.Initialize();
             using(var eq=new Equalizer()) { Check(eq.BandCount==10,"Equalizer bands"); Check(eq.SetAmp(3,0),"Equalizer band setting"); }
             wave=Path.Combine(Path.GetTempPath(),"sonora-"+Guid.NewGuid().ToString("N")+".wav");
@@ -62,7 +78,7 @@ internal static class SelfTest
             }
             var app=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};
             var window=new MainWindow(smokeTest:true);window.SmokeTestViews();
-            File.WriteAllText(report,"PASS: grant separation, MP3 signature, Z3/UKRtone parsing, LibVLC local WAV playback, equalizer, main/mini window and themes."+Environment.NewLine);
+            File.WriteAllText(report,"PASS: grant separation, MP3 signature, Z3/UKRtone parsing, LibVLC local WAV playback, equalizer, main/mini window and themes, safe radio and HTTP range seeking."+Environment.NewLine);
             return 0;
         }
         catch(Exception e){File.WriteAllText(report,"FAIL: "+e.GetType().Name+" "+e.Message);return 1;}
