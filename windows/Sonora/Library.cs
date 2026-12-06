@@ -39,7 +39,9 @@ public sealed class Library
     public float[] EqualizerBands {get;set;}=new float[10];
     public float EqualizerPreamp {get;set;}
     public bool GlobalHotkeys {get;set;}=true;
-    public bool MiniTopmost {get;set;} = true;
+    public bool MiniTopmost {get;set;} = false;
+    public bool MiniPositionLocked {get;set;}
+    public int MiniLayoutRevision {get;set;}
     public bool MainTopmost {get;set;}=false;
     public double? MiniLeft {get;set;}
     public double? MiniTop {get;set;}
@@ -49,7 +51,10 @@ public sealed class Library
     public static Library Load()
     {
         if(!File.Exists(FilePath)) return new();
-        try { return JsonSerializer.Deserialize<Library>(File.ReadAllText(FilePath)) ?? new(); }
+        try { var result=JsonSerializer.Deserialize<Library>(File.ReadAllText(FilePath)) ?? new();
+            // Old releases enabled topmost implicitly; turn it off once on upgrade.
+            if(result.MiniLayoutRevision<1){result.MiniTopmost=false;result.MainTopmost=false;result.MiniLayoutRevision=1;}
+            return result; }
         catch(JsonException) { return new(); }
         catch(IOException) { return new(); }
     }
