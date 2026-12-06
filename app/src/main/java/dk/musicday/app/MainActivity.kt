@@ -1084,6 +1084,13 @@ class MainActivity:AppCompatActivity(){
    setOnCheckedChangeListener{_,value->prefs.edit().putBoolean("replay_gain",value).apply()}
   }
   wide(c,replayGain,4)
+  val fade=com.google.android.material.materialswitch.MaterialSwitch(theme()).apply{
+   text="Плавные переходы между песнями"
+   setTextColor(fg);setPadding(dp(8),dp(6),dp(8),dp(6))
+   isChecked=prefs.getBoolean("track_fade",true)
+   setOnCheckedChangeListener{_,value->prefs.edit().putBoolean("track_fade",value).apply()}
+  }
+  wide(c,fade,4)
   choice(c,"Источники музыки",R.drawable.lucide_library){d.dismiss();sources()}
   choice(c,"Эквалайзер",R.drawable.lucide_settings){d.dismiss();equalizerDialog()}
  }
