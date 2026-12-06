@@ -60,9 +60,9 @@ internal static class Artwork
             mem.Position=0;var decoder=BitmapDecoder.Create(mem,BitmapCreateOptions.DelayCreation,BitmapCacheOption.None);
             var frame=decoder.Frames[0];if(frame.PixelWidth<=0||frame.PixelHeight<=0||frame.PixelWidth>4096||frame.PixelHeight>4096)return null;
             mem.Position=0;
-            var bitmap=new BitmapImage();bitmap.BeginInit();bitmap.CacheOption=BitmapCacheOption.OnLoad;bitmap.DecodePixelWidth=96;bitmap.StreamSource=mem;bitmap.EndInit();bitmap.Freeze();return bitmap;
+            var bitmap=new BitmapImage();bitmap.BeginInit();bitmap.CacheOption=BitmapCacheOption.OnLoad;if(frame.PixelWidth>=frame.PixelHeight)bitmap.DecodePixelWidth=96;else bitmap.DecodePixelHeight=96;bitmap.StreamSource=mem;bitmap.EndInit();bitmap.Freeze();return bitmap;
         }
-        catch(Exception e)when(e is IOException or HttpRequestException or OperationCanceledException or NotSupportedException or ArgumentException or InvalidOperationException or System.Runtime.InteropServices.COMException){return null;}
+        catch(Exception e)when(e is IOException or HttpRequestException or OperationCanceledException or NotSupportedException or ArgumentException or FormatException or InvalidOperationException or System.Runtime.InteropServices.COMException){return null;}
         finally{Slots.Release();}
     }
 }
@@ -86,7 +86,8 @@ public sealed class CoverView:Grid
     {
         var stamp=++generation;image.Source=null;image.Visibility=Visibility.Collapsed;placeholder.Visibility=Visibility.Visible;
         if(!IsLoaded)return;
-        var bitmap=await Artwork.Get(Address);
+        BitmapSource? bitmap;
+        try{bitmap=await Artwork.Get(Address);}catch(Exception){return;}
         if(stamp!=generation||!IsLoaded||bitmap==null)return;
         image.Source=bitmap;image.Visibility=Visibility.Visible;placeholder.Visibility=Visibility.Collapsed;
     }
