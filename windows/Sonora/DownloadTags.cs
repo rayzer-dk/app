@@ -1,0 +1,56 @@
+using System;
+using System.IO;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows.Media.Imaging;
+
+namespace Sonora;
+internal static class DownloadTags
+{
+    // Work on a second temporary copy. A tag failure never destroys the
+    // verified downloaded audio or replaces existing provider metadata.
+    internal static async Task<bool> Apply(string path,Track track,CancellationToken ct)
+    {
+        var copy=path+".tag.mp3";
+        try
+        {
+            ct.ThrowIfCancellationRequested();
+            using(var original=TagLib.File.Create(path,"taglib/mp3",TagLib.ReadStyle.Average))
+            {
+                var tag=original.Tag;
+                if((!string.IsNullOrWhiteSpace(tag.Title)||string.IsNullOrWhiteSpace(track.Title))&&
+                   (tag.Performers.Length>0||string.IsNullOrWhiteSpace(track.Artist))&&
+                   (!string.IsNullOrWhiteSpace(tag.Album)||string.IsNullOrWhiteSpace(track.Album))&&
+                   (tag.Pictures.Length>0||Artwork.Allowed(track.ArtworkUrl).Length==0))return true;
+            }
+            File.Copy(path,copy,true);
+            using(var file=TagLib.File.Create(copy))
+            {
+                var tag=file.Tag;
+                if(string.IsNullOrWhiteSpace(tag.Title)&&!string.IsNullOrWhiteSpace(track.Title))tag.Title=track.Title;
+                if(tag.Performers.Length==0&&!string.IsNullOrWhiteSpace(track.Artist))tag.Performers=new[]{track.Artist};
+                if(string.IsNullOrWhiteSpace(tag.Album)&&!string.IsNullOrWhiteSpace(track.Album))tag.Album=track.Album;
+                if(tag.Pictures.Length==0&&Artwork.Allowed(track.ArtworkUrl).Length>0)
+                {
+                    var image=await Artwork.Get(track.ArtworkUrl).WaitAsync(ct).ConfigureAwait(false);
+                    if(image!=null)
+                    {
+                        using var data=new MemoryStream();
+                        var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(image));encoder.Save(data);
+                        if(data.Length<=128_000)tag.Pictures=new TagLib.IPicture[]{new TagLib.Picture(new TagLib.ByteVector(data.ToArray())){MimeType="image/png",Type=TagLib.PictureType.FrontCover,Description="Обложка"}};
+                    }
+                }
+                ct.ThrowIfCancellationRequested();file.Save();
+            }
+            using(var check=TagLib.File.Create(copy))
+            {
+                if(check.Properties.Duration<=TimeSpan.Zero||string.IsNullOrWhiteSpace(check.Tag.Title)&&!string.IsNullOrWhiteSpace(track.Title))return false;
+            }
+            ct.ThrowIfCancellationRequested();
+            File.Move(copy,path,true);return true;
+        }
+        catch(OperationCanceledException)when(ct.IsCancellationRequested){throw;}
+        catch(Exception e)when(e is IOException or UnauthorizedAccessException or TagLib.CorruptFileException or TagLib.UnsupportedFormatException or ArgumentException or InvalidOperationException or NotSupportedException or System.Runtime.InteropServices.COMException){return false;}
+        finally{try{if(File.Exists(copy))File.Delete(copy);}catch(IOException){}catch(UnauthorizedAccessException){}}
+    }
+}
