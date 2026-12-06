@@ -36,7 +36,7 @@ internal static class LiveTest
                     {
                         try
                         {
-                            using var engine=new Playback();
+                            using var engine=new Playback(test:true);
                             await engine.Start(track,providers,limit.Token);
                             var until=DateTime.UtcNow.AddSeconds(12);
                             while(DateTime.UtcNow<until&&!limit.IsCancellationRequested)
