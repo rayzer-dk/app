@@ -4,7 +4,7 @@ internal static partial class Lucide
 {
     private static Dictionary<string,string> GroupC()=>new(){
         ["plus"]="M5 12h14 M12 5v14",
-        ["search"]="M3 11 A8 8 0 1 0 19 11 A8 8 0 1 0 3 11Z m21 21-4.3-4.3",
+        ["search"]="M3 11 A8 8 0 1 0 19 11 A8 8 0 1 0 3 11Z M21 21-4.3-4.3",
         ["list-filter"]="M3 6h18 M7 12h10 M10 18h4",
         ["refresh-cw"]="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8 M21 3v5h-5 M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16 M8 16H3v5",
         ["upload"]="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4 M17 8 12 3 7 8 M12 3L12 15",
