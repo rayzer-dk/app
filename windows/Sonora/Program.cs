@@ -150,9 +150,22 @@ internal static class SelfTest
                 Check(OpenRequests.Send(new[]{wave},pipeName).GetAwaiter().GetResult(),"Same-user Explorer IPC");
                 Check(received.Task.Wait(TimeSpan.FromSeconds(5))&&received.Task.Result.SequenceEqual(new[]{wave}),"Exact local path received");
             }
+            var mp3=wave+".mp3";
+            try
+            {
+                // Synthetic MPEG frame headers: test metadata round-trip, not decoder fidelity.
+                var frame=new byte[417];frame[0]=255;frame[1]=251;frame[2]=144;frame[3]=0;
+                using(var output=File.Create(mp3))for(int n=0;n<40;n++)output.Write(frame);
+                var metadata=new Track("tag-fixture","Соната","Виконавець","Fixture","",Album:"Альбом");
+                Check(DownloadTags.Apply(mp3,metadata,CancellationToken.None).GetAwaiter().GetResult(),"ID3 write");
+                using(var file=TagLib.File.Create(mp3))
+                    Check(file.Tag.Title==metadata.Title&&file.Tag.Performers.Contains(metadata.Artist)&&file.Tag.Album==metadata.Album,"ID3 Unicode round trip");
+                Check(DownloadTags.Apply(mp3,metadata with{Title="Do not overwrite"},CancellationToken.None).GetAwaiter().GetResult(),"Existing metadata retained");
+                using(var file=TagLib.File.Create(mp3))Check(file.Tag.Title==metadata.Title,"Existing title preserved");
+            }finally{if(File.Exists(mp3))File.Delete(mp3);}
             LucideGlyph.ValidateAll();
             var window=new MainWindow(smokeTest:true);window.SmokeTestViews();
-            File.WriteAllText(report,"PASS: grant separation, MP3 signature, Z3/UKRtone parsing, LibVLC local WAV playback, equalizer, main/mini window and themes, safe radio, HTTP range seeking, artwork URL validation, missing-track skip, offline fallback, all-unavailable stop interrupted-stream detection, Muzportal catalog, local M3U/M3U8 import/export, Lucide vectors, compact row templates and recursive local audio import and same-user Explorer IPC."+Environment.NewLine);
+            File.WriteAllText(report,"PASS: grant separation, MP3 signature, Z3/UKRtone parsing, LibVLC local WAV playback, equalizer, main/mini window and themes, safe radio, HTTP range seeking, artwork URL validation, missing-track skip, offline fallback, all-unavailable stop interrupted-stream detection, Muzportal catalog, local M3U/M3U8 import/export, Lucide vectors, compact row templates and recursive local audio import and same-user Explorer IPC, ID3 Unicode round-trip and preservation."+Environment.NewLine);
             return 0;
         }
         catch(Exception e){File.WriteAllText(report,"FAIL: "+e.GetType().Name+" "+e.Message);return 1;}
