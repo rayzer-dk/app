@@ -81,6 +81,12 @@ public sealed class MainWindow:Window
     private SpectrumView? mainSpectrum,miniSpectrum,largeSpectrum;
     private Window? spectrumWindow;
     private TextBlock? spectrumTitle;
+    private Window? trayPreview;
+    private SpectrumView? traySpectrum;
+    private TextBlock? trayPreviewTitle;
+    private Drawing.Point trayHoverPoint;
+    private readonly DispatcherTimer trayHoverTimer=new(){Interval=TimeSpan.FromMilliseconds(600)};
+    private readonly DispatcherTimer trayLeaveTimer=new(){Interval=TimeSpan.FromMilliseconds(150)};
     private readonly DispatcherTimer spectrumTimer=new(){Interval=TimeSpan.FromMilliseconds(85)};
     private readonly DispatcherTimer miniHoverTimer=new(){Interval=TimeSpan.FromMilliseconds(500)};
     private Track? miniInfoTrack;
@@ -118,6 +124,8 @@ public sealed class MainWindow:Window
         timer.Tick+=(_,_)=>UpdatePlayer();timer.Start();
         transitionTimer.Tick+=(_,_)=>CheckAutoTransition();
         spectrumTimer.Tick+=(_,_)=>RefreshSpectrum();
+        trayHoverTimer.Tick+=(_,_)=>{trayHoverTimer.Stop();if(!exiting&&library.MiniSpectrum&&Forms.Cursor.Position==trayHoverPoint)ShowTrayPreview();};
+        trayLeaveTimer.Tick+=(_,_)=>{var p=Forms.Cursor.Position;if(Math.Abs(p.X-trayHoverPoint.X)>20||Math.Abs(p.Y-trayHoverPoint.Y)>20)CloseTrayPreview();};
         volumeSaveTimer.Tick+=(_,_)=>{volumeSaveTimer.Stop();Persist();};
         downloadUiTimer.Tick+=(_,_)=>{downloadUiTimer.Stop();if(!exiting)RefreshDownloadProgress();};
         miniHoverTimer.Tick+=(_,_)=>{miniHoverTimer.Stop();if(!exiting&&mini&&IsMouseOver&&miniInfo!=null&&Content is FrameworkElement card&&card.ContextMenu?.IsOpen!=true){miniInfo.IsOpen=true;UpdateMiniInfo();}};
@@ -417,7 +425,7 @@ public sealed class MainWindow:Window
         Item("Визуализатор",ShowSpectrumWindow);
         Item("Мини-плеер",()=>{if(!mini)ToggleMini();else{Show();Activate();}});
         Item("Воспроизведение / пауза",TogglePlay);Item("Предыдущая",()=>Next(-1));Item("Следующая",()=>Next(1));Item("Загрузки",ShowDownloads);Item("Открыть папку загрузок",OpenDownloadFolder);Item("Выход",Exit);
-        tray.ContextMenuStrip=menu;tray.DoubleClick+=(_,_)=>Dispatcher.BeginInvoke(new Action(()=>{Show();Activate();}));
+        tray.ContextMenuStrip=menu;tray.MouseMove+=(_,_)=>{if(exiting||!library.MiniSpectrum||menu.Visible)return;trayHoverPoint=Forms.Cursor.Position;if(trayPreview==null){trayHoverTimer.Stop();trayHoverTimer.Start();}};tray.MouseDown+=(_,_)=>{trayHoverTimer.Stop();CloseTrayPreview();};menu.Opening+=(_,_)=>{trayHoverTimer.Stop();CloseTrayPreview();};tray.DoubleClick+=(_,_)=>Dispatcher.BeginInvoke(new Action(()=>{Show();Activate();}));
     }
     [System.Runtime.InteropServices.DllImport("user32.dll")]private static extern bool DestroyIcon(IntPtr hIcon);
     private void SelectSection(string name){RememberScroll();var wasRadio=source==Radio.Source;section=name;if(name=="Радио"){source=Radio.Source;query="";Build();if(!wasRadio)_=LoadCatalog(false);}else if(name=="Каталог"&&wasRadio){source="Z3.FM";query="";Build();_=LoadCatalog(false);}else Build();}
@@ -629,6 +637,25 @@ public sealed class MainWindow:Window
         }catch(Exception e){if(!exiting)SetStatus(SafeError(e));}
         finally{opening=false;playbackGate.Release();UpdatePlayer();}
     }
+    private void CloseTrayPreview()
+    {
+        trayLeaveTimer.Stop();trayPreview?.Close();
+    }
+    private void ShowTrayPreview()
+    {
+        if(trayPreview!=null||!SpectrumCapture.Supported)return;
+        var w=new Window{Width=300,Height=96,ShowInTaskbar=false,ShowActivated=false,Topmost=true,WindowStyle=WindowStyle.None,ResizeMode=ResizeMode.NoResize,Background=B("Panel"),Foreground=B("Fg"),WindowStartupLocation=WindowStartupLocation.Manual};
+        var stack=new StackPanel{Margin=new Thickness(10)};
+        trayPreviewTitle=Label(current?.Title??"Ничего не играет",13,false,true);trayPreviewTitle.TextTrimming=TextTrimming.CharacterEllipsis;stack.Children.Add(trayPreviewTitle);
+        traySpectrum=new SpectrumView{Height=45,Margin=new Thickness(0,5,0,0)};stack.Children.Add(traySpectrum);w.Content=stack;trayPreview=w;
+        w.Closed+=(_,_)=>{trayPreview=null;traySpectrum=null;trayPreviewTitle=null;trayLeaveTimer.Stop();RefreshSpectrum();};
+        var screen=Forms.Screen.FromPoint(trayHoverPoint).WorkingArea;
+        w.Show();
+        var transform=PresentationSource.FromVisual(w)?.CompositionTarget?.TransformFromDevice??Matrix.Identity;
+        var p=transform.Transform(new Point(trayHoverPoint.X,trayHoverPoint.Y));var lo=transform.Transform(new Point(screen.Left,screen.Top));var hi=transform.Transform(new Point(screen.Right,screen.Bottom));
+        w.Left=Math.Max(lo.X,Math.Min(p.X-150,hi.X-w.Width));w.Top=Math.Max(lo.Y,Math.Min(p.Y-w.Height-12,hi.Y-w.Height));
+        trayLeaveTimer.Start();RefreshSpectrum();
+    }
     private void ShowSpectrumWindow()
     {
         if(exiting||!SpectrumCapture.Supported)return;
@@ -651,6 +678,8 @@ public sealed class MainWindow:Window
         if(IsVisible){if(!mini&&mainSpectrum!=null)views.Add(mainSpectrum);if(mini&&miniSpectrum!=null&&miniInfo?.IsOpen==true)views.Add(miniSpectrum);}
         if(spectrumWindow?.IsVisible==true&&spectrumWindow.WindowState!=WindowState.Minimized&&largeSpectrum!=null)views.Add(largeSpectrum);
         if(spectrumTitle!=null)spectrumTitle.Text=current?.Title??"Ничего не играет";
+        if(trayPreview?.IsVisible==true&&traySpectrum!=null)views.Add(traySpectrum);
+        if(trayPreviewTitle!=null)trayPreviewTitle.Text=current?.Title??"Ничего не играет";
         if(exiting||views.Count==0||!SpectrumCapture.Supported){StopSpectrum();return;}
         if(!audio.Player.IsPlaying&&!opening){spectrumCapture?.Dispose();spectrumCapture=null;var empty=new float[SpectrumCapture.Bands];foreach(var view in views)view.Update(empty);if(!spectrumTimer.IsEnabled)spectrumTimer.Start();return;}
         spectrumCapture??=new SpectrumCapture();foreach(var view in views)view.Update(spectrumCapture.Levels);
@@ -1140,7 +1169,7 @@ public sealed class MainWindow:Window
     {
         if(exiting)return;Microsoft.Win32.SystemEvents.UserPreferenceChanged-=SystemThemeChanged;
         RememberMiniPosition();if(current!=null){library.LastTrack=current;library.LastQueue=queue.ToList();library.LastPosition=Math.Max(0,audio.Player.Time>0?audio.Player.Time:lastKnownPosition>0?lastKnownPosition:resumePosition);}
-        exiting=true;spectrumWindow?.Close();StopSpectrum();timer.Stop();transitionTimer.Stop();miniHoverTimer.Stop();volumeSaveTimer.Stop();downloadUiTimer.Stop();importCancel?.Cancel();reconnect?.Cancel();catalogCancel?.Cancel();playCancel?.Cancel();var downloads=activeDownloads.Values.Select(j=>j.Work).ToArray();CancelDownloads();
+        exiting=true;trayHoverTimer.Stop();CloseTrayPreview();spectrumWindow?.Close();StopSpectrum();timer.Stop();transitionTimer.Stop();miniHoverTimer.Stop();volumeSaveTimer.Stop();downloadUiTimer.Stop();importCancel?.Cancel();reconnect?.Cancel();catalogCancel?.Cancel();playCancel?.Cancel();var downloads=activeDownloads.Values.Select(j=>j.Work).ToArray();CancelDownloads();
         var h=new System.Windows.Interop.WindowInteropHelper(this).Handle;foreach(var id in registeredKeys)UnregisterHotKey(h,id);registeredKeys.Clear();hotkeySource?.RemoveHook(HotkeyMessage);
         Persist();try{mediaControls?.Dispose();}catch(System.Runtime.InteropServices.COMException){}mediaControls=null;tray.Visible=false;tray.Dispose();trayIcon?.Dispose();Hide();
         await Task.WhenAll(downloads);
