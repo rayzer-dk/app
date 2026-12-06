@@ -49,4 +49,28 @@ class UkrToneCatalogTest {
   val row=UkrToneCatalog.resolvePage(t,html,page)!!
   assertTrue(Rules.canSave(row));assertFalse(Rules.playable(row))
  }
+
+ @Test fun exactPublicCdnIsAllowedButForeignHostsAreNot(){
+  val html="""<section><h1>Test artist - Test song</h1><audio controls src="https://dlapi.ukrtone.com/uk/sample/fixture.mp3"></audio><a download href="https://dlapi.ukrtone.com/uk/sample/fixture.mp3">Скачати</a></section>"""
+  val row=UkrToneCatalog.resolvePage(t,html,page)!!
+  assertTrue(Rules.playable(row));assertTrue(Rules.canSave(row))
+  assertFalse(UkrToneCatalog.trackPage("https://dlapi.ukrtone.com/123-example/")!=null)
+  for(host in listOf("evil.example","dlapi.ukrtone.com.evil.example","other.ukrtone.com")){
+   assertNull(UkrToneCatalog.resolvePage(t,html.replace("dlapi.ukrtone.com",host),page))
+  }
+ }
+ @Test fun full206WithCombinedMimeIsAcceptedButPartialOrMarkupIsNot(){
+  assertEquals(6850890L,UkrToneCatalog.completeLength(206,"bytes 0-6850889/6850890",6850890L))
+  assertEquals(8751407L,UkrToneCatalog.completeLength(206,"bytes 0-8751406/8751407",8751407L))
+  assertEquals(120L,UkrToneCatalog.completeLength(200,null,120L))
+  assertNull(UkrToneCatalog.completeLength(206,"bytes 0-63/6850890",64))
+  assertNull(UkrToneCatalog.completeLength(206,"bytes 100-199/200",100))
+  assertNull(UkrToneCatalog.completeLength(206,"bytes 0-99/100",99))
+  assertNull(UkrToneCatalog.completeLength(403,null,100))
+  val mp3=byteArrayOf(255.toByte(),251.toByte(),144.toByte(),0)
+  assertTrue(UkrToneCatalog.attachmentMp3("audio/mpeg, application/octet-stream","attachment",mp3))
+  assertFalse(UkrToneCatalog.attachmentMp3("audio/mpeg, application/octet-stream",null,mp3))
+  assertFalse(UkrToneCatalog.attachmentMp3("audio/mpeg, text/html","attachment",mp3))
+  assertFalse(UkrToneCatalog.attachmentMp3("audio/mpeg, application/octet-stream","attachment","<html>refused</html>".toByteArray()))
+ }
 }
