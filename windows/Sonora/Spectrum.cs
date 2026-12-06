@@ -36,7 +36,7 @@ public sealed class SpectrumCapture : IDisposable
             var iid=typeof(CaptureClient).GUID;Check(client.GetService(ref iid,out var service));capture=(CaptureClient)service;
             using var ready=new AutoResetEvent(false);
             Check(client.SetEventHandle(ready.SafeWaitHandle.DangerousGetHandle()));Check(client.Start());state="";
-            var buffer=new short[32768];var fft=new SpectrumAnalysis();
+            var buffer=new short[32768];var fft=new SpectrumAnalysis();var publishClock=System.Diagnostics.Stopwatch.StartNew();
             var waits=new WaitHandle[]{stop.Token.WaitHandle,ready};
             while(!stop.IsCancellationRequested)
             {
@@ -49,7 +49,7 @@ public sealed class SpectrumCapture : IDisposable
                         int samples=checked((int)count*2);
                         if(samples<=buffer.Length){
                             if((flags&2)!=0)Array.Clear(buffer,0,samples);else Marshal.Copy(data,buffer,0,samples);
-                            if(fft.Add(buffer,samples))levels=fft.Result.ToArray();
+                            if(fft.Add(buffer,samples)&&publishClock.ElapsedMilliseconds>=40){levels=fft.Result.ToArray();publishClock.Restart();}
                         }
                     }finally{Check(capture.ReleaseBuffer(count));}
                     Check(capture.GetNextPacketSize(out frames));
@@ -186,7 +186,8 @@ internal sealed class SpectrumAnalysis
 internal sealed class SpectrumView:FrameworkElement
 {
     private float[] values=new float[SpectrumCapture.Bands];
-    internal void Update(float[] next){for(int i=0;i<values.Length;i++){var target=i<next.Length?next[i]:0;values[i]+=(target-values[i])*(target>values[i]?.70f:.35f);if(target==0&&values[i]<.005f)values[i]=0;}InvalidateVisual();}
+    internal void Clear(){if(values.Any(x=>x!=0)){Array.Clear(values);InvalidateVisual();}}
+    internal void Update(float[] next){bool changed=false;for(int i=0;i<values.Length;i++){var target=i<next.Length?next[i]:0;var old=values[i];values[i]+=(target-old)*(target>old?.70f:.35f);if(Math.Abs(target-values[i])<.005f)values[i]=target;changed|=Math.Abs(values[i]-old)>.001f;}if(changed)InvalidateVisual();}
     protected override void OnRender(DrawingContext dc)
     {
         var brush=TryFindResource("Accent") as Brush??Brushes.Teal;
