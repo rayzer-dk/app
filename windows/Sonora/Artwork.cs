@@ -31,7 +31,7 @@ internal static class Artwork
     }
     internal static Task<BitmapSource?> Get(string? address,int size=96)
     {
-        var url=Allowed(address);if(url.Length==0)return Task.FromResult<BitmapSource?>(null);
+        var url=address?.StartsWith("radio-logo:",StringComparison.Ordinal)==true?Radio.Logo(address[11..]):Allowed(address);if(url.Length==0)return Task.FromResult<BitmapSource?>(null);
         size=size>320?500:size>96?320:96;var key=url+"|"+size;
         lock(Gate)
         {
@@ -73,9 +73,9 @@ internal static class Artwork
         try
         {
             using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(10));
-            using var response=await Http.GetAsync(url,HttpCompletionOption.ResponseHeadersRead,timeout.Token).ConfigureAwait(false);
+            using var response=await (url.StartsWith("radio-logo:",StringComparison.Ordinal)?Radio.OpenLogo(url[11..],timeout.Token):Http.GetAsync(url,HttpCompletionOption.ResponseHeadersRead,timeout.Token)).ConfigureAwait(false);
             if(!response.IsSuccessStatusCode||response.Content.Headers.ContentLength is >1_000_000)return null;
-            if(response.Content.Headers.ContentType?.MediaType is not ("image/jpeg" or "image/png" or "image/webp"))return null;
+            if(response.Content.Headers.ContentType?.MediaType is not ("image/jpeg" or "image/png" or "image/webp" or "image/x-icon" or "image/vnd.microsoft.icon" or "image/gif"))return null;
             using var input=await response.Content.ReadAsStreamAsync(timeout.Token).ConfigureAwait(false);
             using var mem=new MemoryStream();var buf=new byte[16384];
             while(true){var n=await input.ReadAsync(buf,timeout.Token).ConfigureAwait(false);if(n==0)break;if(mem.Length+n>1_000_000)return null;mem.Write(buf,0,n);}
