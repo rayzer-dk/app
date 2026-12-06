@@ -36,6 +36,7 @@ internal static class SelfTest
     public static int Run(string report)
     {
         string? wave=null;
+        var transitionMetrics=new List<string>();
         try
         {
             void Check(bool ok,string name){if(!ok)throw new InvalidOperationException(name);}
@@ -174,6 +175,21 @@ internal static class SelfTest
                 Check(observed&&!ReferenceEquals(originalPlayer,engine.Player),"Two live decoder slots overlap");
                 Check(!engine.Overlapping&&!originalPlayer.IsPlaying&&engine.Player.IsPlaying,"Outgoing stream released after crossfade");
                 engine.Stop();
+                engine.CrossfadeMilliseconds=0;engine.FadeInMilliseconds=0;engine.FadeOutMilliseconds=0;
+                engine.Start(goodLocal,providers,CancellationToken.None).GetAwaiter().GetResult();
+                var following=goodLocal with{Id="prebuffer-local"};
+                var outgoing=engine.Player;
+                var ready=engine.PrepareLocal(following,providers,CancellationToken.None).GetAwaiter().GetResult();
+                Check(ready&&ReferenceEquals(engine.Player,outgoing)&&outgoing.IsPlaying,"Muted next local decoder prepared without interrupting current track");
+                var endDeadline=DateTime.UtcNow.AddSeconds(6);
+                while(outgoing.State!=VLCState.Ended&&DateTime.UtcNow<endDeadline)Thread.Sleep(10);
+                Check(outgoing.State==VLCState.Ended,"Local track ends naturally with prebuffer");
+                var transitionClock=System.Diagnostics.Stopwatch.StartNew();
+                engine.Start(following,providers,CancellationToken.None,seamless:true).GetAwaiter().GetResult();
+                transitionClock.Stop();
+                Check(!ReferenceEquals(outgoing,engine.Player)&&engine.Player.IsPlaying&&!engine.Overlapping,"Prepared local playback resumes without a crossfade");
+                transitionMetrics.Add($"Prebuffered local transition after observed end: {transitionClock.Elapsed.TotalMilliseconds:F1} ms (not sample-level audio gap)");
+                engine.Stop();
             }
             var app=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};
             var pipeName="SonoraTest-"+Guid.NewGuid().ToString("N");
@@ -216,7 +232,7 @@ internal static class SelfTest
             Array.Clear(pcm);fft.Add(pcm,pcm.Length);Check(fft.Result.All(x=>x==0),"Silent PCM spectrum");
             LucideGlyph.ValidateAll();
             using var perfProcess=System.Diagnostics.Process.GetCurrentProcess();
-            var perf=new List<string>();
+            var perf=new List<string>(transitionMetrics);
             var benchClock=System.Diagnostics.Stopwatch.StartNew();
             foreach(var count in new[]{10,50,200}){
                 var html=string.Concat(Enumerable.Range(1,count).Select(i=>"<div class='song song-xl' data-play='"+i+"'><span class='song-artist'>Artist</span><a class='song-name' href='/song/"+i+"'>Song "+i+"</a><span>3:10</span></div>"));
