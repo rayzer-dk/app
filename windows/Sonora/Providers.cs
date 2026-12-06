@@ -20,14 +20,14 @@ public sealed class Providers : IDisposable
     private const long MaxFile=64L*1024*1024;
     private readonly HttpClient http=new(new SocketsHttpHandler{AllowAutoRedirect=false,ConnectTimeout=TimeSpan.FromSeconds(10),AutomaticDecompression=DecompressionMethods.None,UseCookies=false}){Timeout=Timeout.InfiniteTimeSpan};
     private static bool Secure(Uri u)=>u.Scheme=="https"&&u.Port==443&&u.UserInfo.Length==0&&u.Fragment.Length==0&&u.AbsoluteUri.Length<=4096;
-    private static bool Host(string source,Uri u,bool media=false)=>Secure(u)&&source switch
+    private static bool Host(string source,Uri u,bool media=false)=>Secure(u)&&(source switch
     {
         "Z3.FM"=>u.Host is "z3.fm" or "m.z3.fm" or "www.z3.fm" || media&&u.Host=="dll.z3.fm",
         "Зайцев.NET"=>u.Host is "zaycev.net" or "www.zaycev.net" or "ru.zaycev.net" || media&&(u.Host=="dl.zaycev.net"||Regex.IsMatch(u.Host,@"^zaycev\.[a-z0-9-]{1,63}\.zerocdn\.com$")),
         "UKRtone"=>u.Host is "ukrtone.com" or "www.ukrtone.com" || media&&u.Host=="dlapi.ukrtone.com",
         "Easy Apps RU" or "Easy Apps UA"=>u.Host=="labs.easyapps.kz"||media&&u.Host=="eu.hitmotop.com",
         _=>false
-    };
+    });
     private static Uri? Link(Uri b,string raw,string source,bool media=false)=>Uri.TryCreate(b,raw,out var u)&&Host(source,u,media)?u:null;
     private static string Clean(string? v)=>Regex.Replace(HtmlEntity.DeEntitize(v??"").Trim(),@"\s+"," ");
     private static string Norm(string? v)=>Regex.Replace(Clean(v).ToLowerInvariant(),@"[^\p{L}\p{N}]","");
@@ -47,7 +47,7 @@ public sealed class Providers : IDisposable
         var current=start;var seen=new HashSet<string>();
         for(int i=0;i<6;i++)
         {
-            if(!Host(source,current,media)||!seen.Add(current.AbsoluteUri))throw new IOException("Недопустимый адрес или перенаправление");
+            if(!Host(source,current,media)||(media&&!MediaRoute(source,current))||!seen.Add(current.AbsoluteUri))throw new IOException("Недопустимый адрес или перенаправление");
             using var req=new HttpRequestMessage(method??HttpMethod.Get,current);
             req.Headers.UserAgent.ParseAdd("Sonora/0.1.0 (Windows)");
             req.Headers.Accept.ParseAdd(media?"audio/mpeg, application/octet-stream, */*":"*/*");
@@ -218,9 +218,9 @@ public sealed class Providers : IDisposable
     }
     private static bool IsAudio(HttpResponseMessage r,bool attachment)
     {
-        var mime=r.Content.Headers.ContentType?.MediaType?.ToLowerInvariant()??"";
+        var types=r.Content.Headers.TryGetValues("Content-Type",out var values)?values.SelectMany(x=>x.Split(',')).Select(x=>x.Split(';')[0].Trim().ToLowerInvariant()).ToArray():new[]{""};
         var file=r.Content.Headers.ContentDisposition?.DispositionType=="attachment";
-        return (!attachment||file)&&(mime is "audio/mpeg" or "audio/mp3" or "audio/x-mp3" or "application/octet-stream"||file&&(mime is "" or "application/force-download" or "application/download" or "application/x-download" or "audio/mpeg3"));
+        return (!attachment||file)&&types.All(mime=>mime is "audio/mpeg" or "audio/mp3" or "audio/x-mp3" or "application/octet-stream"||file&&(mime is "" or "application/force-download" or "application/download" or "application/x-download" or "audio/mpeg3"));
     }
     public static bool Mp3(byte[] a)=>a.Length>=10&&a[0]==73&&a[1]==68&&a[2]==51||a.Length>=4&&a[0]==255&&(a[1]&224)==224&&(a[1]&24)!=8&&(a[1]&6)==2&&(a[2]>>4) is >0 and <15&&(a[2]&12)!=12;
     public async Task<string> Download(Track t,string folder,IProgress<double> progress,CancellationToken ct)
