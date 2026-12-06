@@ -364,7 +364,13 @@ public sealed class Providers : IDisposable
         return (!attachment||file)&&types.All(mime=>mime is "audio/mpeg" or "audio/mp3" or "audio/x-mp3" or "application/octet-stream"||file&&(mime is "" or "application/force-download" or "application/download" or "application/x-download" or "audio/mpeg3"));
     }
     public static bool Mp3(byte[] a)=>a.Length>=10&&a[0]==73&&a[1]==68&&a[2]==51||a.Length>=4&&a[0]==255&&(a[1]&224)==224&&(a[1]&24)!=8&&(a[1]&6)==2&&(a[2]>>4) is >0 and <15&&(a[2]&12)!=12;
-    public Task<string> Download(Track t,string folder,IProgress<double> progress,CancellationToken ct)=>Task.Run(()=>DownloadCore(t,folder,progress,ct),ct);
+    public Task<string> Download(Track t,string folder,IProgress<double> progress,CancellationToken ct)=>Task.Run(async ()=>{
+        try{return await DownloadCore(t,folder,progress,ct).ConfigureAwait(false);}
+        catch(Exception e)when(!ct.IsCancellationRequested&&QueueNavigation.Transient(e)){
+            await Task.Delay(TimeSpan.FromMilliseconds(1000),ct).ConfigureAwait(false);
+            return await DownloadCore(t,folder,progress,ct).ConfigureAwait(false);
+        }
+    },ct);
     private async Task<string> DownloadCore(Track t,string folder,IProgress<double> progress,CancellationToken ct)
     {
         using var limit=CancellationTokenSource.CreateLinkedTokenSource(ct);limit.CancelAfter(TimeSpan.FromMinutes(3));ct=limit.Token;
