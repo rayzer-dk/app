@@ -42,17 +42,17 @@ public sealed class Providers : IDisposable
     private static string TextField(JsonElement e,string key)=>e.TryGetProperty(key,out var v)&&v.ValueKind is not JsonValueKind.Null and not JsonValueKind.Undefined?v.ToString():"";
     private static bool FalseField(JsonElement e,string key)=>e.TryGetProperty(key,out var v)&&v.ValueKind==JsonValueKind.False;
 
-    private async Task<HttpResponseMessage> Send(string source,Uri start,bool media,CancellationToken ct,HttpMethod? method=null,string? body=null,Uri? referer=null,bool range=false)
+    private async Task<HttpResponseMessage> Send(string source,Uri start,bool media,CancellationToken ct,HttpMethod? method=null,string? body=null,Uri? referer=null,bool range=false,long offset=0)
     {
         var current=start;var seen=new HashSet<string>();
         for(int i=0;i<6;i++)
         {
             if(!Host(source,current,media)||(media&&!MediaRoute(source,current))||!seen.Add(current.AbsoluteUri))throw new IOException("Недопустимый адрес или перенаправление");
             using var req=new HttpRequestMessage(method??HttpMethod.Get,current);
-            req.Headers.UserAgent.ParseAdd("Sonora/0.1.1 (Windows)");
+            req.Headers.UserAgent.ParseAdd("Sonora/0.1.2 (Windows)");
             req.Headers.Accept.ParseAdd(media?"audio/mpeg, application/octet-stream, */*":"*/*");
             if(referer!=null)req.Headers.Referrer=referer;
-            if(range)req.Headers.Range=new RangeHeaderValue(0,null);
+            if(range)req.Headers.Range=new RangeHeaderValue(offset,null);
             if(body!=null){req.Content=new StringContent(body,System.Text.Encoding.UTF8,"application/json");req.Headers.TryAddWithoutValidation("Origin","https://zaycev.net");}
             var res=await http.SendAsync(req,HttpCompletionOption.ResponseHeadersRead,ct);
             if((int)res.StatusCode is 301 or 302 or 303 or 307 or 308)
@@ -79,6 +79,7 @@ public sealed class Providers : IDisposable
     {
         if(page is <1 or >100)throw new IOException("Конец каталога");
         query=query.Trim();
+        if(source==Radio.Source)return await Radio.Catalog(query,page,ct);
         if(source.StartsWith("Easy Apps",StringComparison.Ordinal))
         {
             var uk=source.EndsWith("UA",StringComparison.Ordinal);
@@ -208,12 +209,14 @@ public sealed class Providers : IDisposable
         if(rows.Length!=1||!rows[0].TryGetProperty(download?"download":"streaming",out var v)||v.ValueKind!=JsonValueKind.String)return null;
         var key=v.GetString();return key!=null&&Regex.IsMatch(key,@"^[A-Za-z0-9_-]{1,128}$")?key:null;
     }
-    public async Task<HttpResponseMessage> OpenAudio(Track t,CancellationToken ct)
+    public async Task<HttpResponseMessage> OpenAudio(Track t,CancellationToken ct,long offset=0)
     {
         using var limit=CancellationTokenSource.CreateLinkedTokenSource(ct);limit.CancelAfter(TimeSpan.FromSeconds(60));
-        var uri=await Resolve(t,false,limit.Token);
-        var res=await Send(t.Source,uri,true,limit.Token,referer:new Uri(t.Page),range:true);
+        if(t.Source==Radio.Source){if(offset!=0)throw new IOException("Радио не поддерживает перемотку");return await Radio.Open(t,limit.Token);}
+        var uri=await Resolve(t,false,limit.Token).ConfigureAwait(false);
+        var res=await Send(t.Source,uri,true,limit.Token,referer:new Uri(t.Page),range:true,offset:offset).ConfigureAwait(false);
         if(!IsAudio(res,false)){res.Dispose();throw new IOException("Источник не вернул аудио");}
+        if(offset>0&&(res.StatusCode!=HttpStatusCode.PartialContent||res.Content.Headers.ContentRange?.From!=offset)){res.Dispose();throw new IOException("Сервер не поддерживает запрошенную перемотку");}
         return res;
     }
     private static bool IsAudio(HttpResponseMessage r,bool attachment)
@@ -226,6 +229,7 @@ public sealed class Providers : IDisposable
     public async Task<string> Download(Track t,string folder,IProgress<double> progress,CancellationToken ct)
     {
         using var limit=CancellationTokenSource.CreateLinkedTokenSource(ct);limit.CancelAfter(TimeSpan.FromMinutes(3));ct=limit.Token;
+        if(t.Source==Radio.Source)throw new IOException("Скачивание радиопотока не предусмотрено");
         var u=await Resolve(t,true,ct);using var r=await Send(t.Source,u,true,ct,referer:new Uri(t.Page),range:t.Source=="UKRtone");
         if(!IsAudio(r,t.Source is "Z3.FM" or "UKRtone"))throw new IOException("Сервер не предоставил разрешённый аудиофайл");
         var length=r.Content.Headers.ContentLength;
