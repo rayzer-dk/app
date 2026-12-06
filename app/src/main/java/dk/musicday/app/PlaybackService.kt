@@ -155,17 +155,7 @@ class PlaybackService:MediaLibraryService(){
  }
  // A downloaded file is matched by its original library ID, never by title.
  // Check only on the IO executor; do not open files on the player thread.
- private fun readableLocal(t:Track):Boolean{
-  if(!t.local)return false
-  val uri=android.net.Uri.parse(t.uri)
-  return runCatching{
-   when(uri.scheme){
-    "content"->contentResolver.openFileDescriptor(uri,"r")?.use{it.statSize!=0L}?:false
-    "file"->uri.path?.let{java.io.File(it).isFile&&java.io.File(it).length()>0}?:false
-    else->false
-   }
-  }.getOrDefault(false)
- }
+ private fun readableLocal(t:Track)=readableOffline(this,t)
  private fun preferredItem(t:Track,stored:Map<String,Track>):MediaItem?{
   val offline=stored[LibraryLinks.offlineId(t.id)]
   if(!t.local&&offline!=null&&readableLocal(offline))
@@ -324,7 +314,7 @@ class PlaybackService:MediaLibraryService(){
    }
    override fun onPlaybackResumption(session:MediaSession,controller:MediaSession.ControllerInfo):ListenableFuture<MediaSession.MediaItemsWithStartPosition> = task{
     val arr=org.json.JSONArray(resumePrefs.getString("queue","[]"));val oldIndex=resumePrefs.getInt("index",0);val ids=(0 until arr.length()).map{i->arr.optString(i)};val saved=itemsFor(ids);val tracks=ids.mapIndexedNotNull{i,id->saved[id]?.let{i to it}}
-    require(tracks.isNotEmpty()){ "Нет сохранённой очереди" };val index=tracks.indexOfFirst{it.first==oldIndex}.coerceAtLeast(0);val position=if(tracks[index].first==oldIndex)resumePrefs.getLong("position",0).coerceAtLeast(0)else 0L
+    require(tracks.isNotEmpty()){ "Нет сохранённой очереди" };val index=tracks.indexOfFirst{it.first>=oldIndex}.let{if(it<0)0 else it};val position=if(tracks[index].first==oldIndex)resumePrefs.getLong("position",0).coerceAtLeast(0)else 0L
     MediaSession.MediaItemsWithStartPosition(tracks.map{it.second},index,position)
    }
    override fun onAddMediaItems(session:MediaSession,controller:MediaSession.ControllerInfo,mediaItems:List<MediaItem>):ListenableFuture<List<MediaItem>> = task{
