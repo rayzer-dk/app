@@ -3,6 +3,7 @@ using System.IO;
 using System.Linq;
 using System.Collections.Generic;
 using System.Text.Json;
+using System.Threading.Tasks;
 
 namespace Sonora;
 public sealed record Track(string Id,string Title,string Artist,string Source,string Page,string Duration="",string LocalFile="",string ArtworkUrl="",string Album="")
@@ -20,6 +21,7 @@ public sealed class Library
     public Dictionary<string,List<Track>> Playlists {get;set;} = new();
     public int Volume {get;set;} = 75;
     public int ParallelDownloads {get;set;}=2;
+    public int CrossfadeMs {get;set;}=1800;
     public bool Light {get;set;}
     public bool SystemTheme {get;set;}=true;
     public bool CompactRows {get;set;}
@@ -58,24 +60,37 @@ public sealed class Library
         catch(JsonException) { return new(); }
         catch(IOException) { return new(); }
     }
-    public void Save()
+    private readonly object saveGate=new();
+    private Task saveTail=Task.CompletedTask;
+    public Task SaveAsync()
     {
-        Directory.CreateDirectory(DataFolder);
-        var tmp=FilePath+".tmp";
-        File.WriteAllText(tmp,JsonSerializer.Serialize(this,new JsonSerializerOptions{WriteIndented=true}));
-        File.Move(tmp,FilePath,true);
+        // Snapshot only on the owning UI thread. Disk writes are serialized
+        // on the worker so an earlier snapshot never replaces a newer one.
+        var snapshot=JsonSerializer.Serialize(this);
+        lock(saveGate)
+        {
+            var previous=saveTail;
+            return saveTail=Task.Run(async ()=>{
+                try{await previous.ConfigureAwait(false);}catch(IOException){}catch(UnauthorizedAccessException){}
+                Directory.CreateDirectory(DataFolder);
+                var tmp=FilePath+".tmp";
+                await File.WriteAllTextAsync(tmp,snapshot).ConfigureAwait(false);
+                File.Move(tmp,FilePath,true);
+            });
+        }
     }
+    public void Save()=>SaveAsync().GetAwaiter().GetResult();
     public bool IsFavorite(Track t)=>Favorites.Any(x=>x.Id==t.Id);
-    public void Toggle(Track t)
+    public void Toggle(Track t,bool save=true)
     {
         if(IsFavorite(t)) Favorites.RemoveAll(x=>x.Id==t.Id); else Favorites.Insert(0,t);
-        Save();
+        if(save)Save();
     }
-    public void Remember(Track t)
+    public void Remember(Track t,bool save=true)
     {
         History.RemoveAll(x=>x.Id==t.Id); History.Insert(0,t);
         if(History.Count>200)History.RemoveRange(200,History.Count-200);
-        Save();
+        if(save)Save();
     }
     public List<Track> AddLocalBatch(IEnumerable<string> paths)
     {
@@ -92,11 +107,11 @@ public sealed class Library
         }
         LocalTracks.InsertRange(0,additions);return selected;
     }
-    public void AddLocal(string path, Track? original=null)
+    public void AddLocal(string path, Track? original=null,bool save=true)
     {
         path=Path.GetFullPath(path);
         if(Downloads.Any(t=>t.LocalFile.Equals(path,StringComparison.OrdinalIgnoreCase)))return;
         Downloads.Insert(0,new Track(original?.Id??"local:"+path, original?.Title??Path.GetFileNameWithoutExtension(path), original?.Artist??"", "Локальный файл", "",original?.Duration??"",path,original?.ArtworkUrl??"",original?.Album??""));
-        Save();
+        if(save)Save();
     }
 }
