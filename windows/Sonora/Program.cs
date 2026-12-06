@@ -1,5 +1,7 @@
 using System;
 using System.IO;
+using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Windows;
 using LibVLCSharp.Shared;
@@ -36,6 +38,20 @@ internal static class SelfTest
             void Check(bool ok,string name){if(!ok)throw new InvalidOperationException(name);}
             Check(Providers.OperationKey("""{"tracks":[{"id":456,"streaming":"test-key","download":""}]}""","456",false)=="test-key","Playback grant");
             Check(Providers.OperationKey("""{"tracks":[{"id":456,"streaming":"test-key","download":false}]}""","456",true)==null,"Separate download denial");
+            var missing=new Track("gone","Unavailable","Test","Z3.FM","https://z3.fm/song/1");
+            var secondMissing=new Track("gone2","Unavailable 2","Test","Z3.FM","https://z3.fm/song/2");
+            var available=new Track("available","Available","Test","Z3.FM","https://z3.fm/song/3");
+            var queue=new[]{missing,secondMissing,available};
+            var skipped=new HashSet<string>{missing.Id};
+            Check(QueueNavigation.Next(queue,missing.Id,skipped)==secondMissing,"Advance past missing track");
+            skipped.Add(secondMissing.Id);
+            Check(QueueNavigation.Next(queue,missing.Id,skipped)==available,"Advance past multiple unavailable tracks");
+            Check(QueueNavigation.Next(queue,available.Id,skipped,shuffle:true)==available,"Shuffle ignores unavailable tracks");
+            Check(QueueNavigation.Next(queue,missing.Id,skipped,direction:-1)==available,"Previous skips missing tracks");
+            skipped.Add(available.Id);
+            Check(QueueNavigation.Next(queue,available.Id,skipped)==null&&QueueNavigation.Next(queue,available.Id,skipped,shuffle:true)==null,"All unavailable stops without infinite loop");
+            Check(!QueueNavigation.Transient(new ProviderHttpException(404))&&!QueueNavigation.Transient(new ProviderHttpException(410))&&!QueueNavigation.Transient(new ProviderHttpException(403))&&!QueueNavigation.Transient(new ProviderHttpException(429)),"Permanent denial or rate limit is not retried");
+            Check(QueueNavigation.Transient(new ProviderHttpException(503))&&QueueNavigation.Transient(new TimeoutException()),"Retry temporary failure");
             Check(Providers.Mp3(new byte[]{255,251,144,0}),"MP3 header");
             Check(!Providers.Mp3(System.Text.Encoding.UTF8.GetBytes("<html>refused</html>")),"Reject HTML");
             var rows=Providers.Parse("Z3.FM","""<div class="song song-xl"><span class="song-artist">Test artist</span><a class="song-name" href="/song/123">Test song</a><span>3:10</span></div>""",new Uri("https://z3.fm/"));
@@ -59,6 +75,13 @@ internal static class SelfTest
                 Check(stream.Seek(4,SeekOrigin.Begin)==4&&stream.ReadByte()==4,"Seek and read");
                 Check(stream.Seek(-1,SeekOrigin.End)==7&&stream.ReadByte()==7&&stream.ReadByte()==-1,"Seek end");
             }
+            using(var shortResponse=new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.OK))
+            {
+                shortResponse.Content=new System.Net.Http.ByteArrayContent(new byte[]{1,2});
+                shortResponse.Content.Headers.ContentLength=10;
+                using var truncated=RangeMediaStream.Create(shortResponse,(offset,ct)=>throw new InvalidOperationException(),CancellationToken.None,true).GetAwaiter().GetResult();
+                Check(truncated.ReadByte()==1&&truncated.ReadByte()==2&&truncated.ReadByte()==-1&&truncated.ReadFailed,"Detect truncated HTTP audio");
+            }
             Core.Initialize();
             using(var eq=new Equalizer()) { Check(eq.BandCount==10,"Equalizer bands"); Check(eq.SetAmp(3,0),"Equalizer band setting"); }
             wave=Path.Combine(Path.GetTempPath(),"sonora-"+Guid.NewGuid().ToString("N")+".wav");
@@ -69,18 +92,27 @@ internal static class SelfTest
                 Four("RIFF");w.Write(36+data);Four("WAVE");Four("fmt ");w.Write(16);w.Write((short)1);w.Write((short)1);w.Write(rate);w.Write(rate*2);w.Write((short)2);w.Write((short)16);Four("data");w.Write(data);
                 for(int i=0;i<samples;i++)w.Write((short)(Math.Sin(i*2*Math.PI*440/rate)*1000));
             }
-            using(var vlc=new LibVLC("--no-video","--aout=dummy"))
-            using(var player=new MediaPlayer(vlc))
-            using(var media=new Media(vlc,new Uri(wave)))
+            using(var providers=new Providers())
+            using(var engine=new Playback(test:true))
             {
-                Check(player.Play(media),"Native playback start");
+                var goneLocal=new Track("missing-file","Missing file","","Локальный файл","",LocalFile:wave+".missing");
+                var goodLocal=new Track(available.Id,available.Title,available.Artist,"Локальный файл","",LocalFile:wave);
+                Check(QueueNavigation.PreferOffline(available,new[]{goneLocal,goodLocal})==goodLocal,"Use existing downloaded copy");
+                Check(QueueNavigation.PreferOffline(available,new[]{goneLocal})==available,"Do not select unrelated missing file");
+                bool rejected=false;
+                try{engine.Start(goneLocal,providers,CancellationToken.None).GetAwaiter().GetResult();}
+                catch(IOException){rejected=true;}
+                Check(rejected,"Missing local file rejected");
+                var next=QueueNavigation.Next(new[]{goneLocal,goodLocal},goneLocal.Id,new HashSet<string>{goneLocal.Id});
+                Check(next==goodLocal,"Missing local file advances to playable file");
+                engine.Start(next!,providers,CancellationToken.None).GetAwaiter().GetResult();
                 var until=DateTime.UtcNow.AddSeconds(12);bool played=false;
-                while(DateTime.UtcNow<until){if(player.Time>=500){played=true;break;}Thread.Sleep(50);}
-                player.Stop();Check(played,"Native WAV playback clock");
+                while(DateTime.UtcNow<until){if(engine.Player.Time>=500){played=true;break;}Thread.Sleep(50);}
+                engine.Stop();Check(played,"Native WAV playback after skipping missing file");
             }
             var app=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};
             var window=new MainWindow(smokeTest:true);window.SmokeTestViews();
-            File.WriteAllText(report,"PASS: grant separation, MP3 signature, Z3/UKRtone parsing, LibVLC local WAV playback, equalizer, main/mini window and themes, safe radio, HTTP range seeking and artwork URL validation."+Environment.NewLine);
+            File.WriteAllText(report,"PASS: grant separation, MP3 signature, Z3/UKRtone parsing, LibVLC local WAV playback, equalizer, main/mini window and themes, safe radio, HTTP range seeking, artwork URL validation, missing-track skip, offline fallback, all-unavailable stop and interrupted-stream detection."+Environment.NewLine);
             return 0;
         }
         catch(Exception e){File.WriteAllText(report,"FAIL: "+e.GetType().Name+" "+e.Message);return 1;}
