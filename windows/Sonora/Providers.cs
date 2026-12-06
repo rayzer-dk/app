@@ -61,7 +61,7 @@ public sealed class Providers : IDisposable
                 if(next==null||body!=null)throw new IOException("Неожиданное перенаправление");
                 current=next.IsAbsoluteUri?next:new Uri(current,next);continue;
             }
-            if(!res.IsSuccessStatusCode){var code=(int)res.StatusCode;res.Dispose();throw new IOException("Источник вернул HTTP "+code);}
+            if(!res.IsSuccessStatusCode){var code=(int)res.StatusCode;res.Dispose();throw new ProviderHttpException(code);}
             return res;
         }
         throw new IOException("Слишком много перенаправлений");
