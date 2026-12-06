@@ -17,7 +17,7 @@ import java.util.concurrent.TimeUnit
 internal object ZaycevPublicAudio {
  private const val BASIS="zaycev-public-web-v1"
  private const val ROOT="https://zaycev.net"
- private val mediaHosts=setOf("dl.zaycev.net","zaycev.cdn.zerocdn.com","zaycev.midgard.zerocdn.com")
+ internal fun mediaHost(host:String):Boolean=host=="dl.zaycev.net"||host.matches(Regex("zaycev\\.[a-z0-9-]{1,63}\\.zerocdn\\.com"))
  private val client=OkHttpClient.Builder().connectTimeout(6,TimeUnit.SECONDS).readTimeout(10,TimeUnit.SECONDS)
   .callTimeout(15,TimeUnit.SECONDS).followRedirects(false).followSslRedirects(false).build()
  internal fun recording(raw:String):HttpUrl?=raw.toHttpUrlOrNull()?.takeIf{
@@ -30,14 +30,13 @@ internal object ZaycevPublicAudio {
  fun playable(t:Track)=t.playbackBasis==BASIS&&page(t)?.toString()==t.uri
  fun canCheck(t:Track)=!t.local&&page(t)!=null
  internal fun media(raw:String):HttpUrl?=raw.toHttpUrlOrNull()?.takeIf{
-  it.isHttps&&it.port==443&&it.host in mediaHosts&&it.username.isEmpty()&&it.password.isEmpty()&&
+  it.isHttps&&it.port==443&&mediaHost(it.host)&&it.username.isEmpty()&&it.password.isEmpty()&&
    it.fragment==null&&raw.length<=4096
  }
  internal fun operationKey(body:String,trackId:String,download:Boolean):String? {
   val tracks=JSONObject(body).optJSONArray("tracks")?:return null
-  if(tracks.length()!=1)return null
-  val obj=tracks.optJSONObject(0)?:return null
-  if(obj.optString("id")!=trackId)return null
+  if(tracks.length() !in 1..100)return null
+  val obj=(0 until tracks.length()).mapNotNull{tracks.optJSONObject(it)}.filter{it.optString("id")==trackId}.singleOrNull()?:return null
   // Empty fields are a refusal; never substitute streaming for download.
   if(obj.opt(if(download)"download" else "streaming") !is String)return null
   val key=obj.optString(if(download)"download" else "streaming")
@@ -90,7 +89,7 @@ internal object ZaycevPublicAudio {
   val target=freshUrl(p,true)?:throw IOException("Зайцев.NET: скачивание не разрешено")
   val request=Request.Builder().url(target).header("Accept","audio/mpeg,application/octet-stream")
    .header("User-Agent","Sonora (Android)").header("Referer",ROOT+"/").build()
-  return CatalogRedirect.execute(client.newBuilder().callTimeout(120,TimeUnit.SECONDS).build(),request,mediaHosts).use{r->
+  return PublicProviderMedia.client.newBuilder().callTimeout(120,TimeUnit.SECONDS).build().newCall(request).execute().use{r->
    if(!r.isSuccessful)throw CatalogHttp(r.code,AudiusNetwork.retryAfter(r.header("Retry-After")))
    if(r.code!=200||r.header("Content-Range")!=null)throw IOException("Зайцев.NET: неполный файл")
    val b=r.body?:throw IOException("Зайцев.NET: пустой файл")
