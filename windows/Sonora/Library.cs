@@ -16,8 +16,6 @@ public sealed class Library
     public List<Track> Favorites {get;set;} = new();
     public List<Track> Downloads {get;set;} = new();
     public List<Track> LocalTracks {get;set;} = new();
-    public double UiScale {get;set;}=1;
-    public bool MiniHideActions {get;set;}=false;
     public List<Track> History {get;set;} = new();
     public Dictionary<string,List<Track>> Playlists {get;set;} = new();
     public int Volume {get;set;} = 75;
