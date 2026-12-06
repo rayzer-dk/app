@@ -3,6 +3,7 @@ using System.IO;
 using System.Net.Http;
 using System.Linq;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
@@ -386,7 +387,9 @@ public sealed class MainWindow:Window
     internal void SmokeTestViews()
     {
         catalog.Add(new Track("fixture","Test song","Test artist","Z3.FM","https://z3.fm/song/123"));RefreshRows();
-        if(list?.ItemTemplate.LoadContent() is not Grid)throw new InvalidOperationException("Catalog row template");
+        if(list?.ItemTemplate.LoadContent() is not Grid template)throw new InvalidOperationException("Catalog row template");
+        if(!Descendants<TextBlock>(template).Any(t=>Equals(t.Tag,"artist-search")&&t.HorizontalAlignment==HorizontalAlignment.Left))throw new InvalidOperationException("Artist search hit area");
+        if(!RadioCountries().Any(c=>c.Value=="DK")||!RadioCountries().Any(c=>c.Value=="UA")||RadioCountries().Length<100)throw new InvalidOperationException("Country selector");
         Measure(new Size(1100,720));Arrange(new Rect(0,0,1100,720));UpdateLayout();
         mini=true;Build();Measure(new Size(400,49));Arrange(new Rect(0,0,400,49));UpdateLayout();
         if(nowCover!=null||nowTitle!=null||miniInfo==null||miniInfoCover==null||Content is not Border card||card.ContextMenu?.Items.OfType<MenuItem>().Count(x=>x.IsCheckable)!=2)throw new InvalidOperationException("Compact hover mini player / pin controls");
@@ -487,7 +490,7 @@ public sealed class MainWindow:Window
     {
         if(list==null)return;var target=list;var id=(target.SelectedItem as Track)?.Id;var offset=Child<ScrollViewer>(target)?.VerticalOffset??0;
         if(target.ItemsSource==null&&scrollPositions.TryGetValue(ScrollKey(),out var saved)){id=saved.Id;offset=saved.Offset;}
-        var rows=Rows();target.ItemsSource=rows.ToList();target.SelectedItem=rows.FirstOrDefault(t=>t.Id==id);
+        var rows=Rows();target.ItemsSource=new ObservableCollection<Track>(rows);target.SelectedItem=rows.FirstOrDefault(t=>t.Id==id);
         Dispatcher.BeginInvoke(DispatcherPriority.Loaded,new Action(()=>{if(!exiting&&list==target){Child<ScrollViewer>(target)?.ScrollToVerticalOffset(offset);UpdateVisibleRows();}}));
     }
     private void SetStatus(string text){status=text;if(statusText!=null)statusText.Text=text;}
@@ -510,7 +513,7 @@ public sealed class MainWindow:Window
             else rows=await providers.Catalog(selectedSource,q,requested,cts.Token,refresh,library.RadioCountry,library.RadioLanguage,library.RadioGenre);
             if(cts.IsCancellationRequested||exiting||catalogCancel!=cts)return;
             if(!more)catalog.Clear();
-            var known=catalog.Select(x=>x.Id).ToHashSet();var added=rows.Where(t=>known.Add(t.Id)).ToList();catalog.AddRange(added);page=requested;endOfCatalog=more&&added.Count==0&&failed==0&&q.Length==0;RefreshRows();
+            var known=catalog.Select(x=>x.Id).ToHashSet();var added=rows.Where(t=>known.Add(t.Id)).ToList();catalog.AddRange(added);page=requested;endOfCatalog=more&&added.Count==0&&failed==0&&q.Length==0;if(more&&(section is "Каталог" or "Радио")&&list?.ItemsSource is ObservableCollection<Track> visible){foreach(var track in added)visible.Add(track);UpdateVisibleRows();}else RefreshRows();
             if(pendingScrollKey==ScrollKey()&&scrollPositions.TryGetValue(pendingScrollKey,out var saved)){var view=list;Dispatcher.BeginInvoke(DispatcherPriority.Loaded,new Action(()=>{if(view!=null&&list==view){Child<ScrollViewer>(view)?.ScrollToVerticalOffset(saved.Offset);view.SelectedItem=catalog.FirstOrDefault(t=>t.Id==saved.Id);}}));}pendingScrollKey=null;
             var stale=selectedSource==Providers.AllSources?library.SearchSources.Any(x=>providers.IsStaleCatalog(x,q,requested)):providers.IsStaleCatalog(selectedSource,q,requested);
             SetStatus(catalog.Count+" композиций · "+selectedSource+(stale?" · сохранённый каталог, временно нет связи":"")+(failed>0?" · недоступно источников: "+failed:"")+(q.Length>0&&selectedSource is "UKRtone" or "Зайцев.NET" or "Easy Apps UA" or "Музпортал" or Providers.AllSources?" · часть поиска по страницам каталога":""));
@@ -689,7 +692,7 @@ public sealed class MainWindow:Window
         if(trayPreview?.IsVisible==true&&traySpectrum!=null)views.Add(traySpectrum);
         if(trayPreviewTitle!=null)trayPreviewTitle.Text=current?.Title??"Ничего не играет";
         if(exiting||views.Count==0||!SpectrumCapture.Supported){StopSpectrum();return;}
-        if(!audio.Player.IsPlaying&&!opening){StopSpectrum();var empty=new float[SpectrumCapture.Bands];foreach(var view in views)view.Update(empty);return;}
+        if(opening||!audio.Player.IsPlaying){StopSpectrum();var empty=new float[SpectrumCapture.Bands];foreach(var view in views)view.Update(empty);return;}
         spectrumCapture??=new SpectrumCapture();foreach(var view in views)view.Update(spectrumCapture.Levels);
         if(!spectrumTimer.IsEnabled)spectrumTimer.Start();
     }
@@ -773,13 +776,13 @@ public sealed class MainWindow:Window
     {
         if(exiting)return;
         UpdateMiniInfo();
-        if(opening)return;
-        UpdateMediaControls();
-        if(audio.Player.IsPlaying&&audio.Player.Time>=0)Interlocked.Exchange(ref lastKnownPosition,audio.Player.Time);
-        if(nowCover!=null){var local=playingFile?.LocalFile??current?.LocalFile??"";if(nowCover.LocalFile!=local)nowCover.LocalFile=local;if(nowCover.Address!=(current?.ArtworkUrl??""))nowCover.Address=current?.ArtworkUrl??"";}
-        RefreshSpectrum();
         if(nowTitle!=null)nowTitle.Text=current?.Title??"Ничего не играет";
         if(nowArtist!=null)nowArtist.Text=current?.Artist??"Выберите композицию";
+        if(nowCover!=null){var local=playingFile?.LocalFile??current?.LocalFile??"";if(nowCover.LocalFile!=local)nowCover.LocalFile=local;if(nowCover.Address!=(current?.ArtworkUrl??""))nowCover.Address=current?.ArtworkUrl??"";}
+        if(opening){if(time!=null)time.Text="…";return;}
+        UpdateMediaControls();
+        if(audio.Player.IsPlaying&&audio.Player.Time>=0)Interlocked.Exchange(ref lastKnownPosition,audio.Player.Time);
+        RefreshSpectrum();
         if(miniPlayGlyph!=null){var playing=audio.Player.IsPlaying;if(miniPlaying!=playing){miniPlayGlyph.Icon=playing?"pause":"play";miniPlaying=playing;}}else if(playButton!=null)playButton.Content=audio.Player.IsPlaying?"Ⅱ":"▶";
         if(heart!=null){var favorite=current!=null&&library.IsFavorite(current);if(miniHeartGlyph!=null){miniHeartGlyph.Filled=favorite;miniHeartGlyph.Foreground=B(favorite?"Accent":"Fg");}else heart.Content=favorite?"♥":"♡";heart.IsEnabled=current!=null;heart.Foreground=B(favorite?"Accent":"Fg");}
         if(downloadButton!=null){downloadButton.IsEnabled=current!=null&&!current.Local&&Providers.SupportsDownload(current.Source)&&!pendingIds.Contains(current.Id);if(current!=null&&pendingIds.Contains(current.Id))downloadButton.ToolTip=activeDownloads.TryGetValue(current.Id,out var job)&&job.Percent>=0?"Скачивание: "+job.Percent+"%":"В очереди / подключение";else downloadButton.ToolTip="Скачать";}
@@ -876,7 +879,9 @@ public sealed class MainWindow:Window
         foreach(var job in activeDownloads.Values.ToArray())job.Cancel.Cancel();
         RefreshDownloadProgress();UpdateVisibleRows();UpdatePlayer();SetStatus("Загрузки отменены");
     }
-    private static (string Label,string Value)[] RadioCountries()
+    private static readonly Lazy<(string Label,string Value)[]> CountryOptions=new(BuildRadioCountries);
+    private static (string Label,string Value)[] RadioCountries()=>CountryOptions.Value;
+    private static (string Label,string Value)[] BuildRadioCountries()
     {
         var common=new[]{("Все страны",""),("Украина","UA"),("Дания","DK"),("Германия","DE"),("Польша","PL"),("Великобритания","GB"),("США","US"),("Россия","RU"),("Франция","FR"),("Швеция","SE")};
         var extra=System.Globalization.CultureInfo.GetCultures(System.Globalization.CultureTypes.SpecificCultures).Select(c=>new System.Globalization.RegionInfo(c.Name)).Where(r=>r.TwoLetterISORegionName.Length==2).GroupBy(r=>r.TwoLetterISORegionName).Select(g=>g.First()).Where(r=>!common.Any(c=>c.Item2==r.TwoLetterISORegionName)).OrderBy(r=>r.DisplayName).Select(r=>(r.DisplayName,r.TwoLetterISORegionName));
@@ -1048,7 +1053,7 @@ public sealed class MainWindow:Window
         if(string.IsNullOrWhiteSpace(track.Artist)||track.Source==Radio.Source)return;
         RememberScroll();
         if(mini)ToggleMini();
-        section="Каталог";source=Providers.Names.Contains(track.Source)?track.Source:Providers.AllSources;query=track.Artist.Trim();pendingScrollKey=ScrollKey();Build();_=LoadCatalog(false);
+        var nextSource=Providers.Names.Contains(track.Source)?track.Source:Providers.AllSources;var rebuild=section!="Каталог"||source!=nextSource;section="Каталог";source=nextSource;query=track.Artist.Trim();pendingScrollKey=ScrollKey();if(rebuild)Build();else if(search!=null)search.Text=query;_=LoadCatalog(false);
     }
     private void ShowTrackInfo(Track track)
     {
