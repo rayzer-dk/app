@@ -52,7 +52,7 @@ public sealed class Providers : IDisposable
             if(!Host(source,current,media)||(media&&!MediaRoute(source,current))||!seen.Add(current.AbsoluteUri))throw new IOException("Недопустимый адрес или перенаправление");
             using var req=new HttpRequestMessage(method??HttpMethod.Get,current);
             req.Headers.UserAgent.ParseAdd("Sonora/0.2.4 (Windows)");
-            req.Headers.Accept.ParseAdd(media?"audio/mpeg, application/octet-stream, */*":current.AbsolutePath.StartsWith("/api/external/track/download/",StringComparison.Ordinal)?"text/plain":current.AbsolutePath.Contains("/api/")?"application/json":"text/html, application/json, */*");
+            req.Headers.Accept.ParseAdd(media?"audio/mpeg, application/octet-stream, */*":current.AbsolutePath.StartsWith("/api/external/track/download/",StringComparison.Ordinal)?"text/plain":current.AbsolutePath.Contains("/api/")||source.StartsWith("Easy Apps",StringComparison.Ordinal)?"application/json":source is "Z3.FM" or "UKRtone"?"text/html":"text/html, application/json, */*");
             if(referer!=null)req.Headers.Referrer=referer;
             if(range)req.Headers.Range=new RangeHeaderValue(offset,null);
             if(body!=null){req.Content=new StringContent(body,System.Text.Encoding.UTF8,"application/json");req.Headers.TryAddWithoutValidation("Origin","https://zaycev.net");}
@@ -131,6 +131,7 @@ public sealed class Providers : IDisposable
             var (mobile,mobileUrl)=await GetText(source,alternate,ct);
             parsed=Parse(source,mobile,mobileUrl);
         }
+        if(parsed.Count==0&&source=="UKRtone")throw new IOException("UKRtone: не распознаны карточки каталога");
         return parsed.Where(t=>source=="Z3.FM"||Matches(t,query)).ToList();
     }
     private static bool Matches(Track t,string q)=>q.Split(' ',StringSplitOptions.RemoveEmptyEntries).All(x=>(t.Title+" "+t.Artist+" "+t.Album).Contains(x,StringComparison.CurrentCultureIgnoreCase));
@@ -166,10 +167,10 @@ public sealed class Providers : IDisposable
             var row=a.Ancestors().Take(6).FirstOrDefault(n=>Text(n).Length<=1000&&Regex.IsMatch(Text(n),@"\b\d{1,3}:[0-5]\d\b")&&Nodes(n,".//a[@href]").Select(x=>Link(actual,Attr(x,"href"),source)).Where(u=>u!=null&&IsPage(source,u)).Select(u=>u!.AbsolutePath).Distinct().Count()==1);
             if(row==null)continue;
             var artist=Text(row.SelectSingleNode(".//*[@itemprop='byArtist' or "+Cl("song-artist")+" or "+Cl("track-artist")+" or "+Cl("artist-name")+"]"));
-            var title=source=="UKRtone"?Text(row.SelectSingleNode(".//*[@itemprop='name' or "+Cl("track-title")+" or "+Cl("song-title")+"]")):Text(a);
+            var title=source=="UKRtone"?Text(row.SelectSingleNode(".//*[@itemprop='name' or "+Cl("track-title")+" or "+Cl("song-title")+" or "+Cl("track-name")+" or "+Cl("song-name")+"]")):Text(a);
             if(source=="UKRtone"&&(artist.Length==0||title.Length==0))
             {
-                var labels=a.ChildNodes.Where(n=>n.NodeType==HtmlNodeType.Element).Select(Text).Where(x=>x.Length>0).Distinct().ToArray();
+                var labels=a.ChildNodes.Where(n=>n.NodeType==HtmlNodeType.Element).Select(Text).Where(x=>x.Length>0&&!Regex.IsMatch(x,@"^\d{1,3}:[0-5]\d$")).Distinct().ToArray();
                 var pair=Regex.Split(Text(a),@"\s+[—–-]\s+",RegexOptions.None,TimeSpan.FromSeconds(1));
                 if(pair.Length==2){artist=pair[0];title=pair[1];}
                 else if(labels.Length==2){artist=labels[0];title=labels[1];}
