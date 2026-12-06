@@ -82,22 +82,51 @@ public sealed class Providers : IDisposable
         return (encoding.GetString(mem.ToArray()).TrimStart('\uFEFF'),res.RequestMessage!.RequestUri!);
     }
     private readonly object cacheLock=new();
+    private sealed record SavedCatalog(DateTime At,List<Track> Rows);
+    private readonly HashSet<(string Source,string Query,int Page)> staleCatalogs=new();
+    internal bool IsStaleCatalog(string source,string query,int page){lock(cacheLock)return staleCatalogs.Contains((source,query.Trim(),page));}
+    private static string CatalogFile((string Source,string Query,int Page) key)
+    {
+        var hash=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new[]{key.Source,key.Query,key.Page.ToString(System.Globalization.CultureInfo.InvariantCulture)}))));
+        return Path.Combine(Library.DataFolder,"catalog-cache",hash+".json");
+    }
+    private static SavedCatalog? ReadSaved((string Source,string Query,int Page) key)
+    {
+        try{var path=CatalogFile(key);if(!File.Exists(path)||new FileInfo(path).Length>2_000_000)return null;
+            var saved=JsonSerializer.Deserialize<SavedCatalog>(File.ReadAllText(path));
+            return saved!=null&&DateTime.UtcNow-saved.At<=TimeSpan.FromDays(7)&&saved.At<=DateTime.UtcNow&&saved.Rows.Count<=500?saved:null;
+        }catch(Exception e)when(e is IOException or UnauthorizedAccessException or JsonException){return null;}
+    }
+    private static readonly object diskGate=new();
+    private static void SaveCatalog((string Source,string Query,int Page) key,List<Track> rows)
+    {
+        lock(diskGate)try{
+            var path=CatalogFile(key);var folder=Path.GetDirectoryName(path)!;Directory.CreateDirectory(folder);
+            var tmp=path+".tmp";File.WriteAllText(tmp,JsonSerializer.Serialize(new SavedCatalog(DateTime.UtcNow,rows)));File.Move(tmp,path,true);
+            foreach(var old in new DirectoryInfo(folder).EnumerateFiles("*.json").OrderByDescending(f=>f.LastWriteTimeUtc).Skip(24))old.Delete();
+        }catch(Exception e)when(e is IOException or UnauthorizedAccessException){}
+    }
     private readonly Dictionary<(string Source,string Query,int Page),(DateTime At,List<Track> Rows)> catalogCache=new();
     public async Task<List<Track>> Catalog(string source,string query,int page,CancellationToken ct,bool refresh=false,string country="",string language="",string genre="")
     {
         var key=(source,query.Trim()+(source==Radio.Source?"\u001f"+country+"\u001f"+language+"\u001f"+genre:""),page);ct.ThrowIfCancellationRequested();
-        lock(cacheLock){if(!refresh&&catalogCache.TryGetValue(key,out var cached)&&DateTime.UtcNow-cached.At<TimeSpan.FromMinutes(3))return new(cached.Rows);}
+        lock(cacheLock){staleCatalogs.Remove(key);if(!refresh&&catalogCache.TryGetValue(key,out var cached)&&DateTime.UtcNow-cached.At<TimeSpan.FromMinutes(3))return new(cached.Rows);}
+        var persistent=source!=Radio.Source;
+        var previous=persistent&&!refresh?await Task.Run(()=>ReadSaved(key),ct).ConfigureAwait(false):null;
+        if(previous!=null&&DateTime.UtcNow-previous.At<TimeSpan.FromMinutes(3))return new(previous.Rows);
         List<Track> rows;
-        // Retry only transient transport failures for read-only catalog requests.
-        // Explicit access refusals (403/429) never trigger a retry or alternate host.
-        try{rows=await Task.Run(()=>FetchCatalog(source,query.Trim(),page,ct,country,language,genre),ct).ConfigureAwait(false);}
-        catch(Exception e)when(!ct.IsCancellationRequested&&(e is OperationCanceledException||QueueNavigation.Transient(e)))
-        {
-            await Task.Delay(TimeSpan.FromMilliseconds(750),ct).ConfigureAwait(false);
-            rows=await Task.Run(()=>FetchCatalog(source,query.Trim(),page,ct,country,language,genre),ct).ConfigureAwait(false);
+        try{
+            try{rows=await Task.Run(()=>FetchCatalog(source,query.Trim(),page,ct,country,language,genre),ct).ConfigureAwait(false);}
+            catch(Exception e)when(!ct.IsCancellationRequested&&(e is OperationCanceledException||QueueNavigation.Transient(e))){
+                await Task.Delay(TimeSpan.FromMilliseconds(1000),ct).ConfigureAwait(false);
+                rows=await Task.Run(()=>FetchCatalog(source,query.Trim(),page,ct,country,language,genre),ct).ConfigureAwait(false);
+            }
+        }catch(Exception e)when(!ct.IsCancellationRequested&&previous!=null&&previous.Rows.Count>0&&(e is OperationCanceledException||QueueNavigation.Transient(e))){
+            lock(cacheLock){if(staleCatalogs.Count>=24)staleCatalogs.Clear();staleCatalogs.Add(key);}return new(previous.Rows);
         }
         ct.ThrowIfCancellationRequested();
         lock(cacheLock){catalogCache[key]=(DateTime.UtcNow,new(rows));while(catalogCache.Count>24)catalogCache.Remove(catalogCache.MinBy(x=>x.Value.At).Key);}
+        if(persistent)await Task.Run(()=>SaveCatalog(key,rows),ct).ConfigureAwait(false);
         return rows;
     }
     public async Task<(List<Track> Rows,int Failed)> SearchSelected(IEnumerable<string> selected,string query,int page,CancellationToken ct,bool refresh=false)
