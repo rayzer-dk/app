@@ -14,6 +14,8 @@ public sealed class Playback : IDisposable
     public MediaPlayer Player {get;}
     private Media? media;
     private StreamMediaInput? input;
+    private RangeMediaStream? networkInput;
+    internal bool ReadFailed=>networkInput?.ReadFailed==true;
     private HttpResponseMessage? response;
     private CancellationTokenSource? active;
     public Playback(bool test=false,string replayGain="track")
@@ -47,8 +49,9 @@ public sealed class Playback : IDisposable
             {
                 response=await providers.OpenAudio(track,token);
                 token.ThrowIfCancellationRequested();
-                input=new StreamMediaInput(await RangeMediaStream.Create(response,(offset,ct)=>providers.OpenAudio(track,ct,offset),token,track.Source!=Radio.Source));
+                networkInput=await RangeMediaStream.Create(response,(offset,ct)=>providers.OpenAudio(track,ct,offset),token,track.Source!=Radio.Source);
                 response=null; // ownership transferred to the stream
+                input=new StreamMediaInput(networkInput);
                 media=new Media(vlc,input,":demux=mpga");
             }
             if(!Player.Play(media))throw new IOException("Не удалось запустить аудиодвижок");
@@ -63,6 +66,7 @@ public sealed class Playback : IDisposable
         Player.Stop();
         media?.Dispose();media=null;
         input?.Dispose();input=null;
+        networkInput?.Dispose();networkInput=null;
         response=null;
         active?.Dispose();active=null;
     }
