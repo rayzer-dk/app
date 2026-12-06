@@ -201,9 +201,11 @@ jobs:
             compact-player.txt
             native-only.txt
             download-storage.txt
+            offline-artwork.txt
             radio-browser.txt
             provider-adapter-test.txt
             easyapps-contract.txt
+            easyapps-cache.txt
             catalog-download-visibility.txt
             easyapps-live.txt
             easyapps-offline.txt
