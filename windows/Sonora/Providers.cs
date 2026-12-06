@@ -15,7 +15,7 @@ using HtmlAgilityPack;
 namespace Sonora;
 public sealed class Providers : IDisposable
 {
-    public static readonly string[] Names={"Z3.FM","Зайцев.NET","UKRtone","Easy Apps RU","Easy Apps UA",Radio.Source};
+    public static readonly string[] Names={"Z3.FM","Зайцев.NET","UKRtone","Easy Apps RU","Easy Apps UA","Музпортал",Radio.Source};
     private const int MaxText=2_000_000;
     private const long MaxFile=64L*1024*1024;
     private readonly HttpClient http=new(new SocketsHttpHandler{AllowAutoRedirect=false,ConnectTimeout=TimeSpan.FromSeconds(10),AutomaticDecompression=DecompressionMethods.None,UseCookies=false}){Timeout=Timeout.InfiniteTimeSpan};
@@ -25,6 +25,7 @@ public sealed class Providers : IDisposable
         "Z3.FM"=>u.Host is "z3.fm" or "m.z3.fm" or "www.z3.fm" || media&&u.Host=="dll.z3.fm",
         "Зайцев.NET"=>u.Host is "zaycev.net" or "www.zaycev.net" or "ru.zaycev.net" || media&&(u.Host=="dl.zaycev.net"||Regex.IsMatch(u.Host,@"^zaycev\.[a-z0-9-]{1,63}\.zerocdn\.com$")),
         "UKRtone"=>u.Host is "ukrtone.com" or "www.ukrtone.com" || media&&u.Host=="dlapi.ukrtone.com",
+        "Музпортал"=>u.Host=="muzportal.net",
         "Easy Apps RU" or "Easy Apps UA"=>u.Host=="labs.easyapps.kz"||media&&u.Host=="eu.hitmotop.com",
         _=>false
     });
@@ -37,7 +38,7 @@ public sealed class Providers : IDisposable
     private static string Cl(string name)=>"contains(concat(' ',normalize-space(@class),' '),' "+name+" ')";
     private static bool Visible(HtmlNode n)=>n.AncestorsAndSelf().All(e=>!e.Attributes.Contains("hidden")&&!e.Attributes.Contains("disabled")&&Attr(e,"aria-hidden")!="true"&&!Attr(e,"style").Replace(" ","").Contains("display:none",StringComparison.OrdinalIgnoreCase));
     private static bool Same(Track t,string artist,string title)=>Norm(t.Artist)==Norm(artist)&&Norm(t.Title)==Norm(title);
-    private static string TrackPath(string s)=>s switch{"Z3.FM"=>@"/song/\d+/?","Зайцев.NET"=>@"/pages/\d+/\d+\.shtml","UKRtone"=>@"/\d+-[^/]+/?",_=>"$^"};
+    private static string TrackPath(string s)=>s switch{"Z3.FM"=>@"/song/\d+/?","Зайцев.NET"=>@"/pages/\d+/\d+\.shtml","UKRtone"=>@"/\d+-[^/]+/?","Музпортал"=>@"/ru/\d+-[^/]+\.html",_=>"$^"};
     private static bool IsPage(string source,Uri u)=>Host(source,u)&&u.Query.Length==0&&Regex.IsMatch(u.AbsolutePath,"^"+TrackPath(source)+"$");
     private static string TextField(JsonElement e,string key)=>e.TryGetProperty(key,out var v)&&v.ValueKind is not JsonValueKind.Null and not JsonValueKind.Undefined?v.ToString():"";
     private static bool FalseField(JsonElement e,string key)=>e.TryGetProperty(key,out var v)&&v.ValueKind==JsonValueKind.False;
@@ -49,8 +50,8 @@ public sealed class Providers : IDisposable
         {
             if(!Host(source,current,media)||(media&&!MediaRoute(source,current))||!seen.Add(current.AbsoluteUri))throw new IOException("Недопустимый адрес или перенаправление");
             using var req=new HttpRequestMessage(method??HttpMethod.Get,current);
-            req.Headers.UserAgent.ParseAdd("Sonora/0.1.4 (Windows)");
-            req.Headers.Accept.ParseAdd(media?"audio/mpeg, application/octet-stream, */*":current.AbsolutePath.Contains("/api/")?"application/json, text/plain":"text/html, application/json, */*");
+            req.Headers.UserAgent.ParseAdd("Sonora/0.1.7 (Windows)");
+            req.Headers.Accept.ParseAdd(media?"audio/mpeg, application/octet-stream, */*":current.AbsolutePath.StartsWith("/api/external/track/download/",StringComparison.Ordinal)?"text/plain":current.AbsolutePath.Contains("/api/")?"application/json":"text/html, application/json, */*");
             if(referer!=null)req.Headers.Referrer=referer;
             if(range)req.Headers.Range=new RangeHeaderValue(offset,null);
             if(body!=null){req.Content=new StringContent(body,System.Text.Encoding.UTF8,"application/json");req.Headers.TryAddWithoutValidation("Origin","https://zaycev.net");}
@@ -103,6 +104,7 @@ public sealed class Providers : IDisposable
             "Z3.FM"=>query.Length==0?$"https://z3.fm/?sort=views&page={page}":$"https://z3.fm/mp3/search?keywords={Uri.EscapeDataString(query)}&page={page}",
             "Зайцев.NET"=>$"https://zaycev.net/popular/index.html?page={page}",
             "UKRtone"=>"https://ukrtone.com/ukrainska-muzyka/"+(page==1?"":$"page/{page}/"),
+            "Музпортал"=>"https://muzportal.net/ru/novinki/"+(page==1?"":$"page/{page}/"),
             _=>throw new IOException("Неизвестный источник")
         };
         var (html,actual)=await GetText(source,new Uri(url),ct);
@@ -124,6 +126,9 @@ public sealed class Providers : IDisposable
                 var artist=Text(row.SelectSingleNode(".//*["+Cl("song-artist")+" or "+Cl("tracks-artist")+"]"));
                 var links=Nodes(row,".//a[@href]");
                 var p=links.Select(a=>Link(actual,Attr(a,"href"),source)).OfType<Uri>().Where(u=>IsPage(source,u)).Distinct().SingleOrDefaultSafe();
+                // Match public mobile song and artist anchors as in the Android parser.
+                if(p!=null&&title.Length==0)title=links.Where(a=>Link(actual,Attr(a,"href"),source)==p).Select(Text).FirstOrDefault(t=>t.Length>0)??"";
+                if(artist.Length==0)artist=links.Where(a=>Link(actual,Attr(a,"href"),source) is Uri u&&Regex.IsMatch(u.AbsolutePath,@"^/artist/\d+/?$")).Select(Text).FirstOrDefault(t=>t.Length>0)??"";
                 if(p==null)
                 {
                     var id=Nodes(row,".//*[@data-play]").Select(a=>Attr(a,"data-play")).Where(v=>Regex.IsMatch(v,@"^\d+$")).Distinct().SingleOrDefaultSafe();
@@ -161,6 +166,7 @@ public sealed class Providers : IDisposable
             "Z3.FM"=>u.Host=="dll.z3.fm"?u.AbsolutePath.EndsWith(".mp3",StringComparison.OrdinalIgnoreCase):Regex.IsMatch(u.AbsolutePath,@"^//?download/\d+/?$")&&(u.Query==""||u.Query=="?play=on"),
             "UKRtone"=>u.AbsolutePath.EndsWith(".mp3",StringComparison.OrdinalIgnoreCase)&&u.Query==""||u.AbsolutePath=="/index.php"&&Regex.IsMatch(u.Query,@"^\?do=download&id=\d+$"),
             "Зайцев.NET"=>u.Host=="dl.zaycev.net"||u.Host.EndsWith(".zerocdn.com",StringComparison.Ordinal),
+            "Музпортал"=>u.Query.Length==0&&u.AbsolutePath.StartsWith("/uploads/music/",StringComparison.Ordinal)&&u.AbsolutePath.EndsWith(".mp3",StringComparison.OrdinalIgnoreCase),
             _=>u.Host=="labs.easyapps.kz"&&u.AbsolutePath.StartsWith("/apps/z3/",StringComparison.Ordinal)&&(u.AbsolutePath.EndsWith(".mp3",StringComparison.OrdinalIgnoreCase)||u.AbsolutePath=="/apps/z3/uk/stream.php")||u.Host=="eu.hitmotop.com"&&u.AbsolutePath.StartsWith("/get/music/",StringComparison.Ordinal)
         };
     }
@@ -197,6 +203,11 @@ public sealed class Providers : IDisposable
         var (html,actual)=await GetText(t.Source,page,ct);
         if(actual.AbsolutePath.TrimEnd('/')!=page.AbsolutePath.TrimEnd('/'))throw new IOException("Получена другая композиция");
         var docPage=new HtmlDocument();docPage.LoadHtml(html);var root=docPage.DocumentNode;
+        if(t.Source=="Музпортал")
+        {
+            if(download)throw new IOException("Источник не предоставил разрешение на скачивание");
+            return MuzportalStream(t,html,actual)??throw new IOException("Нет подтверждённого плеера этой композиции");
+        }
         if(t.Source=="Z3.FM")
         {
             var id=page.AbsolutePath.TrimEnd('/').Split('/').Last();
@@ -216,6 +227,23 @@ public sealed class Providers : IDisposable
         var valid=options.Select(x=>Link(actual,x,t.Source,true)).Where(u=>u!=null&&MediaRoute(t.Source,u)).Distinct().ToArray();
         return valid.Length==1?valid[0]!:throw new IOException(download?"Нет разрешённого файла":"Нет доступного аудиопотока");
     }
+    internal static Uri? MuzportalStream(Track t,string html,Uri actual)
+    {
+        if(t.Source!="Музпортал"||!Uri.TryCreate(t.Page,UriKind.Absolute,out var page)||page!=actual||!IsPage(t.Source,page)||t.Id!=t.Source+":"+page.AbsolutePath)return null;
+        var id=page.AbsolutePath.Split('/').Last().Split('-')[0];
+        var doc=new HtmlDocument();doc.LoadHtml(html);
+        var heroes=Nodes(doc.DocumentNode,"//*["+Cl("mzk-track-hero")+" and @data-id]");
+        if(heroes.Length!=1)return null;var hero=heroes[0];
+        if(!Visible(hero)||Attr(hero,"data-id")!=id||!Same(t,Attr(hero,"data-base-artist"),Attr(hero,"data-base-title")))return null;
+        var buttons=Nodes(hero,".//button["+Cl("mzk-track-play")+" and "+Cl("play-btn")+" and @data-id]");
+        if(buttons.Length!=1)return null;var button=buttons[0];
+        if(!Visible(button)||Attr(button,"data-id")!=id)return null;
+        var labels=new[]{"слушать","слухати","play","listen","слушать трек онлайн","слухати трек онлайн","слушать "+t.Title.ToLowerInvariant(),"слухати "+t.Title.ToLowerInvariant(),"play "+t.Title.ToLowerInvariant(),"listen "+t.Title.ToLowerInvariant()};
+        if(!new[]{Text(button),Attr(button,"aria-label"),Attr(button,"title")}.Any(x=>labels.Contains(Clean(x).ToLowerInvariant())))return null;
+        var media=Link(page,Attr(hero,"data-audio-320"),t.Source,true);
+        return media!=null&&MediaRoute(t.Source,media)?media:null;
+    }
+    internal static bool SupportsDownload(string source)=>source!=Radio.Source&&source!="Музпортал";
     public static string? OperationKey(string json,string id,bool download)
     {
         using var doc=JsonDocument.Parse(json);
@@ -246,7 +274,7 @@ public sealed class Providers : IDisposable
     private async Task<string> DownloadCore(Track t,string folder,IProgress<double> progress,CancellationToken ct)
     {
         using var limit=CancellationTokenSource.CreateLinkedTokenSource(ct);limit.CancelAfter(TimeSpan.FromMinutes(3));ct=limit.Token;
-        if(t.Source==Radio.Source)throw new IOException("Скачивание радиопотока не предусмотрено");
+        if(!SupportsDownload(t.Source))throw new IOException("Скачивание для этого источника не предусмотрено");
         var u=await Resolve(t,true,ct);using var r=await Send(t.Source,u,true,ct,referer:MediaReferer(t),range:t.Source=="UKRtone");
         if(!IsAudio(r,t.Source is "Z3.FM" or "UKRtone"))throw new IOException("Сервер не предоставил разрешённый аудиофайл");
         var length=r.Content.Headers.ContentLength;
