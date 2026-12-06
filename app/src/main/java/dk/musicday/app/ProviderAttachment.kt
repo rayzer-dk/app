@@ -2,6 +2,7 @@ package dk.musicday.app
 
 import android.content.Context
 import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.webkit.CookieManager
 import android.webkit.URLUtil
 import androidx.core.content.FileProvider
@@ -25,13 +26,11 @@ internal object ProviderAttachment {
   location?.let{from.resolve(it)}?.let{WebPlaybackRoute.trusted(it.toString(),site)}?.takeIf{sameOrigin(start,it)&&it.fragment==null}
  internal fun safeHeader(raw:String,max:Int)=raw.takeIf{it.length<=max&&it.all{ch->ch=='\t'||ch.code in 32..126}}.orEmpty()
 
- @Suppress("DEPRECATION")
  private fun checkNetwork(c:Context){
   val prefs=c.getSharedPreferences("ui",Context.MODE_PRIVATE)
   val network=c.getSystemService(ConnectivityManager::class.java)
-  if(network.activeNetwork==null)throw IOException("Нет подключения к интернету")
-  if(prefs.getBoolean("wifi_download",false)&&network.isActiveNetworkMetered)throw IOException("Загрузка ожидает Wi-Fi. Измените настройки загрузок при необходимости.")
-  if(!prefs.getBoolean("roaming_download",false)&&network.activeNetworkInfo?.isRoaming==true)throw IOException("Загрузки в роуминге отключены в настройках MusicDay")
+  val capabilities=network.getNetworkCapabilities(network.activeNetwork)?:throw IOException("Нет подключения к интернету")
+  if(prefs.getBoolean("wifi_download",false)&&!capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI))throw IOException("Загрузка ожидает Wi-Fi. Измените настройки загрузок при необходимости.")
  }
 
  @Synchronized fun save(c:Context,site:String,pageRaw:String,urlRaw:String,name:String,agent:String):Track{
