@@ -450,7 +450,7 @@ class MainActivity:AppCompatActivity(){
      emptyPages=if(added==0)emptyPages+1 else 0
      nextCursor=AutoPage.next(page.next,visitedPages,emptyPages)
      catalogNotice=page.notice
-     showStatus(if(displayed.isEmpty()&&nextCursor==null)emptyMessage(t,collection,q) else "")
+     showStatus(if(page.notice.contains("сохранённый каталог"))page.notice else if(displayed.isEmpty()&&nextCursor==null)emptyMessage(t,collection,q) else "",if(page.notice.contains("сохранённый каталог"))({load(true)})else null)
      showRows(token,skipEmpty=added==0&&nextCursor!=null)
     }.onFailure{
      pageFailed=true;catalogNotice=Catalog.describe(it)
