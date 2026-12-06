@@ -1,4 +1,4 @@
-# Sonora Desktop v0.1.2
+# Sonora Desktop v0.1.3
 
 Independent Windows branch based on the verified Sonora Android v0.9.2 source. Android is not modified.
 
@@ -11,7 +11,8 @@ Independent Windows branch based on the verified Sonora Android v0.9.2 source. A
 - Play/pause, queue, previous/next, shuffle, repeat, favorites, history, simple named playlists, local files.
 - Floating topmost mini-player and tray menu; close hides, Exit terminates.
 - Native 10-band equalizer, preamp, presets and persistent settings. Optional global Ctrl+Alt+Space/arrow shortcuts and focused multimedia keys.
-- Independent MP3 downloads with progress, cancellation, MIME/MP3/length checks, temporary-file cleanup and duplicate checking.
+- Independent MP3 downloads with a sequential queue, progress, cancellation, MIME/MP3/length checks, temporary-file cleanup and duplicate checking.
+- Bounded three-minute metadata catalog cache (24 pages), explicit refresh, background parsing and suspended player UI timer while hidden. No extra dependencies.
 - Offline library and preferences are stored at %LOCALAPPDATA%\Sonora\library.json; default download folder is Music\Sonora. Uninstall does not remove these files.
 - Internet radio: Radio Browser directory, HTTPS MP3 stations, favorites and live playback; radio downloads are disabled. Nonpublic IPs are rejected. Online tracks support seeking when a full and consistent HTTP 206 response is available; other streams remain sequential. Muzportal and additional providers are planned. Search is server-side for Z3 and Easy Apps RU, local filtering of loaded pages for other sources.
 - Windows-specific live playback/download, tray and device tests are required before calling the preview fully working.
