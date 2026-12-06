@@ -33,7 +33,7 @@ public sealed class Providers : IDisposable
     private static string Norm(string? v)=>Regex.Replace(Clean(v).ToLowerInvariant(),@"[^\p{L}\p{N}]","");
     private static HtmlNode[] Nodes(HtmlNode n,string xpath)=>n.SelectNodes(xpath)?.ToArray()??Array.Empty<HtmlNode>();
     private static string Attr(HtmlNode n,string key)=>HtmlEntity.DeEntitize(n.GetAttributeValue(key,""));
-    private static string Text(HtmlNode? n)=>Clean(n?.InnerText);
+    private static string Text(HtmlNode? n)=>n==null?"":Clean(string.Join(" ",n.DescendantsAndSelf().Where(x=>x.NodeType==HtmlNodeType.Text).Select(x=>x.InnerText)));
     private static string Cl(string name)=>"contains(concat(' ',normalize-space(@class),' '),' "+name+" ')";
     private static bool Visible(HtmlNode n)=>n.AncestorsAndSelf().All(e=>!e.Attributes.Contains("hidden")&&!e.Attributes.Contains("disabled")&&Attr(e,"aria-hidden")!="true"&&!Attr(e,"style").Replace(" ","").Contains("display:none",StringComparison.OrdinalIgnoreCase));
     private static bool Same(Track t,string artist,string title)=>Norm(t.Artist)==Norm(artist)&&Norm(t.Title)==Norm(title);
@@ -107,7 +107,7 @@ public sealed class Providers : IDisposable
                 var title=Text(row.SelectSingleNode(".//*["+Cl("song-name")+" or "+Cl("tracks-name")+" or "+Cl("tracks-title")+"]"));
                 var artist=Text(row.SelectSingleNode(".//*["+Cl("song-artist")+" or "+Cl("tracks-artist")+"]"));
                 var links=Nodes(row,".//a[@href]");
-                var p=links.Select(a=>Link(actual,Attr(a,"href"),source)).Where(u=>u!=null&&IsPage(source,u)).Distinct().SingleOrDefaultSafe();
+                var p=links.Select(a=>Link(actual,Attr(a,"href"),source)).OfType<Uri>().Where(u=>IsPage(source,u)).Distinct().SingleOrDefaultSafe();
                 if(p==null)
                 {
                     var id=Nodes(row,".//*[@data-play]").Select(a=>Attr(a,"data-play")).Where(v=>Regex.IsMatch(v,@"^\d+$")).Distinct().SingleOrDefaultSafe();
