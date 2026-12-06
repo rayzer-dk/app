@@ -22,6 +22,10 @@ public sealed class Library
     public int Volume {get;set;} = 75;
     public int ParallelDownloads {get;set;}=2;
     public int CrossfadeMs {get;set;}=1800;
+    public int FadeInMs {get;set;}=350;
+    public int FadeOutMs {get;set;}=500;
+    public bool MainSpectrum {get;set;}=true;
+    public bool MiniSpectrum {get;set;}=true;
     public bool Light {get;set;}
     public bool SystemTheme {get;set;}=true;
     public bool CompactRows {get;set;}
