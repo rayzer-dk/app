@@ -152,6 +152,19 @@ class MainActivity:AppCompatActivity(){
  }
  private val z3DownloadWorker=java.util.concurrent.Executors.newSingleThreadExecutor()
  private fun requestDownload(t:Track){
+  if(t.source=="UKRtone"&&!t.local){
+   val context=applicationContext
+   val wifi=prefs.getBoolean("wifi_download",false)
+   toast("Проверка ссылки и скачивание…")
+   z3DownloadWorker.execute{
+    val result=runCatching{UkrToneDownload.save(context,t,wifi)}
+    ui.post{if(!isDestroyed){
+     toast(if(result.isSuccess)"Композиция сохранена" else "Ошибка скачивания: "+Catalog.describe(result.exceptionOrNull()!!))
+     if(result.isSuccess&&tab=="library")load()
+    }}
+   }
+   return
+  }
   if(Rules.canSave(t)){download(t);return}
   if(t.source=="Z3.FM"&&!t.local&&ProviderNetworkAdapter.configuredEndpoint(this,"z3",ProviderNetworkAdapter.Operation.DOWNLOAD)==null&&ProviderNetworkAdapter.configuredEndpoint(this,"z3")==null){
    val context=applicationContext
