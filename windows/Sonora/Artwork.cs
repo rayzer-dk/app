@@ -71,12 +71,12 @@ public sealed class CoverView:Grid
     public static readonly DependencyProperty AddressProperty=DependencyProperty.Register(nameof(Address),typeof(string),typeof(CoverView),new PropertyMetadata("",(d,e)=>((CoverView)d).Refresh()));
     public string Address {get=>(string)GetValue(AddressProperty);set=>SetValue(AddressProperty,value);}
     private readonly Image image=new(){Stretch=Stretch.UniformToFill,Visibility=Visibility.Collapsed};
-    private readonly TextBlock placeholder=new(){Text="♪",FontSize=22,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
+    private readonly LucideGlyph placeholder=new(){Icon="music",Width=22,Height=22,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
     private int generation;
     public CoverView()
     {
         ClipToBounds=true;
-        placeholder.SetResourceReference(TextBlock.ForegroundProperty,"Accent");
+        placeholder.SetResourceReference(LucideGlyph.ForegroundProperty,"Accent");
         SetResourceReference(BackgroundProperty,"Surface");
         Children.Add(placeholder);Children.Add(image);
         Loaded+=(_,_)=>Refresh();
