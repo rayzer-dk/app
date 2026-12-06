@@ -243,6 +243,7 @@ internal static class SelfTest
             }
             var cpuStart=perfProcess.TotalProcessorTime;benchClock.Restart();
             var window=new MainWindow(smokeTest:true);benchClock.Stop();perf.Add($"MainWindow constructor (warm native runtime, no network): {benchClock.Elapsed.TotalMilliseconds:F1} ms");
+            perf.AddRange(window.AuditLayouts(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(report))!,"ui-audit")));
             benchClock.Restart();window.SmokeTestViews();benchClock.Stop();perfProcess.Refresh();
             perf.Add($"UI smoke scenarios: {benchClock.Elapsed.TotalMilliseconds:F1} ms; combined constructor+UI CPU {(perfProcess.TotalProcessorTime-cpuStart).TotalMilliseconds:F1} ms; process working set {perfProcess.WorkingSet64/1048576.0:F1} MiB; peak working set {perfProcess.PeakWorkingSet64/1048576.0:F1} MiB");
             File.WriteAllText(report,"PASS: grant separation, MP3 signature, Z3/UKRtone parsing, LibVLC local WAV playback, equalizer, main/mini window and themes, safe radio, HTTP range seeking, artwork URL validation, missing-track skip, offline fallback, all-unavailable stop interrupted-stream detection, Muzportal catalog, local M3U/M3U8 import/export, Lucide vectors, compact row templates and recursive local audio import and same-user Explorer IPC, ID3 Unicode round-trip, preservation, embedded offline artwork, PCM FFT and actual two-player overlap with local WAV."+Environment.NewLine+string.Join(Environment.NewLine,perf)+Environment.NewLine);
