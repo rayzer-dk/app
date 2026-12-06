@@ -1,5 +1,5 @@
 #define AppName "Sonora"
-#define AppVersion "0.1.9"
+#define AppVersion "0.2.0"
 [Setup]
 AppId=SonoraDesktop
 AppName={#AppName}
@@ -10,13 +10,14 @@ PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir=output
-OutputBaseFilename=Sonora_Windows_v0.1.9_Setup
+OutputBaseFilename=Sonora_Windows_v0.2.0_Setup
 Compression=lzma2/ultra64
 SolidCompression=yes
 WizardStyle=modern
 SetupIconFile=..\Sonora\Sonora.ico
 UninstallDisplayIcon={app}\Sonora.exe
 CloseApplications=yes
+ChangesAssociations=yes
 RestartApplications=no
 ShowLanguageDialog=no
 LanguageDetectionMethod=none
@@ -46,6 +47,22 @@ Filename: "{app}\Sonora.exe"; Description: "Запустить Sonora"; Flags: n
 
 [Registry]
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueName: "SonoraDesktop"; Flags: uninsdeletevalue; ValueType: none
+
+Root: HKCU; Subkey: "Software\Classes\Sonora.Audio"; ValueType: string; ValueData: "Музыкальный файл Sonora"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\Sonora.Audio\DefaultIcon"; ValueType: string; ValueData: "{app}\Sonora.exe,0"
+Root: HKCU; Subkey: "Software\Classes\Sonora.Audio\shell\open\command"; ValueType: string; ValueData: """{app}\Sonora.exe"" ""%1"""
+Root: HKCU; Subkey: "Software\Classes\.mp3\OpenWithProgids"; ValueType: string; ValueName: "Sonora.Audio"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\Classes\.flac\OpenWithProgids"; ValueType: string; ValueName: "Sonora.Audio"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\Classes\.ogg\OpenWithProgids"; ValueType: string; ValueName: "Sonora.Audio"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\Classes\.opus\OpenWithProgids"; ValueType: string; ValueName: "Sonora.Audio"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\Classes\.wav\OpenWithProgids"; ValueType: string; ValueName: "Sonora.Audio"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\Classes\.m4a\OpenWithProgids"; ValueType: string; ValueName: "Sonora.Audio"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\Classes\.aac\OpenWithProgids"; ValueType: string; ValueName: "Sonora.Audio"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\Classes\.wma\OpenWithProgids"; ValueType: string; ValueName: "Sonora.Audio"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\Classes\.aiff\OpenWithProgids"; ValueType: string; ValueName: "Sonora.Audio"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\Classes\.ape\OpenWithProgids"; ValueType: string; ValueName: "Sonora.Audio"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\Classes\.wv\OpenWithProgids"; ValueType: string; ValueName: "Sonora.Audio"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\Classes\.alac\OpenWithProgids"; ValueType: string; ValueName: "Sonora.Audio"; ValueData: ""; Flags: uninsdeletevalue
 
 [Code]
 function DesktopRuntimeInstalled: Boolean;
