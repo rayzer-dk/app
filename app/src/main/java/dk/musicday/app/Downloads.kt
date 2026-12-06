@@ -63,7 +63,7 @@ object Downloads{
    p.edit().remove(existing.toString()).apply()
   }
   val dao=Library.of(c).dao()
-  if(dao.track("download:"+t.id)?.local==true)error("Композиция уже сохранена")
+  if(dao.track("download:"+t.id)?.let{it.local&&readableOffline(c,it)}==true)error("Композиция уже сохранена")
   dao.remember(t)
   val same=EasyAppsCatalog.publicSameFile(t)
   val url=if(t.source=="Jamendo"||ProviderNetworkAdapter.canDownload(t)||UkrToneCatalog.downloadable(t)||EasyAppsCatalog.downloadable(t))t.downloadUrl else t.uri
@@ -96,10 +96,11 @@ object Downloads{
   val dao=Library.of(c).dao()
   val same=EasyAppsCatalog.publicSameFile(track)
   if(mime.contains("text/html",true)||mime.contains("application/json",true)||((same||publishMp3File)&&bytes !in 1..64L*1024*1024)||!verifyAudio(c,uri))return null
-  dao.track("download:"+track.id)?.takeIf{it.local}?.let{return Uri.parse(it.uri)}
+  dao.track("download:"+track.id)?.takeIf{it.local&&readableOffline(c,it)}?.let{return Uri.parse(it.uri)}
   val shared=if((same||publishMp3File)&&Build.VERSION.SDK_INT>=29)publishMp3(c,uri,track) else null
   try{
-   dao.remember(track.copy(id="download:"+track.id,uri=(shared?:uri).toString(),source="Офлайн",local=true,favorite=false))
+   val saved=track.copy(id="download:"+track.id,uri=(shared?:uri).toString(),source="Офлайн",local=true,favorite=false)
+   dao.put(saved.withLibraryState(dao.track(saved.id)).copy(local=true))
   }catch(e:Exception){shared?.let{runCatching{c.contentResolver.delete(it,null,null)}};throw e}
   return shared?:uri
  }
