@@ -136,13 +136,14 @@ public sealed class MainWindow:Window
     {
         if(name.Length==0)return text;
         var glyph=Glyph(name);if(text.Length==0)return glyph;
-        var panel=Horizontal();panel.Children.Add(glyph);panel.Children.Add(new TextBlock{Text=text,Margin=new Thickness(7,0,0,0),VerticalAlignment=VerticalAlignment.Center});return panel;
+        var panel=Horizontal();panel.Children.Add(glyph);var label=new TextBlock{Text=text,Margin=new Thickness(7,0,0,0),VerticalAlignment=VerticalAlignment.Center};label.SetBinding(TextBlock.ForegroundProperty,new System.Windows.Data.Binding("Foreground"){RelativeSource=new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.FindAncestor,typeof(Button),1)});panel.Children.Add(label);return panel;
     }
     private Button Btn(string label,Action action,bool accent=false,string? tooltip=null)
     {
         var mapped=ButtonIcon(label,tooltip);
         var b=new Button{Content=IconLabel(mapped.Icon,mapped.Text),Margin=new Thickness(3,2,3,2),ToolTip=tooltip??label};
         if(accent){b.Background=B("Accent");b.Foreground=B("AccentInk");b.FontWeight=FontWeights.SemiBold;}
+        else if(label is "↻ вкл" or "⇄ вкл"){b.Background=B("Hover");b.Foreground=B("Accent");}
         b.Click+=(_,_)=>action();return b;
     }
     private Border Card(UIElement child,double radius=12,double padding=12)=>new(){Child=child,CornerRadius=new CornerRadius(radius),Background=B("Panel"),Padding=new Thickness(padding),BorderBrush=B("Line"),BorderThickness=new Thickness(1)};
@@ -153,6 +154,8 @@ public sealed class MainWindow:Window
         miniPlayGlyph=null;miniHeartGlyph=null;miniPlaying=null;
         list=null;sources=null;search=null;downloadProgress=null;
         if(mini)BuildMini();else BuildMain();
+        var scale=Math.Clamp(library.UiScale,90,125)/100.0;
+        if(!mini&&Content is FrameworkElement root){root.LayoutTransform=new ScaleTransform(scale,scale);MinWidth=720*scale;MinHeight=450*scale;}
         UpdatePlayer();RefreshRows();
     }
     private Grid TitleBar(bool compact)
@@ -291,6 +294,8 @@ public sealed class MainWindow:Window
         downloadButton=MiniIcon("download","Скачать",()=>{if(current!=null)Download(current);});actions.Children.Add(downloadButton);
         actions.Children.Add(MiniIcon("volume-2","Отключить / восстановить звук",()=>{if(library.Volume>0){mutedVolume=library.Volume;ChangeVolume(-library.Volume);}else ChangeVolume(mutedVolume);}));
         Add(bottom,actions,0,2);Add(root,bottom,1);
+        if(library.HideMiniActions){void Reveal(){actions.Visibility=Visibility.Visible;}void Conceal(){if(!root.IsMouseOver&&!actions.IsKeyboardFocusWithin)actions.Visibility=Visibility.Hidden;}
+            root.MouseEnter+=(_,_)=>Reveal();root.MouseLeave+=(_,_)=>Conceal();root.GotKeyboardFocus+=(_,_)=>Reveal();root.LostKeyboardFocus+=(_,_)=>Dispatcher.BeginInvoke(new Action(Conceal));root.Loaded+=(_,_)=>{if(!root.IsMouseOver)Conceal();};}
         volume=null;statusText=null;
         downloadProgress=new ProgressBar{Minimum=0,Maximum=100,Height=2,Margin=new Thickness(3,1,3,0),Foreground=B("Accent"),Visibility=downloadCancel!=null?Visibility.Visible:Visibility.Collapsed};Add(root,downloadProgress,2);
         Content=Card(root,9,3);
@@ -301,7 +306,7 @@ public sealed class MainWindow:Window
         if(list?.ItemTemplate.LoadContent() is not Grid)throw new InvalidOperationException("Catalog row template");
         Measure(new Size(1100,720));Arrange(new Rect(0,0,1100,720));UpdateLayout();
         mini=true;Build();Measure(new Size(400,96));Arrange(new Rect(0,0,400,96));UpdateLayout();
-        mini=false;Build();var light=library.Light;var system=library.SystemTheme;library.SystemTheme=false;library.Light=!light;SetTheme();Build();library.Light=light;library.SystemTheme=system;
+        mini=false;var compact=library.CompactRows;library.CompactRows=true;Build();if(list?.ItemTemplate.LoadContent() is not Grid)throw new InvalidOperationException("Compact catalog row template");library.CompactRows=compact;Build();var light=library.Light;var system=library.SystemTheme;library.SystemTheme=false;library.Light=!light;SetTheme();Build();library.Light=light;library.SystemTheme=system;
         timer.Stop();exiting=true;audio.Dispose();providers.Dispose();tray.Dispose();Close();
     }
     private void RememberMiniPosition()
@@ -690,7 +695,7 @@ public sealed class MainWindow:Window
     }
     private void SettingsDialog()
     {
-        var w=new Window{Title="Настройки Sonora",Owner=this,Width=480,Height=500,WindowStartupLocation=WindowStartupLocation.CenterOwner,Background=B("Panel"),Foreground=B("Fg"),ResizeMode=ResizeMode.NoResize};
+        var w=new Window{Title="Настройки Sonora",Owner=this,Width=480,Height=590,WindowStartupLocation=WindowStartupLocation.CenterOwner,Background=B("Panel"),Foreground=B("Fg"),ResizeMode=ResizeMode.NoResize};
         var s=new StackPanel{Margin=new Thickness(16)};
         s.Children.Add(Label("Устройство вывода",15,false,true));
         var devices=new List<(string Id,string Name)>{("","По умолчанию Windows")};devices.AddRange(audio.Devices());
@@ -701,6 +706,9 @@ public sealed class MainWindow:Window
         var theme=new ComboBox{ItemsSource=new[]{"Как в Windows","Светлая","Тёмная"},SelectedIndex=library.SystemTheme?0:library.Light?1:2,Margin=new Thickness(0,6,0,12)};s.Children.Add(theme);
         s.Children.Add(Label("При запуске",15,false,true));
         var mode=new ComboBox{ItemsSource=new[]{"Главное окно","В трей","Мини-плеер"},SelectedIndex=library.StartMode=="tray"?1:library.StartMode=="mini"?2:0,Margin=new Thickness(0,6,0,12)};s.Children.Add(mode);
+        s.Children.Add(Label("Масштаб основного окна",15,false,true));
+        var scales=new[]{90,100,110,125};var scaleChoice=new ComboBox{ItemsSource=scales.Select(x=>x+"%").ToArray(),SelectedIndex=Math.Max(0,Array.IndexOf(scales,library.UiScale)),Margin=new Thickness(0,5,0,10)};s.Children.Add(scaleChoice);
+        var hideMini=new CheckBox{Content="Скрывать дополнительные кнопки мини-плеера",Foreground=B("Fg"),IsChecked=library.HideMiniActions,Margin=new Thickness(0,4,0,8)};s.Children.Add(hideMini);
         var compact=new CheckBox{Content="Компактные строки каталога",Foreground=B("Fg"),IsChecked=library.CompactRows,Margin=new Thickness(0,4,0,10)};s.Children.Add(compact);
         var startup=new CheckBox{Content="Запускать вместе с Windows",Foreground=B("Fg"),IsChecked=StartupEnabled(),Margin=new Thickness(0,4,0,10)};s.Children.Add(startup);
         s.Children.Add(Btn("Сохранить",()=>{
@@ -708,12 +716,12 @@ public sealed class MainWindow:Window
             var nextGain=new[]{"track","album","none"}[Math.Max(0,gain.SelectedIndex)];
             var restart=library.ReplayGain!=nextGain||library.OutputDevice!=nextDevice&&nextDevice.Length==0;
             library.OutputDevice=nextDevice;library.ReplayGain=nextGain;library.SystemTheme=theme.SelectedIndex==0;library.Light=theme.SelectedIndex==1;
-            library.StartMode=new[]{"window","tray","mini"}[Math.Max(0,mode.SelectedIndex)];library.CompactRows=compact.IsChecked==true;
+            library.StartMode=new[]{"window","tray","mini"}[Math.Max(0,mode.SelectedIndex)];library.CompactRows=compact.IsChecked==true;library.UiScale=scales[Math.Max(0,scaleChoice.SelectedIndex)];library.HideMiniActions=hideMini.IsChecked==true;
             if(nextDevice.Length>0)audio.SetDevice(nextDevice);
             try{SetStartup(startup.IsChecked==true);}catch(Exception e){SetStatus("Не удалось изменить автозапуск: "+SafeError(e));}
             RememberScroll();Persist();w.Close();SetTheme();Build();if(restart)SetStatus("Настройки звука вступят в силу после перезапуска Sonora");
         },true));
-        w.Content=s;w.ShowDialog();
+        w.Content=new ScrollViewer{Content=s,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};w.ShowDialog();
     }
     private void EqualizerDialog()
     {
