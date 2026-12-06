@@ -36,9 +36,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          VERSION=$(sed -nE 's/.*versionName="([0-9]+\.[0-9]+\.[0-9]+)".*/\1/p' app/build.gradle.kts)
+          VERSION=$(sed -nE 's/.*versionName="([0-9]\.[0-9]\.[0-9])".*/\1/p' app/build.gradle.kts)
           CODE=$(sed -nE 's/.*versionCode=([0-9]+);.*/\1/p' app/build.gradle.kts)
-          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$CODE" =~ ^[0-9]+$ ]]
+          [[ "$VERSION" =~ ^[0-9]\.[0-9]\.[0-9]$ && "$CODE" =~ ^[0-9]+$ ]]
           APK=app/build/outputs/apk/debug/app-debug.apk
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$APK"
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | grep -F "package: name='dk.musicday.app' versionCode='$CODE' versionName='$VERSION'"
@@ -69,11 +69,11 @@ jobs:
     timeout-minutes: 6
     steps:
       - uses: actions/checkout@v4
-      - name: Verify public Z3.FM HTTPS endpoints from the CI host
+      - name: Verify public provider HTTPS endpoints from the CI host
         shell: bash
         run: |
           {
-            for host in z3.fm m.z3.fm dll.z3.fm; do
+            for host in z3.fm m.z3.fm dll.z3.fm zaycev.net dl.zaycev.net ukrtone.com dlapi.ukrtone.com; do
               printf '\nHTTPS host: %s\n' "$host"
               timeout 12s openssl s_client -connect "$host:443" -servername "$host" \
                 -verify_hostname "$host" -verify_return_error -brief </dev/null 2>&1 || true
@@ -97,7 +97,7 @@ jobs:
             source-report.json
             z3-tls-host.txt
 
-  z3-live:
+  providers-live:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -137,7 +137,7 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Real Android native Z3 catalog acceptance test
+      - name: Android playback and downloads: all provider acceptance tests
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
@@ -151,7 +151,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: Sonora-z3-live-test
+          name: Sonora-providers-live-test
           path: |
             app/build/reports/tests/testDebugUnitTest/
             app/build/test-results/testDebugUnitTest/
@@ -161,7 +161,15 @@ jobs:
             native-instrumentation.txt
             native-playback.txt
             remote-audio.txt
-            provider-playback.txt
+            z3-playback.txt
+            z3-download.txt
+            zaycev-playback.txt
+            zaycev-download.txt
+            ukrtone-playback.txt
+            ukrtone-download.txt
+            muzportal-playback.txt
+            provider-grants.txt
+            provider-transport.txt
             app-version.txt
             search-reset.txt
             compact-player.txt
@@ -179,7 +187,7 @@ jobs:
             favorites-ui.png
   publish:
     if: (github.ref == 'refs/heads/musicday/zk-native-playback' || github.ref == format('refs/heads/musicday/v{0}', needs.build.outputs.version)) && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
-    needs: [build, z3-live]
+    needs: [build, providers-live]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
