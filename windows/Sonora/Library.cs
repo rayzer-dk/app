@@ -70,20 +70,9 @@ public sealed class Library
         if(History.Count>200)History.RemoveRange(200,History.Count-200);
         Save();
     }
-    public List<Track> AddLocalFiles(IEnumerable<string> paths)
-    {
-        var existing=LocalTracks.Concat(Downloads).Where(t=>t.Local).GroupBy(t=>t.LocalFile,StringComparer.OrdinalIgnoreCase).ToDictionary(g=>g.Key,g=>g.First(),StringComparer.OrdinalIgnoreCase);
-        var selected=new List<Track>();var added=new List<Track>();
-        foreach(var path in paths.Distinct(StringComparer.OrdinalIgnoreCase))
-        {
-            if(!existing.TryGetValue(path,out var track)){track=new Track("local:"+path,Path.GetFileNameWithoutExtension(path),"","Локальный файл","",LocalFile:path);added.Add(track);existing[path]=track;}
-            selected.Add(track);
-        }
-        LocalTracks.InsertRange(0,added);if(added.Count>0)Save();return selected;
-    }
     public List<Track> AddLocalBatch(IEnumerable<string> paths)
     {
-        var existing=Downloads.Where(t=>t.Local).GroupBy(t=>t.LocalFile,StringComparer.OrdinalIgnoreCase).ToDictionary(g=>g.Key,g=>g.First(),StringComparer.OrdinalIgnoreCase);
+        var existing=LocalTracks.Concat(Downloads).Where(t=>t.Local).GroupBy(t=>t.LocalFile,StringComparer.OrdinalIgnoreCase).ToDictionary(g=>g.Key,g=>g.First(),StringComparer.OrdinalIgnoreCase);
         var selected=new List<Track>();var additions=new List<Track>();
         foreach(var path in paths.Distinct(StringComparer.OrdinalIgnoreCase))
         {
@@ -94,7 +83,7 @@ public sealed class Library
             }
             selected.Add(track);
         }
-        Downloads.InsertRange(0,additions);return selected;
+        LocalTracks.InsertRange(0,additions);return selected;
     }
     public void AddLocal(string path, Track? original=null)
     {
