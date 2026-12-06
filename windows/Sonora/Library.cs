@@ -69,9 +69,15 @@ public sealed class Library
     private Task saveTail=Task.CompletedTask;
     public Task SaveAsync()
     {
-        // Snapshot only on the owning UI thread. Disk writes are serialized
-        // on the worker so an earlier snapshot never replaces a newer one.
-        var snapshot=JsonSerializer.Serialize(this);
+        // Track records are immutable. Copy collection references/content on
+        // the owner thread, then serialize and write on the background worker.
+        var snapshot=(Library)MemberwiseClone();
+        snapshot.Favorites=Favorites.ToList();snapshot.Downloads=Downloads.ToList();
+        snapshot.LocalTracks=LocalTracks.ToList();snapshot.History=History.ToList();
+        snapshot.LastQueue=LastQueue.ToList();snapshot.SearchSources=SearchSources.ToList();
+        snapshot.Playlists=Playlists.ToDictionary(x=>x.Key,x=>x.Value.ToList(),Playlists.Comparer);
+        snapshot.EqualizerBands=EqualizerBands.ToArray();
+        snapshot.EqualizerProfiles=EqualizerProfiles.ToDictionary(x=>x.Key,x=>new EqualizerProfile(x.Value.Bands.ToArray(),x.Value.Preamp),EqualizerProfiles.Comparer);
         lock(saveGate)
         {
             var previous=saveTail;
@@ -79,7 +85,8 @@ public sealed class Library
                 try{await previous.ConfigureAwait(false);}catch(IOException){}catch(UnauthorizedAccessException){}
                 Directory.CreateDirectory(DataFolder);
                 var tmp=FilePath+".tmp";
-                await File.WriteAllTextAsync(tmp,snapshot).ConfigureAwait(false);
+                using(var stream=new FileStream(tmp,FileMode.Create,FileAccess.Write,FileShare.None,65536,FileOptions.Asynchronous))
+                    await JsonSerializer.SerializeAsync(stream,snapshot).ConfigureAwait(false);
                 File.Move(tmp,FilePath,true);
             });
         }
