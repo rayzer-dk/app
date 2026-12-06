@@ -20,7 +20,7 @@ internal object UkrToneDownload {
   if(roaming&&!c.getSharedPreferences("ui",Context.MODE_PRIVATE).getBoolean("roaming_download",false))throw IOException("Загрузка в роуминге отключена")
  }
  fun save(c:Context,t:Track,wifiOnly:Boolean):android.net.Uri{
-  require(t.source=="UKRtone"&&!t.local)
+  require(t.source in setOf("UKRtone","Зайцев.NET")&&!t.local)
   if(!active.add(t.id))throw IOException("Композиция уже загружается")
   var file:File?=null
   try{
@@ -30,7 +30,10 @@ internal object UkrToneDownload {
    if(!dir.exists()&&!dir.mkdirs())throw IOException("Не удалось создать папку")
    val output=File(dir,UUID.randomUUID().toString()+".mp3")
    file=output
-   val bytes=output.outputStream().use{UkrToneCatalog.copyDownload(t,it){network(c,wifiOnly)}}
+   val bytes=output.outputStream().use{out->
+    if(t.source=="Зайцев.NET")ZaycevPublicAudio.copyDownload(t,out){network(c,wifiOnly)}
+    else UkrToneCatalog.copyDownload(t,out){network(c,wifiOnly)}
+   }
    val uri=FileProvider.getUriForFile(c,c.packageName+".provider.audio",output)
    val saved=Downloads.storeVerified(c,t,uri,"audio/mpeg",bytes,publishMp3File=true)?:throw IOException("Не удалось проверить аудиофайл")
    if(saved!=uri)output.delete()
