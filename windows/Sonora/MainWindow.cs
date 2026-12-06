@@ -39,7 +39,10 @@ public sealed class MainWindow:Window
     private long resumePosition,lastKnownPosition;
     private int retries;
     private CancellationTokenSource? reconnect;
-    private bool opening;
+    private volatile bool opening;
+    private bool failureHandled,stoppedForUnavailable;
+    private Track? playingFile;
+    private readonly HashSet<string> skippedTracks=new();
     private bool themeLight;
     private Point queueDragStart;
     private Track? queueDragTrack;
@@ -62,8 +65,8 @@ public sealed class MainWindow:Window
     public MainWindow(bool smokeTest=false)
     {
         audio=new Playback(test:smokeTest,replayGain:library.ReplayGain);
-        current=library.LastTrack;resumePosition=Math.Max(0,library.LastPosition);if(current!=null)queue.Add(current);
-        Title="Sonora v0.1.5";Width=mainWidth;Height=mainHeight;MinWidth=720;MinHeight=450;
+        current=library.LastTrack;resumePosition=Math.Max(0,library.LastPosition);if(current!=null){queue=library.LastQueue.ToList();if(!queue.Any(t=>t.Id==current.Id))queue.Insert(0,current);}
+        Title="Sonora v0.1.6";Width=mainWidth;Height=mainHeight;MinWidth=720;MinHeight=450;
         WindowStartupLocation=WindowStartupLocation.CenterScreen;WindowStyle=WindowStyle.None;
         WindowChrome.SetWindowChrome(this,new WindowChrome{CaptionHeight=0,ResizeBorderThickness=new Thickness(6),CornerRadius=new CornerRadius(12),GlassFrameThickness=new Thickness(0)});
         UseLayoutRounding=true;SnapsToDevicePixels=true;
@@ -71,8 +74,9 @@ public sealed class MainWindow:Window
         SetTheme();Build();if(!smokeTest){CreateTray();Microsoft.Win32.SystemEvents.UserPreferenceChanged+=SystemThemeChanged;}audio.Player.Volume=library.Volume;
         audio.ApplyEqualizer(library.EqualizerBands,library.EqualizerPreamp);
         SourceInitialized+=(_,_)=>{ConfigureHotkeys();if(!smokeTest&&library.OutputDevice.Length>0&&audio.Devices().Any(d=>d.Id==library.OutputDevice))audio.SetDevice(library.OutputDevice);};
-        audio.Player.EndReached+=(_,_)=>Dispatcher.BeginInvoke(new Action(()=>{if(!exiting)Next(1);}));
-        audio.Player.EncounteredError+=(_,_)=>Dispatcher.BeginInvoke(new Action(()=>{if(!exiting&&!opening&&audio.Player.State==LibVLCSharp.Shared.VLCState.Error)Recover();}));
+        audio.Player.EndReached+=(_,_)=>{var attempt=playCancel;Dispatcher.BeginInvoke(new Action(()=>{if(!exiting&&!opening&&playCancel==attempt&&audio.Player.State==LibVLCSharp.Shared.VLCState.Ended)PlaybackEnded();}));};
+        audio.Player.EncounteredError+=(_,_)=>{var attempt=playCancel;Dispatcher.BeginInvoke(new Action(()=>{if(!exiting&&!opening&&playCancel==attempt&&audio.Player.State==LibVLCSharp.Shared.VLCState.Error)HandleFailure(null,true);}));};
+        audio.Player.TimeChanged+=(_,e)=>{if(!opening&&e.Time>=0)Interlocked.Exchange(ref lastKnownPosition,e.Time);};
         audio.Player.Playing+=(_,_)=>Dispatcher.BeginInvoke(new Action(()=>{if(!exiting){SetStatus("Воспроизведение");if(resumePosition>0&&audio.Player.IsSeekable){audio.Player.Time=resumePosition;resumePosition=0;}UpdatePlayer();}}));
         timer.Tick+=(_,_)=>UpdatePlayer();timer.Start();
         IsVisibleChanged+=(_,_)=>{if(IsVisible){timer.Start();UpdatePlayer();if(IsLoaded&&!mini&&activeCatalog==null&&!smokeTest)_=LoadCatalog(false);}else timer.Stop();};
@@ -128,7 +132,7 @@ public sealed class MainWindow:Window
         g.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star)});g.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});
         var brand=Horizontal();var logo=new Border{Width=32,Height=32,CornerRadius=new CornerRadius(10),Background=B("Accent"),Child=new TextBlock{Text="♪",FontSize=24,FontWeight=FontWeights.Bold,Foreground=B("AccentInk"),HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center}};
         brand.Children.Add(logo);var text=Label(compact?"Sonora":"Sonora",compact?16:21,false,true);text.Margin=new Thickness(10,0,0,0);brand.Children.Add(text);
-        if(!compact){var version=Label("v0.1.5",11,true);version.Margin=new Thickness(12,3,0,0);brand.Children.Add(version);}
+        if(!compact){var version=Label("v0.1.6",11,true);version.Margin=new Thickness(12,3,0,0);brand.Children.Add(version);}
         brand.MouseLeftButtonDown+=(_,e)=>{if(e.ClickCount==2&&!mini)WindowState=WindowState==WindowState.Maximized?WindowState.Normal:WindowState.Maximized;else if(e.LeftButton==MouseButtonState.Pressed){DragMove();if(mini)RememberMiniPosition();}};
         Add(g,brand,0);
         var buttons=Horizontal();
@@ -336,55 +340,116 @@ public sealed class MainWindow:Window
         finally{if(catalogCancel==cts)catalogCancel=null;cts.Dispose();}
     }
     private static string SafeError(Exception e)=>e is IOException&&!string.IsNullOrEmpty(e.Message)&&!e.Message.Contains("https://",StringComparison.OrdinalIgnoreCase)?e.Message:e is OperationCanceledException?"Операция отменена":e.GetType().Name;
-    private async void Play(Track t,bool preserveQueue=false,bool recovering=false)
+    private async void Play(Track t,bool preserveQueue=false,bool recovering=false,bool automatic=false)
     {
         if(exiting)return;
-        if(!recovering){reconnect?.Cancel();retries=0;if(current?.Id!=t.Id)resumePosition=0;}
-        var previous=playCancel;previous?.Cancel();var cts=new CancellationTokenSource();playCancel=cts;
+        if(!recovering)
+        {
+            reconnect?.Cancel();reconnect=null;retries=0;
+            if(!automatic){skippedTracks.Clear();stoppedForUnavailable=false;}
+            if(current?.Id!=t.Id||automatic)resumePosition=0;
+        }
+        var previous=playCancel;previous?.Cancel();previous?.Dispose();
+        var cts=new CancellationTokenSource();var token=cts.Token;playCancel=cts;
         if(!preserveQueue){queue=Rows().ToList();if(!queue.Any(x=>x.Id==t.Id))queue.Insert(0,t);}
-        var acquired=false;
+        var acquired=false;Exception? failure=null;
         try
         {
-            await playbackGate.WaitAsync(cts.Token);acquired=true;cts.Token.ThrowIfCancellationRequested();
-            opening=true;current=t;lastKnownPosition=resumePosition;UpdatePlayer();UpdateVisibleRows();SetStatus("Подключение · "+t.Source);
-            await audio.Start(t,providers,cts.Token);cts.Token.ThrowIfCancellationRequested();
+            await playbackGate.WaitAsync(token);acquired=true;token.ThrowIfCancellationRequested();
+            opening=true;failureHandled=false;stoppedForUnavailable=false;
+            current=t;playingFile=QueueNavigation.PreferOffline(t,library.Downloads);
+            Interlocked.Exchange(ref lastKnownPosition,resumePosition);UpdatePlayer();UpdateVisibleRows();SetStatus("Подключение · "+playingFile.Source);
+            await audio.Start(playingFile,providers,token);token.ThrowIfCancellationRequested();
             library.LastTrack=t;library.LastPosition=resumePosition;library.Remember(t);if(section=="История"||section=="Очередь")RefreshRows();
         }
-        catch(OperationCanceledException){if(!cts.IsCancellationRequested&&!exiting)SetStatus("Истекло время ожидания аудио");}
-        catch(Exception e){if(!cts.IsCancellationRequested&&!exiting)SetStatus("Ошибка воспроизведения: "+SafeError(e));}
-        finally{if(acquired){opening=false;previous?.Dispose();playbackGate.Release();}if(playCancel!=cts)cts.Dispose();UpdatePlayer();}
+        catch(Exception e){if(!token.IsCancellationRequested&&!exiting)failure=e;}
+        finally{if(acquired){opening=false;playbackGate.Release();}UpdatePlayer();}
+        if(exiting||token.IsCancellationRequested||playCancel!=cts)return;
+        if(failure!=null){HandleFailure(failure,false);return;}
+        if(audio.Player.State==LibVLCSharp.Shared.VLCState.Error){HandleFailure(null,true);return;}
+        if(audio.Player.State==LibVLCSharp.Shared.VLCState.Ended){PlaybackEnded();return;}
+        _=WatchStart(cts,token);
     }
-    private async void Recover()
+    private async Task WatchStart(CancellationTokenSource attempt,CancellationToken token)
     {
-        if(current is not Track t||t.Local||retries>=2||reconnect!=null){SetStatus("Не удалось воспроизвести аудиопоток");return;}
+        try
+        {
+            await Task.Delay(TimeSpan.FromSeconds(18),token);
+            if(exiting||playCancel!=attempt||failureHandled||opening||audio.Player.State==LibVLCSharp.Shared.VLCState.Paused)return;
+            if(audio.Player.State is LibVLCSharp.Shared.VLCState.Opening or LibVLCSharp.Shared.VLCState.Buffering or LibVLCSharp.Shared.VLCState.Error or LibVLCSharp.Shared.VLCState.Stopped)
+                HandleFailure(null,true);
+        }
+        catch(OperationCanceledException){}
+    }
+    private void PlaybackEnded()
+    {
+        if(exiting||failureHandled||stoppedForUnavailable)return;
+        if(audio.ReadFailed||current?.Source==Radio.Source||Interlocked.Read(ref lastKnownPosition)<500){HandleFailure(null,true);return;}
+        Next(1,true);
+    }
+    private void HandleFailure(Exception? failure,bool engineError)
+    {
+        if(exiting||current==null||failureHandled||stoppedForUnavailable)return;
+        failureHandled=true;
+        var network=playingFile!=null&&!playingFile.Local;
+        var temporary=network&&(failure!=null?QueueNavigation.Transient(failure):engineError&&(audio.ReadFailed||Interlocked.Read(ref lastKnownPosition)>500||current.Source==Radio.Source));
+        if(temporary&&retries<2){Recover(current);return;}
+        SkipUnavailable(current);
+    }
+    private async void Recover(Track t)
+    {
         var cts=new CancellationTokenSource();reconnect=cts;retries++;
-        resumePosition=t.Source==Radio.Source?0:Math.Max(0,lastKnownPosition);
+        resumePosition=t.Source==Radio.Source?0:Math.Max(0,Interlocked.Read(ref lastKnownPosition));
         SetStatus("Восстановление соединения "+retries+"/2");
-        try{await Task.Delay(TimeSpan.FromSeconds(2*retries),cts.Token);if(!exiting&&current?.Id==t.Id&&!cts.IsCancellationRequested){reconnect=null;Play(t,true,true);}}
+        try
+        {
+            await Task.Delay(TimeSpan.FromSeconds(2*retries),cts.Token);
+            if(!exiting&&current?.Id==t.Id&&reconnect==cts&&!cts.IsCancellationRequested){reconnect=null;Play(t,true,true,true);}
+        }
         catch(OperationCanceledException){}finally{if(reconnect==cts)reconnect=null;cts.Dispose();}
+    }
+    private void SkipUnavailable(Track unavailable)
+    {
+        skippedTracks.Add(unavailable.Id);resumePosition=0;
+        var next=QueueNavigation.Next(queue,unavailable.Id,skippedTracks,shuffle:shuffle);
+        if(next==null){StopUnavailableQueue();return;}
+        SetStatus("Пропущена недоступная композиция");
+        // Repeat never pins a failed recording. The same favorite is retained.
+        Play(next,true,automatic:true);
+    }
+    private async void StopUnavailableQueue()
+    {
+        if(stoppedForUnavailable)return;
+        stoppedForUnavailable=true;failureHandled=true;
+        var attempt=playCancel;attempt?.Cancel();
+        SetStatus("В очереди нет доступных композиций");
+        await playbackGate.WaitAsync();
+        try{if(!exiting&&playCancel==attempt){audio.Stop();UpdatePlayer();}}
+        finally{playbackGate.Release();}
     }
     private void TogglePlay()
     {
         if(exiting)return;
-        if(reconnect!=null){reconnect.Cancel();SetStatus("Восстановление отменено");return;}
+        if(reconnect!=null){reconnect.Cancel();reconnect=null;SetStatus("Восстановление отменено");return;}
         if(audio.Player.IsPlaying){audio.Player.Pause();return;}
         if(audio.Player.State==LibVLCSharp.Shared.VLCState.Paused){audio.Player.Play();return;}
         if(current!=null)Play(current,true);else if(Selected() is Track t)Play(t);
     }
-    private void Next(int delta)
+    private void Next(int delta,bool automatic=false)
     {
         if(exiting||queue.Count==0)return;
         resumePosition=0;
-        if(repeat&&current!=null&&delta>0){Play(current,true);return;}
-        var index=queue.FindIndex(t=>t.Id==current?.Id);
-        var next=shuffle&&queue.Count>1?(Math.Max(index,0)+Random.Shared.Next(1,queue.Count))%queue.Count:(index+delta+queue.Count)%queue.Count;
-        Play(queue[next],true);
+        if(!automatic&&stoppedForUnavailable){skippedTracks.Clear();stoppedForUnavailable=false;}
+        if(automatic&&repeat&&current!=null&&!skippedTracks.Contains(current.Id)&&delta>0){Play(current,true,automatic:true);return;}
+        var next=QueueNavigation.Next(queue,current?.Id,skippedTracks,delta,shuffle);
+        if(next==null){StopUnavailableQueue();return;}
+        Play(next,true,automatic:true);
     }
     private static string Time(long ms){var t=TimeSpan.FromMilliseconds(Math.Max(0,ms));return t.TotalHours>=1?t.ToString(@"h\:mm\:ss"):t.ToString(@"m\:ss");}
     private void UpdatePlayer()
     {
         if(exiting)return;
-        if(audio.Player.IsPlaying&&audio.Player.Time>=0)lastKnownPosition=audio.Player.Time;
+        if(!opening&&audio.Player.IsPlaying&&audio.Player.Time>=0)Interlocked.Exchange(ref lastKnownPosition,audio.Player.Time);
         if(nowCover!=null&&nowCover.Address!=(current?.ArtworkUrl??""))nowCover.Address=current?.ArtworkUrl??"";
         if(nowTitle!=null)nowTitle.Text=current?.Title??"Ничего не играет";
         if(nowArtist!=null)nowArtist.Text=current?.Subtitle??"Выберите композицию";
@@ -554,7 +619,7 @@ public sealed class MainWindow:Window
     private async void Exit()
     {
         if(exiting)return;Microsoft.Win32.SystemEvents.UserPreferenceChanged-=SystemThemeChanged;
-        RememberMiniPosition();if(current!=null){library.LastTrack=current;library.LastPosition=Math.Max(0,audio.Player.Time>0?audio.Player.Time:lastKnownPosition>0?lastKnownPosition:resumePosition);}
+        RememberMiniPosition();if(current!=null){library.LastTrack=current;library.LastQueue=queue.ToList();library.LastPosition=Math.Max(0,audio.Player.Time>0?audio.Player.Time:lastKnownPosition>0?lastKnownPosition:resumePosition);}
         exiting=true;timer.Stop();reconnect?.Cancel();catalogCancel?.Cancel();playCancel?.Cancel();downloadCancel?.Cancel();
         var h=new System.Windows.Interop.WindowInteropHelper(this).Handle;foreach(var id in registeredKeys)UnregisterHotKey(h,id);registeredKeys.Clear();hotkeySource?.RemoveHook(HotkeyMessage);
         Persist();tray.Visible=false;tray.Dispose();trayIcon?.Dispose();Hide();
