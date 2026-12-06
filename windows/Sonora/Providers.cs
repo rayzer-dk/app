@@ -129,7 +129,7 @@ Rnnyp58XRStJ
     private static string TextField(JsonElement e,string key)=>e.TryGetProperty(key,out var v)&&v.ValueKind is not JsonValueKind.Null and not JsonValueKind.Undefined?v.ToString():"";
     private static bool FalseField(JsonElement e,string key)=>e.TryGetProperty(key,out var v)&&v.ValueKind==JsonValueKind.False;
 
-    private async Task<HttpResponseMessage> Send(string source,Uri start,bool media,CancellationToken ct,HttpMethod? method=null,string? body=null,Uri? referer=null,bool range=false,long offset=0,HttpClient? siteSession=null)
+    private async Task<HttpResponseMessage> Send(string source,Uri start,bool media,CancellationToken ct,HttpMethod? method=null,string? body=null,Uri? referer=null,bool range=false,long offset=0,HttpClient? siteSession=null,long? rangeEnd=null)
     {
         var current=start;var seen=new HashSet<string>();
         var z3Id=source=="Z3.FM"&&media?Z3RouteId(start):null;
@@ -138,6 +138,7 @@ Rnnyp58XRStJ
         {
             if(!Host(source,current,media)||(media&&!MediaRoute(source,current))||!seen.Add(current.AbsoluteUri))throw new IOException("Недопустимый адрес или перенаправление");
             if(z3Id!=null&&current.Host!="dll.z3.fm"&&(Z3RouteId(current)!=z3Id||z3Download&&current.Query.Length!=0))throw new IOException("Z3.FM: перенаправление на другую композицию или операцию");
+            if(source=="Z3.FM"&&media&&start.Host=="dll.z3.fm"&&current.Host!="dll.z3.fm")throw new IOException("Z3.FM: неожиданный переход с аудиосервера");
             using var req=new HttpRequestMessage(method??HttpMethod.Get,current);
             // OkHttp on Android negotiates HTTP/2 through ALPN. Use the same
             // standard negotiation in Windows, without changing client identity
@@ -147,7 +148,7 @@ Rnnyp58XRStJ
             req.Headers.UserAgent.ParseAdd("Sonora/"+(version?.ToString(3)??"0.2.5")+" (Windows)");
             req.Headers.Accept.ParseAdd(media?"audio/mpeg, application/octet-stream, */*":current.AbsolutePath.StartsWith("/api/external/track/download/",StringComparison.Ordinal)?"text/plain":current.AbsolutePath.Contains("/api/")||source.StartsWith("Easy Apps",StringComparison.Ordinal)?"application/json":source is "Z3.FM" or "UKRtone"?"text/html":"text/html, application/json, */*");
             if(referer!=null)req.Headers.Referrer=referer;
-            if(range)req.Headers.Range=new RangeHeaderValue(offset,null);
+            if(range)req.Headers.Range=new RangeHeaderValue(offset,rangeEnd);
             if(body!=null){req.Content=new StringContent(body,System.Text.Encoding.UTF8,"application/json");req.Headers.TryAddWithoutValidation("Origin","https://zaycev.net");}
             if(media)req.Headers.AcceptEncoding.ParseAdd("identity");
             var transport=media&&source=="Z3.FM"&&current.Host=="dll.z3.fm"?Z3Cdn.Value:source=="Z3.FM"&&siteSession!=null&&Host(source,current)?siteSession:media?mediaHttp:http;
@@ -620,12 +621,32 @@ Rnnyp58XRStJ
         var key=v.GetString();return key!=null&&Regex.IsMatch(key,@"^[A-Za-z0-9_-]{1,128}$")?key:null;
     }
     private static Uri MediaReferer(Track t)=>t.Source switch{"Зайцев.NET"=>new Uri("https://zaycev.net/"),"UKRtone"=>new Uri("https://ukrtone.com/"),_=>new Uri(t.Page)};
+    private readonly object z3PlaybackGate=new();
+    private (Track Track,Uri Final,long Until)? z3Recent;
+    private async Task<Uri> Z3VerifiedPlayback(Track t,CancellationToken ct)
+    {
+        lock(z3PlaybackGate){if(z3Recent is { } recent&&recent.Track==t&&Environment.TickCount64<recent.Until)return recent.Final;}
+        var handler=await Resolve(t,false,ct).ConfigureAwait(false);
+        using var limit=CancellationTokenSource.CreateLinkedTokenSource(ct);limit.CancelAfter(TimeSpan.FromSeconds(12));
+        using var response=await Send("Z3.FM",handler,true,limit.Token,range:true,rangeEnd:63).ConfigureAwait(false);
+        if(!IsAudio(response,false))throw new IOException("Z3.FM: вместо аудио получен другой формат");
+        using var input=await response.Content.ReadAsStreamAsync(limit.Token).ConfigureAwait(false);
+        var head=new byte[64];int n=0;
+        while(n<head.Length){var k=await input.ReadAsync(head.AsMemory(n),limit.Token).ConfigureAwait(false);if(k==0)break;n+=k;}
+        if(!Mp3(head[..n]))throw new IOException("Z3.FM: неверная сигнатура MP3");
+        var final=response.RequestMessage?.RequestUri??throw new IOException("Z3.FM: отсутствует адрес аудио");
+        if(!MediaRoute("Z3.FM",final))throw new IOException("Z3.FM: неизвестный адрес аудио");
+        // Like Android, keep the resolved playback address in memory only for
+        // a short window. It is never a download grant and is never persisted.
+        lock(z3PlaybackGate)z3Recent=(t,final,Environment.TickCount64+20_000);
+        return final;
+    }
     public async Task<HttpResponseMessage> OpenAudio(Track t,CancellationToken ct,long offset=0)
     {
         using var limit=CancellationTokenSource.CreateLinkedTokenSource(ct);limit.CancelAfter(TimeSpan.FromSeconds(60));
         if(t.Source==Radio.Source){if(offset!=0)throw new IOException("Радио не поддерживает перемотку");return await Radio.Open(t,limit.Token);}
-        var uri=await Resolve(t,false,limit.Token).ConfigureAwait(false);
-        var res=await Send(t.Source,uri,true,limit.Token,referer:MediaReferer(t),range:true,offset:offset).ConfigureAwait(false);
+        var uri=t.Source=="Z3.FM"?await Z3VerifiedPlayback(t,limit.Token).ConfigureAwait(false):await Resolve(t,false,limit.Token).ConfigureAwait(false);
+        var res=await Send(t.Source,uri,true,limit.Token,referer:t.Source=="Z3.FM"?null:MediaReferer(t),range:true,offset:offset).ConfigureAwait(false);
         if(!IsAudio(res,false)){res.Dispose();throw new IOException("Источник не вернул аудио");}
         if(offset>0&&(res.StatusCode!=HttpStatusCode.PartialContent||res.Content.Headers.ContentRange?.From!=offset)){res.Dispose();throw new IOException("Сервер не поддерживает запрошенную перемотку");}
         return res;
@@ -649,7 +670,7 @@ Rnnyp58XRStJ
         var userToken=ct;using var limit=CancellationTokenSource.CreateLinkedTokenSource(ct);limit.CancelAfter(TimeSpan.FromMinutes(3));ct=limit.Token;
         if(!SupportsDownload(t.Source))throw new IOException("Скачивание для этого источника не предусмотрено");
         using var session=t.Source=="Z3.FM"?NewZ3DownloadSession():null;
-        var u=await Resolve(t,true,ct,session);using var r=await Send(t.Source,u,true,ct,referer:MediaReferer(t),range:t.Source=="UKRtone",siteSession:session);
+        var u=await Resolve(t,true,ct,session);using var r=await Send(t.Source,u,true,ct,referer:t.Source=="Z3.FM"?null:MediaReferer(t),range:t.Source=="UKRtone",siteSession:session);
         if(!IsAudio(r,t.Source=="UKRtone"||t.Source=="Z3.FM"&&u.AbsolutePath.StartsWith("//download/",StringComparison.Ordinal)))throw new IOException("Сервер не предоставил разрешённый аудиофайл");
         var length=r.Content.Headers.ContentLength;
         if(length is <=0 or >MaxFile)throw new IOException("Недопустимый размер файла");
