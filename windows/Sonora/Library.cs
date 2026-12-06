@@ -40,6 +40,7 @@ public sealed class Library
     public float EqualizerPreamp {get;set;}
     public bool GlobalHotkeys {get;set;}=true;
     public bool MiniTopmost {get;set;} = true;
+    public bool MainTopmost {get;set;}=false;
     public double? MiniLeft {get;set;}
     public double? MiniTop {get;set;}
     public string DownloadFolder {get;set;} = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyMusic),"Sonora");
