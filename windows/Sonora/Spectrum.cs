@@ -13,6 +13,8 @@ namespace Sonora;
 public sealed class SpectrumCapture : IDisposable
 {
     internal const int Bands=24;
+    private static readonly SemaphoreSlim CaptureGate=new(1,1);
+    private int disposed;
     private readonly CancellationTokenSource stop=new();
     private readonly Task work;
     private volatile float[] levels=new float[Bands];
@@ -24,8 +26,9 @@ public sealed class SpectrumCapture : IDisposable
     private async Task Run()
     {
         if(!Supported){state="Визуализатор недоступен в этой версии Windows";return;}
-        AudioClient? client=null;CaptureClient? capture=null;
+        AudioClient? client=null;CaptureClient? capture=null;bool entered=false;
         try{
+            await CaptureGate.WaitAsync(stop.Token).ConfigureAwait(false);entered=true;
             client=await Activate().ConfigureAwait(false);
             if(stop.IsCancellationRequested)return;
             var format=new WaveFormat{Tag=1,Channels=2,Rate=44100,Average=176400,Align=4,Bits=16};
@@ -59,7 +62,7 @@ public sealed class SpectrumCapture : IDisposable
             if(client!=null)try{client.Stop();}catch(COMException){}
             if(capture!=null)Marshal.ReleaseComObject(capture);
             if(client!=null)Marshal.ReleaseComObject(client);
-            levels=new float[Bands];
+            levels=new float[Bands];if(entered)CaptureGate.Release();
         }
     }
     private static async Task<AudioClient> Activate()
@@ -82,6 +85,7 @@ public sealed class SpectrumCapture : IDisposable
     }
     public void Dispose()
     {
+        if(Interlocked.Exchange(ref disposed,1)!=0)return;
         stop.Cancel();
         // Activation can be asynchronous. Never block the WPF dispatcher.
         _=work.ContinueWith(_=>stop.Dispose(),TaskScheduler.Default);
