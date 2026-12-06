@@ -9,7 +9,7 @@ internal static class DownloadTags
 {
     // Work on a second temporary copy. A tag failure never destroys the
     // verified downloaded audio or replaces existing provider metadata.
-    internal static async Task<bool> Apply(string path,Track track,CancellationToken ct)
+    internal static async Task<bool> Apply(string path,Track track,CancellationToken ct,Func<CancellationToken,Task<string>>? alternateArtwork=null,Func<string,CancellationToken,Task<BitmapSource?>>? imageLoader=null)
     {
         var copy=path+".tag.mp3";
         try
@@ -21,7 +21,7 @@ internal static class DownloadTags
                 if((!string.IsNullOrWhiteSpace(tag.Title)||string.IsNullOrWhiteSpace(track.Title))&&
                    (tag.Performers.Length>0||string.IsNullOrWhiteSpace(track.Artist))&&
                    (!string.IsNullOrWhiteSpace(tag.Album)||string.IsNullOrWhiteSpace(track.Album))&&
-                   (tag.Pictures.Length>0||Artwork.Allowed(track.ArtworkUrl).Length==0))return true;
+                   (tag.Pictures.Length>0||(Artwork.Allowed(track.ArtworkUrl).Length==0&&alternateArtwork==null)))return true;
             }
             File.Copy(path,copy,true);
             using(var file=TagLib.File.Create(copy))
@@ -30,9 +30,14 @@ internal static class DownloadTags
                 if(string.IsNullOrWhiteSpace(tag.Title)&&!string.IsNullOrWhiteSpace(track.Title))tag.Title=track.Title;
                 if(tag.Performers.Length==0&&!string.IsNullOrWhiteSpace(track.Artist))tag.Performers=new[]{track.Artist};
                 if(string.IsNullOrWhiteSpace(tag.Album)&&!string.IsNullOrWhiteSpace(track.Album))tag.Album=track.Album;
-                if(tag.Pictures.Length==0&&Artwork.Allowed(track.ArtworkUrl).Length>0)
+                if(tag.Pictures.Length==0)
                 {
-                    var image=await Artwork.Get(track.ArtworkUrl,500).WaitAsync(ct).ConfigureAwait(false);
+                    var load=imageLoader??Artwork.ForTag;
+                    var image=await load(track.ArtworkUrl,ct).ConfigureAwait(false);
+                    if(image==null&&alternateArtwork!=null){
+                        var alternate=await alternateArtwork(ct).ConfigureAwait(false);
+                        if(alternate.Length>0&&!string.Equals(alternate,track.ArtworkUrl,StringComparison.Ordinal))image=await load(alternate,ct).ConfigureAwait(false);
+                    }
                     if(image!=null)
                     {
                         using var data=new MemoryStream();
