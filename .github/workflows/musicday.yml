@@ -169,6 +169,7 @@ jobs:
             z3-native-diagnostics.txt
             native-instrumentation.txt
             native-playback.txt
+            playback-recovery.txt
             remote-audio.txt
             z3-playback.txt
             z3-download.txt
