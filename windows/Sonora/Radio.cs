@@ -72,7 +72,7 @@ internal static class Radio
             using var req=new HttpRequestMessage(HttpMethod.Get,current);req.Headers.UserAgent.ParseAdd("SonoraDesktop/0.1.2");req.Headers.Accept.ParseAdd("audio/mpeg, audio/mp3");
             var r=await Client.SendAsync(req,HttpCompletionOption.ResponseHeadersRead,limit.Token);
             if((int)r.StatusCode is 301 or 302 or 303 or 307 or 308){var next=r.Headers.Location;r.Dispose();if(next==null)throw new IOException("Нет адреса радио");current=next.IsAbsoluteUri?next:new Uri(current,next);continue;}
-            if(!r.IsSuccessStatusCode){var status=(int)r.StatusCode;r.Dispose();throw new IOException("Радио: HTTP "+status);}
+            if(!r.IsSuccessStatusCode){var status=(int)r.StatusCode;r.Dispose();throw new ProviderHttpException(status);}
             if(r.Content.Headers.ContentType?.MediaType?.ToLowerInvariant() is not ("audio/mpeg" or "audio/mp3" or "audio/x-mp3")){r.Dispose();throw new IOException("Радиостанция не предоставила MP3-поток");}
             return r;
         }
