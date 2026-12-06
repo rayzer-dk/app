@@ -25,6 +25,7 @@ public sealed class Library
     public string OutputDevice {get;set;}="";
     public Dictionary<string,EqualizerProfile> EqualizerProfiles {get;set;}=new();
     public Track? LastTrack {get;set;}
+    public List<Track> LastQueue {get;set;}=new();
     public long LastPosition {get;set;}
     public string StartMode {get;set;}="window";
     public float[] EqualizerBands {get;set;}=new float[10];
