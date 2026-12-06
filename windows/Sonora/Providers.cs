@@ -20,6 +20,7 @@ public sealed class Providers : IDisposable
     private const int MaxText=2_000_000;
     private const long MaxFile=64L*1024*1024;
     private readonly HttpClient http=new(new SocketsHttpHandler{AllowAutoRedirect=false,ConnectTimeout=TimeSpan.FromSeconds(10),AutomaticDecompression=DecompressionMethods.GZip|DecompressionMethods.Deflate|DecompressionMethods.Brotli,UseCookies=false}){Timeout=Timeout.InfiniteTimeSpan};
+    private readonly HttpClient mediaHttp=new(new SocketsHttpHandler{AllowAutoRedirect=false,ConnectTimeout=TimeSpan.FromSeconds(10),AutomaticDecompression=DecompressionMethods.None,UseCookies=false}){Timeout=Timeout.InfiniteTimeSpan};
     private static bool Secure(Uri u)=>u.Scheme=="https"&&u.Port==443&&u.UserInfo.Length==0&&u.Fragment.Length==0&&u.AbsoluteUri.Length<=4096;
     private static bool Host(string source,Uri u,bool media=false)=>Secure(u)&&(source switch
     {
@@ -57,7 +58,8 @@ public sealed class Providers : IDisposable
             if(referer!=null)req.Headers.Referrer=referer;
             if(range)req.Headers.Range=new RangeHeaderValue(offset,null);
             if(body!=null){req.Content=new StringContent(body,System.Text.Encoding.UTF8,"application/json");req.Headers.TryAddWithoutValidation("Origin","https://zaycev.net");}
-            var res=await http.SendAsync(req,HttpCompletionOption.ResponseHeadersRead,ct);
+            if(media)req.Headers.AcceptEncoding.ParseAdd("identity");
+            var res=await (media?mediaHttp:http).SendAsync(req,HttpCompletionOption.ResponseHeadersRead,ct).ConfigureAwait(false);
             if((int)res.StatusCode is 301 or 302 or 303 or 307 or 308)
             {
                 var next=res.Headers.Location;res.Dispose();
@@ -71,7 +73,7 @@ public sealed class Providers : IDisposable
     }
     private async Task<(string,Uri)> GetText(string source,Uri uri,CancellationToken ct,HttpMethod? method=null,string? body=null,Uri? referer=null)
     {
-        using var limit=CancellationTokenSource.CreateLinkedTokenSource(ct);limit.CancelAfter(TimeSpan.FromSeconds(45));
+        using var limit=CancellationTokenSource.CreateLinkedTokenSource(ct);limit.CancelAfter(TimeSpan.FromSeconds(source.StartsWith("Easy Apps",StringComparison.Ordinal)?25:15));
         using var res=await Send(source,uri,false,limit.Token,method,body,referer);
         using var input=await res.Content.ReadAsStreamAsync(limit.Token);
         using var mem=new MemoryStream();var buf=new byte[16384];
@@ -401,7 +403,7 @@ public sealed class Providers : IDisposable
         }
         finally{if(File.Exists(tmp))File.Delete(tmp);}
     }
-    public void Dispose()=>http.Dispose();
+    public void Dispose(){http.Dispose();mediaHttp.Dispose();}
 }
 internal static class EnumerableHelpers
 {
