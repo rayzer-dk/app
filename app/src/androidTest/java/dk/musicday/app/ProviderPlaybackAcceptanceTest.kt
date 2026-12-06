@@ -123,6 +123,8 @@ class ProviderPlaybackAcceptanceTest {
   assertEquals("sample-play-key",ZaycevPublicAudio.operationKey(meta,"456",false))
   assertNull(ZaycevPublicAudio.operationKey(meta,"456",true))
   assertNull(ZaycevPublicAudio.operationKey(meta,"457",false))
+  val multi="""{"tracks":[{"id":999,"streaming":"other-key"},{"id":456,"streaming":"sample-play-key","download":""}]}"""
+  assertEquals("sample-play-key",ZaycevPublicAudio.operationKey(multi,"456",false))
   assertNull(ZaycevPublicAudio.operationKey(meta.replace("sample-play-key","invalid/key"),"456",false))
   assertFalse(ZaycevPublicAudio.canCheck(t.copy(id="zaycev:/pages/123/457.shtml")))
   assertNull(ZaycevPublicAudio.media("https://zaycev.cdn.zerocdn.com.evil.example/test.mp3"))
@@ -140,8 +142,10 @@ class ProviderPlaybackAcceptanceTest {
 
  @Test fun publicProviderTransportValidatesHostsAndMime(){
   fun url(raw:String)=okhttp3.HttpUrl.Builder().scheme("https").host(raw).build()
-  assertTrue(PublicProviderMedia.hosts(url("dl.zaycev.net")).contains("zaycev.midgard.zerocdn.com"))
-  assertTrue(PublicProviderMedia.hosts(url("dl.zaycev.net.evil.example")).isEmpty())
+  assertTrue(PublicProviderMedia.redirectAllowed(url("dl.zaycev.net"),url("zaycev.midgard.zerocdn.com")))
+  assertTrue(PublicProviderMedia.redirectAllowed(url("dl.zaycev.net"),url("zaycev.region-test.zerocdn.com")))
+  assertFalse(PublicProviderMedia.redirectAllowed(url("dl.zaycev.net"),url("dl.zaycev.net.evil.example")))
+  assertFalse(PublicProviderMedia.redirectAllowed(url("dl.zaycev.net"),url("other.region-test.zerocdn.com")))
   assertTrue(PublicProviderMedia.audioType("audio/mpeg, application/octet-stream"))
   assertFalse(PublicProviderMedia.audioType("audio/mpeg, text/html"))
   assertNull(ZaycevPublicAudio.operationKey("""{"tracks":[{"id":456,"streaming":"play-key","download":false}]}""","456",true))
