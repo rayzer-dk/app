@@ -21,7 +21,8 @@ public sealed class Playback : IDisposable
     private float preamp;
     private string device="";
     internal int CrossfadeMilliseconds {get;set;}=1800;
-    internal bool Overlapping {get;private set;}
+    private volatile bool overlapping;
+    internal bool Overlapping=>overlapping;
     public MediaPlayer Player=>selected.Player;
     internal bool ReadFailed=>selected.Input?.ReadFailed==true;
     internal event Action? EndReached,EncounteredError,Playing,Paused,Stopped;
@@ -155,7 +156,7 @@ public sealed class Playback : IDisposable
             await Open(next,track,providers,ct).ConfigureAwait(false);
             ct.ThrowIfCancellationRequested();
             selected=next;
-            Overlapping=overlap&&old.Player.IsPlaying;
+            overlapping=overlap&&old.Player.IsPlaying;
             var remaining=overlap?old.Player.Length-old.Player.Time:0;
             var ramp=Overlapping?(remaining>0?Math.Min(duration,(int)Math.Min(int.MaxValue,remaining)):duration):duration>0?350:0;
             await Ramp(next,overlap?old:null,Math.Max(0,ramp),ct).ConfigureAwait(false);
@@ -168,11 +169,11 @@ public sealed class Playback : IDisposable
             Gains(next,1);selected=next;
             throw;
         }
-        finally{Overlapping=false;}
+        finally{overlapping=false;}
     }
     public void Stop()
     {
-        first.Stop();second?.Stop();Overlapping=false;
+        first.Stop();second?.Stop();overlapping=false;
         Gains(selected,1);
     }
     public void Dispose(){Stop();first.Dispose();second?.Dispose();vlc.Dispose();}
