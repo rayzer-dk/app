@@ -24,7 +24,7 @@ internal static class LiveTest
                 using var limit=new CancellationTokenSource(TimeSpan.FromSeconds(160));
                 try
                 {
-                    rows=await providers.Catalog(source,"",1,limit.Token);
+                    rows=await providers.Catalog(source,"",1,limit.Token,refresh:true);
                     if(rows.Count==0)throw new IOException("Empty catalog");
                     results.Add(source+" catalog PASS ("+rows.Count+")");
                 }
