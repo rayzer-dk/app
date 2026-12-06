@@ -71,6 +71,11 @@ internal static class SelfTest
             Check(z3Mobile.Count==1&&z3Mobile[0].Title=="Test song"&&z3Mobile[0].Artist=="Test artist"&&z3Mobile[0].ArtworkUrl=="https://m.z3.fm/images/cover.jpg","Android Z3 mobile card labels without duration");
             var z3Conflict=Providers.Parse("Z3.FM","""<div><a href="/song/123">Song one</a><a href="/song/456">Song two</a><a href="/artist/7">Artist</a></div>""",new Uri("https://m.z3.fm/?sort=views"));
             Check(z3Conflict.Count==0,"Z3 rejects ambiguous recording cards");
+            Check(Providers.Z3CatalogAddress("Test & artist",2).Host=="z3.fm"&&Providers.Z3CatalogAddress("Test & artist",2).Query.Contains("keywords=Test%20%26%20artist"),"Z3 catalog URL escaping");
+            var imported=Providers.ImportZ3Metadata("""<article><img alt="Test artist — Test song" src="/images/cover.jpg"><span>Test artist</span><a href="/song/123">Test song</a><span>3:10</span></article>""");
+            Check(imported.Count==1&&imported[0].Title=="Test song"&&imported[0].ArtworkUrl=="https://z3.fm/images/cover.jpg","Z3 offline metadata import");
+            Check(Providers.ImportZ3Metadata("""<a href="https://example.com/song/123">Test song</a><a href="/artist/7">Test artist</a>""").Count==0,"Z3 import rejects other hosts");
+
 
             Check(Artwork.Allowed("https://z3.fm/images/cover.jpg").Length>0&&Artwork.Allowed("https://example.com/cover.jpg")==""&&Artwork.Allowed("https://z3.fm/images/cover.jpg?key=secret")=="","Artwork URL allowlist");
             var uk=Providers.Parse("UKRtone","""<main><div><a href="/123-example/"><span>Test artist</span><span>Test song</span></a><span>3:21</span></div></main>""",new Uri("https://ukrtone.com/ukrainska-muzyka/"));
