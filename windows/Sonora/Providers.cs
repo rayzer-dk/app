@@ -304,7 +304,18 @@ public sealed class Providers : IDisposable
         var heading=root.SelectSingleNode("//h1")??throw new IOException("Нет названия песни");
         if(Norm(Text(heading))!=Norm(t.Artist+" "+t.Title))throw new IOException("Получена другая композиция");
         var scope=heading.Ancestors().Take(7).Where(n=>n.Name is not "body" and not "html"&&Nodes(n,".//h1").Length==1).TakeWhile(n=>!Nodes(n,".//a[@href]").Any(a=>Link(actual,Attr(a,"href"),t.Source) is Uri u&&IsPage(t.Source,u)&&u.AbsolutePath.TrimEnd('/')!=page.AbsolutePath.TrimEnd('/'))).LastOrDefault()??throw new IOException("Нет области плеера");
-        var options=download?Nodes(scope,".//a[@href]").Where(n=>Visible(n)&&(n.Attributes.Contains("download")||new[]{"скачати","завантажити","скачать","download"}.Contains(Text(n).ToLowerInvariant()))).Select(n=>Attr(n,"href")):Nodes(scope,".//*[@data-audio-src and "+Cl("track-player-box")+"]").Where(n=>Visible(n)&&Nodes(n,".//button["+Cl("track-player-toggle")+"]").Any(Visible)).Select(n=>Attr(n,"data-audio-src")).Concat(Nodes(scope,".//audio[@controls and @src]|.//audio[@controls]/source[@src]").Where(Visible).Select(n=>Attr(n,"src")));
+        bool Preview(HtmlNode n)=>n.Attributes.Contains("data-preview")||new[]{Attr(n,"id"),Attr(n,"class"),Attr(n,"title"),Attr(n,"aria-label")}.Any(x=>new[]{"preview","превью","уривок"}.Any(p=>x.Contains(p,StringComparison.OrdinalIgnoreCase)));
+        bool LabelIs(HtmlNode n,string[] labels)=>new[]{Text(n),Attr(n,"aria-label"),Attr(n,"title")}.Any(v=>labels.Contains(Clean(v).ToLowerInvariant()));
+        var downloadLabels=new[]{"скачати","завантажити","скачать","download"};
+        var playLabels=new[]{"слухати","слухати онлайн","відтворити","слушать","слушать онлайн","play","listen","listen online"};
+        IEnumerable<string> options;
+        if(download)options=Nodes(scope,".//a[@href]").Where(n=>Visible(n)&&(n.Attributes.Contains("download")||LabelIs(n,downloadLabels))).Select(n=>Attr(n,"href"));
+        else{
+            var standard=Nodes(scope,".//audio[@controls]").Where(n=>Visible(n)&&!Preview(n)).SelectMany(n=>new[]{Attr(n,"src")}.Concat(Nodes(n,".//source[@src]").Where(Visible).Select(x=>Attr(x,"src"))));
+            var custom=Nodes(scope,".//button|.//a|.//*[@role='button']").Where(n=>Visible(n)&&!Preview(n)&&!n.Attributes.Contains("download")&&LabelIs(n,playLabels)).SelectMany(n=>new[]{"href","data-src","data-url","data-audio","data-mp3","data-file"}.Select(a=>Attr(n,a))).Where(x=>x.Length>0).Where(x=>Link(actual,x,t.Source,true) is Uri u&&u.AbsolutePath.EndsWith(".mp3",StringComparison.OrdinalIgnoreCase)&&u.Query.Length==0);
+            var observed=Nodes(scope,".//*[@data-audio-src and "+Cl("track-player-box")+"]").Where(n=>Visible(n)&&!Preview(n)&&Nodes(n,".//button["+Cl("track-player-toggle")+"]").Any(x=>Visible(x)&&!Preview(x))).Select(n=>Attr(n,"data-audio-src"));
+            options=standard.Where(x=>x.Length>0).Where(x=>Link(actual,x,t.Source,true) is Uri u&&u.AbsolutePath.EndsWith(".mp3",StringComparison.OrdinalIgnoreCase)&&u.Query.Length==0).Concat(custom).Concat(observed);
+        }
         var valid=options.Select(x=>Link(actual,x,t.Source,true)).Where(u=>u!=null&&MediaRoute(t.Source,u)).Distinct().ToArray();
         return valid.Length==1?valid[0]!:throw new IOException(download?"Нет разрешённого файла":"Нет доступного аудиопотока");
     }
