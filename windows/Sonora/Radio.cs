@@ -40,6 +40,20 @@ internal static class Radio
             }
             throw new IOException("Нет доступного публичного радиосервера");
         }}){Timeout=Timeout.InfiniteTimeSpan};
+    internal static string Logo(string raw)=>Uri.TryCreate(raw,UriKind.Absolute,out var uri)&&Safe(uri)?"radio-logo:"+uri.AbsoluteUri:"";
+    internal static async Task<HttpResponseMessage> OpenLogo(string raw,CancellationToken ct)
+    {
+        if(!Uri.TryCreate(raw,UriKind.Absolute,out var current)||!Safe(current))throw new IOException("Недопустимый логотип");
+        var seen=new HashSet<string>();
+        for(int i=0;i<4;i++){
+            if(!Safe(current)||!seen.Add(current.AbsoluteUri))throw new IOException("Недопустимое перенаправление логотипа");
+            using var req=new HttpRequestMessage(HttpMethod.Get,current);req.Headers.UserAgent.ParseAdd("SonoraDesktop");
+            var res=await Client.SendAsync(req,HttpCompletionOption.ResponseHeadersRead,ct).ConfigureAwait(false);
+            if((int)res.StatusCode is 301 or 302 or 303 or 307 or 308){var next=res.Headers.Location;res.Dispose();if(next==null)throw new IOException("Нет адреса логотипа");current=next.IsAbsoluteUri?next:new Uri(current,next);continue;}
+            return res;
+        }
+        throw new IOException("Слишком много перенаправлений логотипа");
+    }
     private static string Field(JsonElement e,string key)=>e.TryGetProperty(key,out var v)&&v.ValueKind!=JsonValueKind.Null?v.ToString():"";
     internal static async Task<List<Track>> Catalog(string query,int page,CancellationToken ct,string country="",string language="",string genre="")
     {
@@ -57,7 +71,7 @@ internal static class Radio
             var id=Field(e,"stationuuid");var name=Field(e,"name").Trim();
             var stream=Field(e,"url_resolved");
             if(Guid.TryParse(id,out _)&&name.Length>0&&Uri.TryCreate(stream,UriKind.Absolute,out var u)&&Safe(u))
-                rows.Add(new Track("radio:"+id,name,Field(e,"country"),Source,u.AbsoluteUri,"LIVE"));
+                rows.Add(new Track("radio:"+id,name,Field(e,"country"),Source,u.AbsoluteUri,"LIVE",ArtworkUrl:Logo(Field(e,"favicon"))));
         }
         return rows.DistinctBy(x=>x.Id).ToList();
     }
