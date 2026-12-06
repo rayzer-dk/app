@@ -129,20 +129,6 @@ internal object UkrToneCatalog {
  }
  /** Resolve the exact public player route at playback time. Redirects
   * are limited to the hosts observed in the public browser trace. */
- fun resolvePlayback(raw:String):HttpUrl {
-  val target=playRoute(raw)?:throw IOException("UKRtone: неверная ссылка")
-  val req=Request.Builder().url(target).header("Range","bytes=0-63")
-   .header("Accept","audio/mpeg,application/octet-stream").header("User-Agent","Sonora (Android)").build()
-  return CatalogRedirect.execute(client,req,mediaHosts).use{r->
-   if(!r.isSuccessful)throw CatalogHttp(r.code,AudiusNetwork.retryAfter(r.header("Retry-After")))
-   val b=r.body?:throw IOException("UKRtone: пустой ответ")
-   val input=b.byteStream();val head=ByteArray(64);var n=0
-   while(n<head.size){val k=input.read(head,n,head.size-n);if(k<=0)break;n+=k}
-   if(!attachmentMp3(r.headers.values("Content-Type").joinToString(","),r.header("Content-Disposition"),head.copyOf(n)))
-    throw IOException("UKRtone: нет подтверждённого MP3")
-   audio(r.request.url.toString())?:throw IOException("UKRtone: неожиданный адрес аудио")
-  }
- }
  /** Accept a complete 206 range (observed in the browser) or a full 200.
   * A truncated range can never be registered as an offline song. */
  internal fun completeLength(code:Int,range:String?,length:Long):Long?{
@@ -165,10 +151,10 @@ internal object UkrToneCatalog {
  fun copyDownload(t:Track,out:java.io.OutputStream,checkNetwork:()->Unit):Long{
   checkNetwork()
   val row=resolve(t)?:throw IOException("UKRtone: не найдена ссылка композиции")
-  val target=download(row.downloadUrl)?:audio(row.uri)?:throw IOException("UKRtone: нет доступного файла")
+  val target=download(row.downloadUrl)?:throw IOException("UKRtone: нет доступного файла")
   val transfer=client.newBuilder().callTimeout(120,TimeUnit.SECONDS).build()
   val req=Request.Builder().url(target).header("Range","bytes=0-")
-   .header("Accept","audio/mpeg,application/octet-stream").header("User-Agent","MusicDay/0.3.4 (Android)").build()
+   .header("Accept","audio/mpeg,application/octet-stream").header("User-Agent","Sonora (Android)").header("Referer","https://ukrtone.com/").build()
   return CatalogRedirect.execute(transfer,req,mediaHosts).use{r->
    if(!r.isSuccessful)throw CatalogHttp(r.code,AudiusNetwork.retryAfter(r.header("Retry-After")))
    if(download(r.request.url.toString())==null)throw IOException("UKRtone: неожиданный адрес файла")
