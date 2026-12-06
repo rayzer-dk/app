@@ -27,40 +27,22 @@ jobs:
           $version = $project.Project.PropertyGroup.Version
           if ($version -notmatch '^[0-9]\.[0-9]\.[0-9]$') { throw 'Version must use one digit in each field' }
           "SONORA_VERSION=$version" | Out-File $env:GITHUB_ENV -Append
-      - name: Create native application icon
+      - name: Build generated multi-resolution Sonora icon
         shell: powershell
         run: |
-          Add-Type -AssemblyName System.Drawing
-          Add-Type @'
-          using System;
-          using System.Runtime.InteropServices;
-          public static class SonoraIcon { [DllImport("user32.dll")] public static extern bool DestroyIcon(IntPtr h); }
-          '@
-          $bmp = New-Object System.Drawing.Bitmap 64,64
-          $g = [System.Drawing.Graphics]::FromImage($bmp)
-          $g.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
-          $g.Clear([System.Drawing.Color]::Transparent)
-          $brush = New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(120,220,196))
-          $g.FillEllipse($brush,2,2,60,60)
-          $font = New-Object System.Drawing.Font("Segoe UI Symbol",35,[System.Drawing.FontStyle]::Bold)
-          $g.DrawString([string][char]0x266A,$font,[System.Drawing.Brushes]::DarkSlateGray,11,0)
-          $h = $bmp.GetHicon()
-          $icon = [System.Drawing.Icon]::FromHandle($h)
-          $stream = [System.IO.File]::Create("$pwd/windows/Sonora/Sonora.ico")
-          $icon.Save($stream)
-          $stream.Dispose(); $icon.Dispose(); [void][SonoraIcon]::DestroyIcon($h)
-          $font.Dispose(); $brush.Dispose(); $g.Dispose(); $bmp.Dispose()
-      - name: Compile and publish self-contained Windows executable
+          & windows/assets/Build-Icon.ps1
+          if (-not (Test-Path windows/Sonora/Sonora.ico)) { throw 'Application icon missing' }
+      - name: Compile and publish using shared Windows Desktop Runtime
         shell: pwsh
         run: |
           Push-Location windows
           dotnet --version
-          dotnet publish Sonora/Sonora.csproj -c Release -r win-x64 --self-contained true -p:ApplicationIcon=Sonora.ico -o publish
+          dotnet publish Sonora/Sonora.csproj -c Release -r win-x64 --self-contained false -p:ApplicationIcon=Sonora.ico -o publish
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Pop-Location
           if (-not (Test-Path windows/publish/Sonora.exe)) { throw 'Executable not found' }
           if (-not (Get-ChildItem windows/publish -Recurse -Filter libvlc.dll)) { throw 'Native VLC runtime missing' }
-      - name: Remove unused architecture-specific native binaries
+      - name: Remove unused architectures and language resources
         shell: pwsh
         run: |
           $root=Join-Path $pwd 'windows/publish'
@@ -68,6 +50,14 @@ jobs:
           foreach ($relative in @('libvlc/win-x86','libvlc/win-arm64','runtimes/win-x86','runtimes/win-arm64')) {
             $candidate=Join-Path $root $relative
             if (Test-Path -LiteralPath $candidate) { Remove-Item -LiteralPath $candidate -Recurse -Force }
+          }
+          # VLC's translation files are optional; retain Russian and Ukrainian.
+          Get-ChildItem $root -Recurse -Directory -Filter locale | ForEach-Object {
+            Get-ChildItem $_.FullName -Directory | Where-Object { $_.Name -notin @('ru','uk','ru_RU','uk_UA') } | Remove-Item -Recurse -Force
+          }
+          Get-ChildItem $root -Filter '*.pdb' -File | Remove-Item -Force
+          foreach ($runtimeFile in @('coreclr.dll','hostfxr.dll','hostpolicy.dll','System.Private.CoreLib.dll')) {
+            if (Test-Path (Join-Path $root $runtimeFile)) { throw "Duplicated desktop runtime: $runtimeFile" }
           }
           $after=(Get-ChildItem $root -Recurse -File | Measure-Object Length -Sum).Sum
           Write-Host "Publish bytes before: $before; after: $after"
@@ -106,6 +96,25 @@ jobs:
           if (-not (Test-Path $iscc)) { throw 'Inno Setup not installed' }
           & $iscc windows/installer/Sonora.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Verify Russian installer, desktop shortcut and installed executable
+        shell: pwsh
+        run: |
+          $setup=(Get-ChildItem windows/installer/output/*.exe | Select-Object -First 1).FullName
+          $dest=Join-Path $env:RUNNER_TEMP 'SonoraInstallCheck'
+          $p=Start-Process -FilePath $setup -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/TASKS=desktopicon',('/DIR="'+$dest+'"')) -PassThru
+          if (-not $p.WaitForExit(90000)) { $p.Kill(); throw 'Installation timed out' }
+          if ($p.ExitCode -ne 0) { throw "Installation failed: $($p.ExitCode)" }
+          $exe=Join-Path $dest 'Sonora.exe'
+          if (-not (Test-Path $exe)) { throw 'Installed executable missing' }
+          $shortcut=Join-Path ([Environment]::GetFolderPath('Desktop')) 'Sonora.lnk'
+          if (-not (Test-Path $shortcut)) { throw 'Desktop shortcut missing' }
+          $link=(New-Object -ComObject WScript.Shell).CreateShortcut($shortcut)
+          if ($link.TargetPath -ne $exe) { throw 'Incorrect shortcut target' }
+          $report=Join-Path $pwd 'windows/installed-self-test.txt'
+          $p=Start-Process -FilePath $exe -ArgumentList @('--self-test', ('"' + $report + '"')) -PassThru
+          if (-not $p.WaitForExit(60000)) { $p.Kill(); throw 'Installed self-test timed out' }
+          Get-Content $report
+          if ($p.ExitCode -ne 0) { throw 'Installed executable self-test failed' }
       - uses: actions/upload-artifact@v4
         with:
           name: Sonora_Windows_v${{ env.SONORA_VERSION }}_Setup
