@@ -399,6 +399,45 @@ public sealed class MainWindow:Window
         if(miniInfoTitle!=null)miniInfoTitle.Text=current?.Title??"Ничего не играет";
         if(miniInfoArtist!=null)miniInfoArtist.Text=current?.Subtitle??"Выберите композицию";
     }
+    internal string[] AuditLayouts(string folder)
+    {
+        Directory.CreateDirectory(folder);
+        var results=new List<string>();
+        var oldCompact=library.CompactRows;var oldScale=library.UiScale;var oldLight=library.Light;var oldSystem=library.SystemTheme;
+        var oldTrack=current;var oldSection=section;var oldSource=source;var saved=catalog.ToArray();var oldWidth=Width;var oldHeight=Height;
+        try{
+            library.CompactRows=true;library.UiScale=100;library.SystemTheme=false;library.Light=false;SetTheme();
+            current=new Track("audit-current","Длинное название композиции","Исполнитель","Зайцев.NET","",Duration:"03:42");section="Каталог";source="Зайцев.NET";
+            catalog.Clear();catalog.AddRange(Enumerable.Range(1,1000).Select(i=>new Track("audit:"+i,"Композиция "+i,"Исполнитель "+i,"Зайцев.NET","")));
+            mini=false;Build();
+            void Capture(string name,int width,int height){
+                if(Content is not FrameworkElement view)throw new InvalidOperationException("Audit content missing");
+                var watch=System.Diagnostics.Stopwatch.StartNew();
+                view.Measure(new Size(width,height));view.Arrange(new Rect(0,0,width,height));view.UpdateLayout();watch.Stop();
+                var bitmap=new System.Windows.Media.Imaging.RenderTargetBitmap(width,height,96,96,PixelFormats.Pbgra32);
+                bitmap.Render(view);var png=new System.Windows.Media.Imaging.PngBitmapEncoder();png.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bitmap));
+                using var output=File.Create(Path.Combine(folder,name+".png"));png.Save(output);
+                int realized=list==null?0:Descendants<ListBoxItem>(list).Count();
+                results.Add($"{name}: layout {watch.Elapsed.TotalMilliseconds:F1} ms; realized rows {realized}/{catalog.Count}; {width}x{height} DIP; offscreen render");
+                if(list!=null&&realized>100)throw new InvalidOperationException("Catalog virtualization: too many realized rows");
+            }
+            Capture("main-dark-520",520,660);Capture("main-dark-minimum",440,390);Capture("main-dark-maximum",650,660);
+            var sw=System.Diagnostics.Stopwatch.StartNew();
+            for(int i=0;i<12;i++){section=i%2==0?"Избранное":"Каталог";Build();if(Content is FrameworkElement view){view.Measure(new Size(520,660));view.Arrange(new Rect(0,0,520,660));view.UpdateLayout();}}
+            sw.Stop();results.Add($"12 section switches/layouts: {sw.Elapsed.TotalMilliseconds:F1} ms total; {sw.Elapsed.TotalMilliseconds/12:F1} ms mean");
+            library.Light=true;SetTheme();Build();Capture("main-light-520",520,660);
+            library.Light=false;SetTheme();mini=true;Width=370;Build();Capture("mini-dark",370,31);
+            if(miniInfo?.Content is FrameworkElement preview){
+                preview.Measure(new Size(366,54));preview.Arrange(new Rect(0,0,366,54));preview.UpdateLayout();
+                var image=new System.Windows.Media.Imaging.RenderTargetBitmap(366,54,96,96,PixelFormats.Pbgra32);image.Render(preview);
+                var encoder=new System.Windows.Media.Imaging.PngBitmapEncoder();encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(image));
+                using var output=File.Create(Path.Combine(folder,"mini-hover-layout.png"));encoder.Save(output);
+            }
+        }finally{
+            mini=false;current=oldTrack;section=oldSection;source=oldSource;catalog.Clear();catalog.AddRange(saved);library.CompactRows=oldCompact;library.UiScale=oldScale;library.Light=oldLight;library.SystemTheme=oldSystem;Width=oldWidth;Height=oldHeight;SetTheme();Build();
+        }
+        return results.ToArray();
+    }
     internal void SmokeTestViews()
     {
         catalog.Add(new Track("fixture","Test song","Test artist","Z3.FM","https://z3.fm/song/123"));RefreshRows();
@@ -409,8 +448,8 @@ public sealed class MainWindow:Window
         if(Application.Current.TryFindResource(typeof(ToolTip)) is not Style tooltipStyle||tooltipStyle.Setters.Count<5)throw new InvalidOperationException("Theme tooltip style");
         if(!Descendants<TextBlock>(template).Any(t=>Equals(t.Tag,"artist-search")&&t.HorizontalAlignment==HorizontalAlignment.Left))throw new InvalidOperationException("Artist search hit area");
         if(!RadioCountries().Any(c=>c.Value=="DK")||!RadioCountries().Any(c=>c.Value=="UA")||RadioCountries().Length<100)throw new InvalidOperationException("Country selector");
-        Measure(new Size(1100,720));Arrange(new Rect(0,0,1100,720));UpdateLayout();
-        mini=true;Build();Measure(new Size(400,49));Arrange(new Rect(0,0,400,49));UpdateLayout();
+        Measure(new Size(520,660));Arrange(new Rect(0,0,520,660));UpdateLayout();
+        mini=true;Build();Measure(new Size(370,31));Arrange(new Rect(0,0,370,31));UpdateLayout();
         if(nowCover!=null||nowTitle!=null||miniInfo==null||miniInfoCover==null||Content is not Border card||card.ContextMenu?.Items.OfType<MenuItem>().Count(x=>x.IsCheckable)!=2)throw new InvalidOperationException("Compact hover mini player / pin controls");
         mini=false;section="Загрузки";Build();var fixture=catalog[0];var job=new DownloadJob{Track=fixture,Percent=25};activeDownloads[fixture.Id]=job;RefreshDownloadProgress();
         if(downloadFolderLabel?.Text!=library.DownloadFolder||downloadProgress?.Value!=25||!downloadRowViews.TryGetValue(fixture.Id,out var row)||row.Bar.Value!=25)throw new InvalidOperationException("Download path and progress");
