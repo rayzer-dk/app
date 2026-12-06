@@ -49,8 +49,8 @@ public sealed class Providers : IDisposable
         {
             if(!Host(source,current,media)||(media&&!MediaRoute(source,current))||!seen.Add(current.AbsoluteUri))throw new IOException("Недопустимый адрес или перенаправление");
             using var req=new HttpRequestMessage(method??HttpMethod.Get,current);
-            req.Headers.UserAgent.ParseAdd("Sonora/0.1.2 (Windows)");
-            req.Headers.Accept.ParseAdd(media?"audio/mpeg, application/octet-stream, */*":"*/*");
+            req.Headers.UserAgent.ParseAdd("Sonora/0.1.3 (Windows)");
+            req.Headers.Accept.ParseAdd(media?"audio/mpeg, application/octet-stream, */*":current.AbsolutePath.Contains("/api/")?"application/json, text/plain":"text/html, application/json, */*");
             if(referer!=null)req.Headers.Referrer=referer;
             if(range)req.Headers.Range=new RangeHeaderValue(offset,null);
             if(body!=null){req.Content=new StringContent(body,System.Text.Encoding.UTF8,"application/json");req.Headers.TryAddWithoutValidation("Origin","https://zaycev.net");}
@@ -75,7 +75,18 @@ public sealed class Providers : IDisposable
         while(true){int n=await input.ReadAsync(buf,limit.Token);if(n==0)break;if(mem.Length+n>MaxText)throw new IOException("Слишком большой ответ");mem.Write(buf,0,n);}
         return (System.Text.Encoding.UTF8.GetString(mem.ToArray()).TrimStart('\uFEFF'),res.RequestMessage!.RequestUri!);
     }
-    public async Task<List<Track>> Catalog(string source,string query,int page,CancellationToken ct)
+    private readonly object cacheLock=new();
+    private readonly Dictionary<(string Source,string Query,int Page),(DateTime At,List<Track> Rows)> catalogCache=new();
+    public async Task<List<Track>> Catalog(string source,string query,int page,CancellationToken ct,bool refresh=false)
+    {
+        var key=(source,query.Trim(),page);ct.ThrowIfCancellationRequested();
+        lock(cacheLock){if(!refresh&&catalogCache.TryGetValue(key,out var cached)&&DateTime.UtcNow-cached.At<TimeSpan.FromMinutes(3))return new(cached.Rows);}
+        var rows=await Task.Run(()=>FetchCatalog(source,key.Item2,page,ct),ct).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
+        lock(cacheLock){catalogCache[key]=(DateTime.UtcNow,new(rows));while(catalogCache.Count>24)catalogCache.Remove(catalogCache.MinBy(x=>x.Value.At).Key);}
+        return rows;
+    }
+    private async Task<List<Track>> FetchCatalog(string source,string query,int page,CancellationToken ct)
     {
         if(page is <1 or >100)throw new IOException("Конец каталога");
         query=query.Trim();
@@ -209,12 +220,13 @@ public sealed class Providers : IDisposable
         if(rows.Length!=1||!rows[0].TryGetProperty(download?"download":"streaming",out var v)||v.ValueKind!=JsonValueKind.String)return null;
         var key=v.GetString();return key!=null&&Regex.IsMatch(key,@"^[A-Za-z0-9_-]{1,128}$")?key:null;
     }
+    private static Uri MediaReferer(Track t)=>t.Source switch{"Зайцев.NET"=>new Uri("https://zaycev.net/"),"UKRtone"=>new Uri("https://ukrtone.com/"),_=>new Uri(t.Page)};
     public async Task<HttpResponseMessage> OpenAudio(Track t,CancellationToken ct,long offset=0)
     {
         using var limit=CancellationTokenSource.CreateLinkedTokenSource(ct);limit.CancelAfter(TimeSpan.FromSeconds(60));
         if(t.Source==Radio.Source){if(offset!=0)throw new IOException("Радио не поддерживает перемотку");return await Radio.Open(t,limit.Token);}
         var uri=await Resolve(t,false,limit.Token).ConfigureAwait(false);
-        var res=await Send(t.Source,uri,true,limit.Token,referer:new Uri(t.Page),range:true,offset:offset).ConfigureAwait(false);
+        var res=await Send(t.Source,uri,true,limit.Token,referer:MediaReferer(t),range:true,offset:offset).ConfigureAwait(false);
         if(!IsAudio(res,false)){res.Dispose();throw new IOException("Источник не вернул аудио");}
         if(offset>0&&(res.StatusCode!=HttpStatusCode.PartialContent||res.Content.Headers.ContentRange?.From!=offset)){res.Dispose();throw new IOException("Сервер не поддерживает запрошенную перемотку");}
         return res;
@@ -230,7 +242,7 @@ public sealed class Providers : IDisposable
     {
         using var limit=CancellationTokenSource.CreateLinkedTokenSource(ct);limit.CancelAfter(TimeSpan.FromMinutes(3));ct=limit.Token;
         if(t.Source==Radio.Source)throw new IOException("Скачивание радиопотока не предусмотрено");
-        var u=await Resolve(t,true,ct);using var r=await Send(t.Source,u,true,ct,referer:new Uri(t.Page),range:t.Source=="UKRtone");
+        var u=await Resolve(t,true,ct);using var r=await Send(t.Source,u,true,ct,referer:MediaReferer(t),range:t.Source=="UKRtone");
         if(!IsAudio(r,t.Source is "Z3.FM" or "UKRtone"))throw new IOException("Сервер не предоставил разрешённый аудиофайл");
         var length=r.Content.Headers.ContentLength;
         if(length is <=0 or >MaxFile)throw new IOException("Недопустимый размер файла");
