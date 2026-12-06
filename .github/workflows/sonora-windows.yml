@@ -53,10 +53,11 @@ jobs:
       - name: Compile and publish self-contained Windows executable
         shell: pwsh
         run: |
-          dotnet restore windows/Sonora/Sonora.csproj
+          Push-Location windows
+          dotnet --version
+          dotnet publish Sonora/Sonora.csproj -c Release -r win-x64 --self-contained true -p:ApplicationIcon=Sonora.ico -o publish
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          dotnet publish windows/Sonora/Sonora.csproj -c Release -r win-x64 --self-contained true -p:ApplicationIcon=Sonora.ico -o windows/publish --no-restore
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Pop-Location
           if (-not (Test-Path windows/publish/Sonora.exe)) { throw 'Executable not found' }
           if (-not (Get-ChildItem windows/publish -Recurse -Filter libvlc.dll)) { throw 'Native VLC runtime missing' }
       - name: Verify native local playback and catalog contracts
