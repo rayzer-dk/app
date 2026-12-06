@@ -177,8 +177,18 @@ object Catalog{
    val title=o.str("title").takeIf{it.isNotBlank()}?:return@mapNotNull null
    val art=o.optJSONObject("artwork");val user=o.optJSONObject("user")
    val permalink=o.str("permalink");val page=if(permalink.startsWith("/")&&!permalink.startsWith("//"))"https://audius.co$permalink" else "https://audius.co/"
-   Track("audius:$id",title,user?.str("name").orEmpty(),"https://api.audius.co/v1/tracks/$id/stream?app_name=MusicDay","Audius",art?.str("480x480").orEmpty(),sourcePage=page)
+   val download=if(AudiusDownload.permitted(o))AudiusDownload.url(id).orEmpty() else ""
+   Track("audius:$id",title,user?.str("name").orEmpty(),"https://api.audius.co/v1/tracks/$id/stream?app_name=MusicDay","Audius",art?.str("480x480").orEmpty(),sourcePage=page,downloadUrl=download,playbackBasis=if(download.isNotBlank())"audius-public-download-v1" else "")
   }.distinctBy{it.id}
+ }
+ internal fun refreshAudiusDownload(c:Context,t:Track):Track{
+  require(AudiusDownload.canSave(t)){"Audius: скачивание не разрешено"}
+  val id=t.id.removePrefix("audius:")
+  val key=c.getSharedPreferences("ui",Context.MODE_PRIVATE).getString("audius_key","").orEmpty().trim()
+  val response=JSONObject(get("https://api.audius.co/v1/tracks/$id?app_name=Sonora",key))
+  val row=response.optJSONObject("data")?:throw IOException("Audius: нет метаданных композиции")
+  if(row.optString("id")!=id||!AudiusDownload.permitted(row))throw IOException("Audius: скачивание не разрешено автором")
+  return t
  }
  private fun openverse(q:String,mode:String,cursor:String?):Page{
   val page=Paging.page(cursor);val url="https://api.openverse.org/v1/audio/?category=music&page_size=20&page=$page&q="+enc(keyword(q,mode))
