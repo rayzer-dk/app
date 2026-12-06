@@ -15,6 +15,9 @@ public sealed class Library
 {
     public List<Track> Favorites {get;set;} = new();
     public List<Track> Downloads {get;set;} = new();
+    public List<Track> LocalTracks {get;set;} = new();
+    public double UiScale {get;set;}=1;
+    public bool MiniHideActions {get;set;}=false;
     public List<Track> History {get;set;} = new();
     public Dictionary<string,List<Track>> Playlists {get;set;} = new();
     public int Volume {get;set;} = 75;
@@ -66,6 +69,17 @@ public sealed class Library
         History.RemoveAll(x=>x.Id==t.Id); History.Insert(0,t);
         if(History.Count>200)History.RemoveRange(200,History.Count-200);
         Save();
+    }
+    public List<Track> AddLocalFiles(IEnumerable<string> paths)
+    {
+        var existing=LocalTracks.Concat(Downloads).Where(t=>t.Local).GroupBy(t=>t.LocalFile,StringComparer.OrdinalIgnoreCase).ToDictionary(g=>g.Key,g=>g.First(),StringComparer.OrdinalIgnoreCase);
+        var selected=new List<Track>();var added=new List<Track>();
+        foreach(var path in paths.Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            if(!existing.TryGetValue(path,out var track)){track=new Track("local:"+path,Path.GetFileNameWithoutExtension(path),"","Локальный файл","",LocalFile:path);added.Add(track);existing[path]=track;}
+            selected.Add(track);
+        }
+        LocalTracks.InsertRange(0,added);if(added.Count>0)Save();return selected;
     }
     public void AddLocal(string path, Track? original=null)
     {
