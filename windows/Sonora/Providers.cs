@@ -19,7 +19,7 @@ public sealed class Providers : IDisposable
     public const string AllSources="Общий поиск";
     private const int MaxText=2_000_000;
     private const long MaxFile=64L*1024*1024;
-    private readonly HttpClient http=new(new SocketsHttpHandler{AllowAutoRedirect=false,ConnectTimeout=TimeSpan.FromSeconds(10),AutomaticDecompression=DecompressionMethods.None,UseCookies=false}){Timeout=Timeout.InfiniteTimeSpan};
+    private readonly HttpClient http=new(new SocketsHttpHandler{AllowAutoRedirect=false,ConnectTimeout=TimeSpan.FromSeconds(10),AutomaticDecompression=DecompressionMethods.GZip|DecompressionMethods.Deflate|DecompressionMethods.Brotli,UseCookies=false}){Timeout=Timeout.InfiniteTimeSpan};
     private static bool Secure(Uri u)=>u.Scheme=="https"&&u.Port==443&&u.UserInfo.Length==0&&u.Fragment.Length==0&&u.AbsoluteUri.Length<=4096;
     private static bool Host(string source,Uri u,bool media=false)=>Secure(u)&&(source switch
     {
@@ -76,7 +76,10 @@ public sealed class Providers : IDisposable
         using var input=await res.Content.ReadAsStreamAsync(limit.Token);
         using var mem=new MemoryStream();var buf=new byte[16384];
         while(true){int n=await input.ReadAsync(buf,limit.Token);if(n==0)break;if(mem.Length+n>MaxText)throw new IOException("Слишком большой ответ");mem.Write(buf,0,n);}
-        return (System.Text.Encoding.UTF8.GetString(mem.ToArray()).TrimStart('\uFEFF'),res.RequestMessage!.RequestUri!);
+        var encoding=System.Text.Encoding.UTF8;
+        var charset=res.Content.Headers.ContentType?.CharSet?.Trim('"');
+        if(!string.IsNullOrWhiteSpace(charset)){try{encoding=System.Text.Encoding.GetEncoding(charset);}catch(ArgumentException){}}
+        return (encoding.GetString(mem.ToArray()).TrimStart('\uFEFF'),res.RequestMessage!.RequestUri!);
     }
     private readonly object cacheLock=new();
     private readonly Dictionary<(string Source,string Query,int Page),(DateTime At,List<Track> Rows)> catalogCache=new();
@@ -119,7 +122,7 @@ public sealed class Providers : IDisposable
         {
             var uk=source.EndsWith("UA",StringComparison.Ordinal);
             var u=new Uri("https://labs.easyapps.kz/apps/z3/"+(uk?$"uk/popular/page/{page}":query.Length==0?$"data/popular?page={page}":$"data/searchTracks/{Uri.EscapeDataString(query)}/page/{page}"));
-            var (json,_)=await GetText(source,u,ct);using var doc=JsonDocument.Parse(json);
+            var (json,_)=await GetText(source,u,ct);using var doc=EasyAppsJson(json);
             return doc.RootElement.EnumerateArray().Take(500).Select(e=>new Track(source+":"+TextField(e,"id"),TextField(e,"title"),TextField(e,"singer"),source,u.AbsoluteUri,TextField(e,"duration"),ArtworkUrl:Artwork.Allowed(TextField(e,"image")),Album:TextField(e,"album"))).Where(t=>t.Title.Length>0&&t.Artist.Length>0&&(!uk||Matches(t,query))).DistinctBy(t=>t.Id).ToList();
         }
         var url=source switch
@@ -143,6 +146,15 @@ public sealed class Providers : IDisposable
         if(parsed.Count==0&&source=="UKRtone")throw new IOException("UKRtone: не распознаны карточки каталога");
         return parsed.Where(t=>source=="Z3.FM"||Matches(t,query)).ToList();
     }
+    private static JsonDocument EasyAppsJson(string raw)
+    {
+        var payload=raw.TrimStart().TrimStart('\uFEFF').TrimStart();
+        if(payload.StartsWith("<",StringComparison.Ordinal))throw new IOException("Easy Apps: сервер вернул HTML вместо каталога JSON");
+        if(!payload.StartsWith("[",StringComparison.Ordinal))throw new IOException("Easy Apps: ожидался JSON-массив");
+        var doc=JsonDocument.Parse(payload);
+        if(doc.RootElement.GetArrayLength()>500){doc.Dispose();throw new IOException("Easy Apps: слишком большой каталог");}
+        return doc;
+    }
     private static bool Matches(Track t,string q)=>q.Split(' ',StringSplitOptions.RemoveEmptyEntries).All(x=>(t.Title+" "+t.Artist+" "+t.Album).Contains(x,StringComparison.CurrentCultureIgnoreCase));
     private static string RowArtwork(HtmlNode row,Uri page)
     {
@@ -153,7 +165,7 @@ public sealed class Providers : IDisposable
         var doc=new HtmlDocument();doc.LoadHtml(html);var results=new List<Track>();
         if(source=="Z3.FM")
         {
-            foreach(var row in Nodes(doc.DocumentNode,"//*["+Cl("song")+" or "+Cl("tracks-item")+"]"))
+            foreach(var row in Nodes(doc.DocumentNode,"//*["+Cl("song")+" or "+Cl("song-xl")+" or "+Cl("tracks-item")+"]"))
             {
                 var title=Text(row.SelectSingleNode(".//*["+Cl("song-name")+" or "+Cl("tracks-name")+" or "+Cl("tracks-title")+"]"));
                 var artist=Text(row.SelectSingleNode(".//*["+Cl("song-artist")+" or "+Cl("tracks-artist")+"]"));
@@ -175,15 +187,15 @@ public sealed class Providers : IDisposable
             var p=Link(actual,Attr(a,"href"),source);if(p==null||!IsPage(source,p))continue;
             var row=a.Ancestors().Take(6).FirstOrDefault(n=>Text(n).Length<=1000&&Regex.IsMatch(Text(n),@"\b\d{1,3}:[0-5]\d\b")&&Nodes(n,".//a[@href]").Select(x=>Link(actual,Attr(x,"href"),source)).Where(u=>u!=null&&IsPage(source,u)).Select(u=>u!.AbsolutePath).Distinct().Count()==1);
             if(row==null)continue;
-            var artist=Text(row.SelectSingleNode(".//*[@itemprop='byArtist' or "+Cl("song-artist")+" or "+Cl("track-artist")+" or "+Cl("artist-name")+"]"));
-            var title=source=="UKRtone"?Text(row.SelectSingleNode(".//*[@itemprop='name' or "+Cl("track-title")+" or "+Cl("song-title")+" or "+Cl("track-name")+" or "+Cl("song-name")+"]")):Text(a);
+            var artist=Text(row.SelectSingleNode(".//*[@itemprop='byArtist' or "+Cl("song-artist")+" or "+Cl("track-artist")+" or "+Cl("artist-name")+" or contains(@class,'artist') or contains(@class,'singer')"+"]"));
+            var title=source=="UKRtone"?Text(row.SelectSingleNode(".//*[@itemprop='name' or "+Cl("track-title")+" or "+Cl("song-title")+" or "+Cl("track-name")+" or "+Cl("song-name")+" or contains(@class,'track-title') or contains(@class,'song-name')"+"]")):Text(a);
             if(source=="UKRtone"&&(artist.Length==0||title.Length==0))
             {
                 var labels=a.ChildNodes.Where(n=>n.NodeType==HtmlNodeType.Element).Select(Text).Where(x=>x.Length>0&&!Regex.IsMatch(x,@"^\d{1,3}:[0-5]\d$")).Distinct().ToArray();
-                var pair=Regex.Split(Text(a),@"\s+[—–-]\s+",RegexOptions.None,TimeSpan.FromSeconds(1));
+                var pair=Regex.Split(Text(a),@"\s*[-–—]\s+|\s+[-–—]\s*",RegexOptions.None,TimeSpan.FromSeconds(1));
                 if(pair.Length==2){artist=pair[0];title=pair[1];}
-                else if(labels.Length==2){artist=labels[0];title=labels[1];}
-                else foreach(var img in Nodes(row,".//img[@alt]")){pair=Regex.Split(Attr(img,"alt"),@"\s+[—–-]\s+");if(pair.Length==2){artist=pair[0];title=pair[1];break;}}
+                else {foreach(var img in Nodes(row,".//img[@alt]")){pair=Regex.Split(Attr(img,"alt"),@"\s*[-–—]\s+|\s+[-–—]\s*");if(pair.Length==2){artist=pair[0];title=pair[1];break;}}
+                    if((artist.Length==0||title.Length==0)&&labels.Length==2){artist=labels[0];title=labels[1];}}
             }
             if(artist.Length==0)artist=Nodes(row,".//a[@href]").Where(x=>x!=a).Select(x=>(n:x,u:Link(actual,Attr(x,"href"),source))).Where(x=>x.u!=null&&!IsPage(source,x.u)).Select(x=>Text(x.n)).FirstOrDefault(x=>x.Length>0)??"";
             if(source=="Музпортал"&&artist.Length==0&&title.Length>0)
@@ -215,7 +227,7 @@ public sealed class Providers : IDisposable
         if(!Uri.TryCreate(t.Page,UriKind.Absolute,out var page)||!Host(t.Source,page))throw new IOException("Некорректная запись");
         if(t.Source.StartsWith("Easy Apps",StringComparison.Ordinal))
         {
-            var (json,_)=await GetText(t.Source,page,ct);using var doc=JsonDocument.Parse(json);
+            var (json,_)=await GetText(t.Source,page,ct);using var doc=EasyAppsJson(json);
             var entry=doc.RootElement.EnumerateArray().Where(e=>t.Id==t.Source+":"+TextField(e,"id")&&Same(t,TextField(e,"singer"),TextField(e,"title"))).ToArray();
             if(entry.Length!=1)throw new IOException("Композиция не найдена в текущем каталоге");
             var e=entry[0];var raw=TextField(e,"url");
