@@ -5,7 +5,7 @@ using System.Collections.Generic;
 using System.Text.Json;
 
 namespace Sonora;
-public sealed record Track(string Id,string Title,string Artist,string Source,string Page,string Duration="",string LocalFile="",string ArtworkUrl="")
+public sealed record Track(string Id,string Title,string Artist,string Source,string Page,string Duration="",string LocalFile="",string ArtworkUrl="",string Album="")
 {
     public bool Local => !string.IsNullOrEmpty(LocalFile);
     public string Subtitle => string.Join(" · ", new[]{Artist, Source, Duration}.Where(x=>!string.IsNullOrWhiteSpace(x)));
@@ -21,6 +21,10 @@ public sealed class Library
     public bool Light {get;set;}
     public bool SystemTheme {get;set;}=true;
     public bool CompactRows {get;set;}
+    public List<string> SearchSources {get;set;}=new(){"Z3.FM","Зайцев.NET","UKRtone","Easy Apps RU","Easy Apps UA","Музпортал"};
+    public string RadioCountry {get;set;}="";
+    public string RadioLanguage {get;set;}="";
+    public string RadioGenre {get;set;}="";
     public string ReplayGain {get;set;}="track";
     public string OutputDevice {get;set;}="";
     public Dictionary<string,EqualizerProfile> EqualizerProfiles {get;set;}=new();
@@ -67,7 +71,7 @@ public sealed class Library
     {
         path=Path.GetFullPath(path);
         if(Downloads.Any(t=>t.LocalFile.Equals(path,StringComparison.OrdinalIgnoreCase)))return;
-        Downloads.Insert(0,new Track(original?.Id??"local:"+path, original?.Title??Path.GetFileNameWithoutExtension(path), original?.Artist??"", "Локальный файл", "",original?.Duration??"",path,original?.ArtworkUrl??""));
+        Downloads.Insert(0,new Track(original?.Id??"local:"+path, original?.Title??Path.GetFileNameWithoutExtension(path), original?.Artist??"", "Локальный файл", "",original?.Duration??"",path,original?.ArtworkUrl??"",original?.Album??""));
         Save();
     }
 }
