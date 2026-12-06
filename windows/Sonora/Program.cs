@@ -42,6 +42,7 @@ internal static class SelfTest
             var uk=Providers.Parse("UKRtone","""<main><div><a href="/123-example/"><span>Test artist</span><span>Test song</span></a><span>3:21</span></div></main>""",new Uri("https://ukrtone.com/ukrainska-muzyka/"));
             Check(uk.Count==1&&uk[0].Artist=="Test artist","UKRtone fixture");
             Core.Initialize();
+            using(var eq=new Equalizer()) { Check(eq.BandCount==10,"Equalizer bands"); Check(eq.SetAmp(3,0),"Equalizer band setting"); }
             wave=Path.Combine(Path.GetTempPath(),"sonora-"+Guid.NewGuid().ToString("N")+".wav");
             using(var w=new BinaryWriter(File.Create(wave)))
             {
@@ -59,7 +60,9 @@ internal static class SelfTest
                 while(DateTime.UtcNow<until){if(player.Time>=500){played=true;break;}Thread.Sleep(50);}
                 player.Stop();Check(played,"Native WAV playback clock");
             }
-            File.WriteAllText(report,"PASS: grant separation, MP3 signature, Z3/UKRtone parsing, LibVLC local WAV playback."+Environment.NewLine);
+            var app=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};
+            var window=new MainWindow(smokeTest:true);window.SmokeTestViews();
+            File.WriteAllText(report,"PASS: grant separation, MP3 signature, Z3/UKRtone parsing, LibVLC local WAV playback, equalizer, main/mini window and themes."+Environment.NewLine);
             return 0;
         }
         catch(Exception e){File.WriteAllText(report,"FAIL: "+e.GetType().Name+" "+e.Message);return 1;}
