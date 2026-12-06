@@ -51,7 +51,8 @@ public sealed class Providers : IDisposable
         {
             if(!Host(source,current,media)||(media&&!MediaRoute(source,current))||!seen.Add(current.AbsoluteUri))throw new IOException("Недопустимый адрес или перенаправление");
             using var req=new HttpRequestMessage(method??HttpMethod.Get,current);
-            req.Headers.UserAgent.ParseAdd("Sonora/0.2.4 (Windows)");
+            var version=typeof(Providers).Assembly.GetName().Version;
+            req.Headers.UserAgent.ParseAdd("Sonora/"+(version?.ToString(3)??"0.2.5")+" (Windows)");
             req.Headers.Accept.ParseAdd(media?"audio/mpeg, application/octet-stream, */*":current.AbsolutePath.StartsWith("/api/external/track/download/",StringComparison.Ordinal)?"text/plain":current.AbsolutePath.Contains("/api/")||source.StartsWith("Easy Apps",StringComparison.Ordinal)?"application/json":source is "Z3.FM" or "UKRtone"?"text/html":"text/html, application/json, */*");
             if(referer!=null)req.Headers.Referrer=referer;
             if(range)req.Headers.Range=new RangeHeaderValue(offset,null);
@@ -83,7 +84,15 @@ public sealed class Providers : IDisposable
     {
         var key=(source,query.Trim()+(source==Radio.Source?"\u001f"+country+"\u001f"+language+"\u001f"+genre:""),page);ct.ThrowIfCancellationRequested();
         lock(cacheLock){if(!refresh&&catalogCache.TryGetValue(key,out var cached)&&DateTime.UtcNow-cached.At<TimeSpan.FromMinutes(3))return new(cached.Rows);}
-        var rows=await Task.Run(()=>FetchCatalog(source,query.Trim(),page,ct,country,language,genre),ct).ConfigureAwait(false);
+        List<Track> rows;
+        // Retry only transient transport failures for read-only catalog requests.
+        // Explicit access refusals (403/429) never trigger a retry or alternate host.
+        try{rows=await FetchCatalog(source,query.Trim(),page,ct,country,language,genre).ConfigureAwait(false);}
+        catch(Exception e)when(!ct.IsCancellationRequested&&(e is OperationCanceledException||QueueNavigation.Transient(e)))
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(750),ct).ConfigureAwait(false);
+            rows=await FetchCatalog(source,query.Trim(),page,ct,country,language,genre).ConfigureAwait(false);
+        }
         ct.ThrowIfCancellationRequested();
         lock(cacheLock){catalogCache[key]=(DateTime.UtcNow,new(rows));while(catalogCache.Count>24)catalogCache.Remove(catalogCache.MinBy(x=>x.Value.At).Key);}
         return rows;
