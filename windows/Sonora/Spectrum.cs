@@ -186,7 +186,7 @@ internal sealed class SpectrumAnalysis
 internal sealed class SpectrumView:FrameworkElement
 {
     private float[] values=new float[SpectrumCapture.Bands];
-    internal void Update(float[] next){values=next;InvalidateVisual();}
+    internal void Update(float[] next){for(int i=0;i<values.Length;i++){var target=i<next.Length?next[i]:0;values[i]+=(target-values[i])*(target>values[i]?.70f:.35f);if(target==0&&values[i]<.005f)values[i]=0;}InvalidateVisual();}
     protected override void OnRender(DrawingContext dc)
     {
         var brush=TryFindResource("Accent") as Brush??Brushes.Teal;
