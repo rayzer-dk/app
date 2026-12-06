@@ -41,11 +41,11 @@ internal static class Radio
             throw new IOException("Нет доступного публичного радиосервера");
         }}){Timeout=Timeout.InfiniteTimeSpan};
     private static string Field(JsonElement e,string key)=>e.TryGetProperty(key,out var v)&&v.ValueKind!=JsonValueKind.Null?v.ToString():"";
-    internal static async Task<List<Track>> Catalog(string query,int page,CancellationToken ct)
+    internal static async Task<List<Track>> Catalog(string query,int page,CancellationToken ct,string country="",string language="",string genre="")
     {
         using var limit=CancellationTokenSource.CreateLinkedTokenSource(ct);limit.CancelAfter(TimeSpan.FromSeconds(20));
-        var api=new Uri("https://de1.api.radio-browser.info/json/stations/search?hidebroken=true&codec=MP3&order=votes&reverse=true&limit=40&offset="+(page-1)*40+"&name="+Uri.EscapeDataString(query));
-        using var req=new HttpRequestMessage(HttpMethod.Get,api);req.Headers.UserAgent.ParseAdd("SonoraDesktop/0.1.2");
+        var api=new Uri("https://de1.api.radio-browser.info/json/stations/search?hidebroken=true&codec=MP3&order=votes&reverse=true&limit=40&offset="+(page-1)*40+"&name="+Uri.EscapeDataString(query)+(country.Length==0?"":"&country="+Uri.EscapeDataString(country))+(language.Length==0?"":"&language="+Uri.EscapeDataString(language))+(genre.Length==0?"":"&tag="+Uri.EscapeDataString(genre)));
+        using var req=new HttpRequestMessage(HttpMethod.Get,api);req.Headers.UserAgent.ParseAdd("SonoraDesktop/0.1.8");
         using var response=await Client.SendAsync(req,HttpCompletionOption.ResponseHeadersRead,limit.Token);
         if(!response.IsSuccessStatusCode)throw new IOException("Радио: HTTP "+(int)response.StatusCode);
         using var input=await response.Content.ReadAsStreamAsync(limit.Token);
@@ -69,7 +69,7 @@ internal static class Radio
         for(int i=0;i<5;i++)
         {
             if(!Safe(current)||!visited.Add(current.AbsoluteUri))throw new IOException("Недопустимое перенаправление радио");
-            using var req=new HttpRequestMessage(HttpMethod.Get,current);req.Headers.UserAgent.ParseAdd("SonoraDesktop/0.1.2");req.Headers.Accept.ParseAdd("audio/mpeg, audio/mp3");
+            using var req=new HttpRequestMessage(HttpMethod.Get,current);req.Headers.UserAgent.ParseAdd("SonoraDesktop/0.1.8");req.Headers.Accept.ParseAdd("audio/mpeg, audio/mp3");
             var r=await Client.SendAsync(req,HttpCompletionOption.ResponseHeadersRead,limit.Token);
             if((int)r.StatusCode is 301 or 302 or 303 or 307 or 308){var next=r.Headers.Location;r.Dispose();if(next==null)throw new IOException("Нет адреса радио");current=next.IsAbsoluteUri?next:new Uri(current,next);continue;}
             if(!r.IsSuccessStatusCode){var status=(int)r.StatusCode;r.Dispose();throw new ProviderHttpException(status);}
