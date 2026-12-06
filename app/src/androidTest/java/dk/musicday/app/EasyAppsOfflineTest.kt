@@ -22,7 +22,7 @@ class EasyAppsOfflineTest {
   val test=InstrumentationRegistry.getInstrumentation()
   val c=test.targetContext
   val track=LiveNetworkRetry.dns{Catalog.search(c,"music","","all","easyapps",true,language=language)}
-   .rows.firstOrNull{EasyAppsCatalog.publicSameFile(it)}?:error("No public MP3 file on "+language+" catalogue")
+   .also{assertFalse("Cached catalog is not a live check",it.notice.contains("сохранённый каталог"))}.rows.firstOrNull{EasyAppsCatalog.publicSameFile(it)}?:error("No public MP3 file on "+language+" catalogue")
   val dm=c.getSystemService(DownloadManager::class.java)
   val id=Downloads.enqueue(c,track,false)
   val deadline=SystemClock.elapsedRealtime()+60_000
