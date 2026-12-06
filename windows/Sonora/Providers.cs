@@ -313,11 +313,13 @@ Rnnyp58XRStJ
     {
         bool Song(Uri? u)=>u!=null&&IsPage("Z3.FM",u);
         bool Artist(Uri? u)=>u!=null&&Regex.IsMatch(u.AbsolutePath,@"^/artist/\d+/?$");
-        Uri? Url(HtmlNode n)=>Link(actual,Attr(n,"href"),"Z3.FM");
+        var urls=new Dictionary<HtmlNode,Uri?>();var texts=new Dictionary<HtmlNode,string>();
+        Uri? Url(HtmlNode n){if(!urls.TryGetValue(n,out var u))urls[n]=u=Link(actual,Attr(n,"href"),"Z3.FM");return u;}
+        string RowText(HtmlNode n){if(!texts.TryGetValue(n,out var value))texts[n]=value=Text(n);return value;}
         foreach(var a in Nodes(root,"//a[@href]").Where(n=>Song(Url(n))).Take(5000)){
             var page=Url(a)!;
             foreach(var row in a.Ancestors().Take(10).OrderByDescending(n=>Regex.IsMatch(Attr(n,"class"),@"(^|\s)tracks-item(\s|$)"))){
-                if(!Visible(row)||Text(row).Length>1800)continue;
+                if(row.Name is "body" or "html" or "#document"||!Visible(row)||RowText(row).Length>1800)continue;
                 var links=Nodes(row,".//a[@href]");
                 var songs=links.Where(n=>Song(Url(n))).ToArray();
                 var artists=links.Where(n=>Artist(Url(n))).ToArray();
@@ -328,7 +330,7 @@ Rnnyp58XRStJ
                 if(title.Length==0)title=Nodes(row,".//*[@itemprop='name' or contains(@class,'song-name') or contains(@class,'track-name') or contains(@class,'track-title') or contains(@class,'song-title')]").Select(Z3Label).FirstOrDefault(x=>x.Length>0&&x!=artist)??"";
                 if(artist.Length==0||title.Length==0||artist==title)continue;
                 title=Z3CleanTitle(title,artist);
-                yield return new Track("Z3.FM:"+page.AbsolutePath.TrimEnd('/'),title,artist,"Z3.FM",page.AbsoluteUri,Regex.Match(Text(row),@"\b\d{1,3}:[0-5]\d\b").Value,ArtworkUrl:RowArtwork(row,actual));break;
+                yield return new Track("Z3.FM:"+page.AbsolutePath.TrimEnd('/'),title,artist,"Z3.FM",page.AbsoluteUri,Regex.Match(RowText(row),@"\b\d{1,3}:[0-5]\d\b").Value,ArtworkUrl:RowArtwork(row,actual));break;
             }
         }
     }
@@ -340,6 +342,7 @@ Rnnyp58XRStJ
             var artist=Clean(pair[0]);var title=Clean(pair[1]);
             if(artist.Length==0||title.Length==0||artist==title||artist.Length>300||title.Length>300)continue;
             foreach(var row in img.Ancestors().Take(7)){
+                if(row.Name is "body" or "html" or "#document")continue;
                 var text=Text(row);if(!Visible(row)||text.Length>1000||!text.Contains(artist,StringComparison.OrdinalIgnoreCase)||!text.Contains(title,StringComparison.OrdinalIgnoreCase))continue;
                 var times=Regex.Matches(text,@"\b\d{1,3}:[0-5]\d\b");if(times.Count!=1)continue;
                 var pages=Nodes(row,".//a[@href]").Select(a=>Link(actual,Attr(a,"href"),"Z3.FM")).OfType<Uri>().Where(u=>IsPage("Z3.FM",u)).GroupBy(u=>u.AbsolutePath.TrimEnd('/')).Select(g=>g.First()).ToArray();
@@ -404,7 +407,7 @@ Rnnyp58XRStJ
         foreach(var a in Nodes(doc.DocumentNode,"//a[@href]").Take(5000))
         {
             var p=Link(actual,Attr(a,"href"),source);if(p==null||!IsPage(source,p))continue;
-            var row=a.Ancestors().Take(6).FirstOrDefault(n=>Text(n).Length<=1000&&Regex.IsMatch(Text(n),@"\b\d{1,3}:[0-5]\d\b")&&Nodes(n,".//a[@href]").Select(x=>Link(actual,Attr(x,"href"),source)).Where(u=>u!=null&&IsPage(source,u)).Select(u=>u!.AbsolutePath).Distinct().Count()==1);
+            var row=a.Ancestors().Take(6).FirstOrDefault(n=>n.Name is not ("body" or "html" or "#document")&&Text(n).Length<=1000&&Regex.IsMatch(Text(n),@"\b\d{1,3}:[0-5]\d\b")&&Nodes(n,".//a[@href]").Select(x=>Link(actual,Attr(x,"href"),source)).Where(u=>u!=null&&IsPage(source,u)).Select(u=>u!.AbsolutePath).Distinct().Count()==1);
             if(row==null)continue;
             var artist=Text(row.SelectSingleNode(".//*[@itemprop='byArtist' or "+Cl("song-artist")+" or "+Cl("track-artist")+" or "+Cl("artist-name")+" or contains(@class,'artist') or contains(@class,'singer')"+"]"));
             var title=source=="UKRtone"?Text(row.SelectSingleNode(".//*[@itemprop='name' or "+Cl("track-title")+" or "+Cl("song-title")+" or "+Cl("track-name")+" or "+Cl("song-name")+" or contains(@class,'track-title') or contains(@class,'song-name')"+"]")):Text(a);
