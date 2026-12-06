@@ -42,6 +42,7 @@ run_check EasyAppsLiveTest easyapps-live.txt 2
 run_check EasyAppsOfflineTest easyapps-offline.txt 2
 run_check Z3LiveCatalogTest native-instrumentation.txt 1
 run_check NativePlaybackTest native-playback.txt 1
+run_check PlaybackRecoveryAcceptanceTest playback-recovery.txt 3
 run_check MusicLoudnessAudioProcessorTest music-loudness-processor.txt 2
 run_check LocalAudioFormatsTest local-audio-formats.txt 5
 run_check RemoteAudioAcceptanceTest remote-audio.txt 1
