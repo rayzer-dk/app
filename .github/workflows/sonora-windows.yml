@@ -74,6 +74,7 @@ jobs:
         shell: pwsh
         run: |
           Copy-Item windows/README.md windows/publish/README.md
+          Copy-Item windows/THIRD-PARTY-LUCIDE.txt windows/publish/THIRD-PARTY-LUCIDE.txt
           $name="Sonora_Windows_v$env:SONORA_VERSION"
           New-Item -ItemType Directory -Force windows/dist | Out-Null
           Compress-Archive -Path windows/publish/* -DestinationPath "windows/dist/$name.zip"
