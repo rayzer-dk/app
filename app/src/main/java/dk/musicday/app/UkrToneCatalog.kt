@@ -13,6 +13,7 @@ import java.util.concurrent.TimeUnit
 internal object UkrToneCatalog {
  private const val BASIS="ukrtone-public"
  private val hosts=setOf("ukrtone.com","www.ukrtone.com")
+ private val mediaHosts=hosts+setOf("dlapi.ukrtone.com")
  private val client=OkHttpClient.Builder().connectTimeout(6,TimeUnit.SECONDS).readTimeout(8,TimeUnit.SECONDS)
   .callTimeout(12,TimeUnit.SECONDS).followRedirects(false).followSslRedirects(false).build()
  private fun safe(s:String):HttpUrl?=s.toHttpUrlOrNull()?.takeIf{it.isHttps&&it.host in hosts&&it.port==443&&it.username.isEmpty()&&it.password.isEmpty()&&it.fragment==null}
@@ -21,7 +22,7 @@ internal object UkrToneCatalog {
  // from dlapi.ukrtone.com. Keep the page host policy separate from media.
  // Only accept literal URLs offered by the exact recording's public controls.
  private fun audio(s:String):HttpUrl?=s.toHttpUrlOrNull()?.takeIf{
-  it.isHttps&&it.host in (hosts+setOf("dlapi.ukrtone.com"))&&it.port==443&&
+  it.isHttps&&it.host in mediaHosts&&it.port==443&&
    it.username.isEmpty()&&it.password.isEmpty()&&it.fragment==null&&it.querySize==0&&
    Rules.archiveAudioName(it.encodedPath)&&s.length<=4096
  }
@@ -118,6 +119,55 @@ internal object UkrToneCatalog {
  fun resolve(t:Track):Track?{
   val url=trackPage(t.sourcePage)?:return null
   return html(url){markup,actual->resolvePage(t,markup,actual)}
+ }
+ /** Accept a complete 206 range (observed in the browser) or a full 200.
+  * A truncated range can never be registered as an offline song. */
+ internal fun completeLength(code:Int,range:String?,length:Long):Long?{
+  if(code==200)return if(range==null&&length>0)length else null
+  if(code!=206)return null
+  val m=Regex("bytes 0-([0-9]+)/([0-9]+)",RegexOption.IGNORE_CASE).matchEntire(range.orEmpty().trim())?:return null
+  val end=m.groupValues[1].toLongOrNull()?:return null
+  val total=m.groupValues[2].toLongOrNull()?:return null
+  return total.takeIf{it>0&&end==it-1&&length==it}
+ }
+ internal fun attachmentMp3(type:String,disposition:String?,bytes:ByteArray):Boolean{
+  val types=type.split(',').map{it.substringBefore(';').trim().lowercase(java.util.Locale.ROOT)}
+  return Z3PublishedAudio.attachment(disposition)&&types.isNotEmpty()&&
+   types.all{it in setOf("audio/mpeg","audio/mp3","audio/x-mp3","application/octet-stream")}&&
+   Z3PublishedAudio.mp3Header("audio/mpeg",bytes)
+ }
+ /** User explicitly requests the current song. Refresh its public page;
+  * accept the public download control or a file the audio host itself
+  * explicitly offers as an attachment. Never reuse a URL from a trace. */
+ fun copyDownload(t:Track,out:java.io.OutputStream,checkNetwork:()->Unit):Long{
+  checkNetwork()
+  val row=resolve(t)?:throw IOException("UKRtone: не найдена ссылка композиции")
+  val target=download(row.downloadUrl)?:audio(row.uri)?:throw IOException("UKRtone: нет доступного файла")
+  val transfer=client.newBuilder().callTimeout(120,TimeUnit.SECONDS).build()
+  val req=Request.Builder().url(target).header("Range","bytes=0-")
+   .header("Accept","audio/mpeg,application/octet-stream").header("User-Agent","MusicDay/0.3.4 (Android)").build()
+  return CatalogRedirect.execute(transfer,req,mediaHosts).use{r->
+   if(!r.isSuccessful)throw CatalogHttp(r.code,AudiusNetwork.retryAfter(r.header("Retry-After")))
+   if(download(r.request.url.toString())==null)throw IOException("UKRtone: неожиданный адрес файла")
+   val b=r.body?:throw IOException("UKRtone: пустой ответ")
+   val length=completeLength(r.code,r.header("Content-Range"),b.contentLength())
+    ?:throw IOException("UKRtone: сервер вернул неполный файл")
+   if(length !in 1..64L*1024*1024)throw IOException("UKRtone: недопустимый размер файла")
+   val input=b.byteStream()
+   val head=ByteArray(64);var n=0
+   while(n<head.size){val k=input.read(head,n,head.size-n);if(k<=0)break;n+=k}
+   if(!attachmentMp3(r.headers.values("Content-Type").joinToString(","),r.header("Content-Disposition"),head.copyOf(n)))
+    throw IOException("UKRtone: сервер не предоставил MP3 как вложение")
+   out.write(head,0,n);var total=n.toLong();val buffer=ByteArray(32*1024);var nextCheck=0L
+   while(true){
+    val now=System.nanoTime();if(now>=nextCheck){checkNetwork();nextCheck=now+TimeUnit.SECONDS.toNanos(1)}
+    val count=input.read(buffer);if(count<0)break;if(count==0)continue
+    total+=count;if(total>length)throw IOException("UKRtone: неверный размер файла")
+    out.write(buffer,0,count)
+   }
+   if(total!=length)throw IOException("UKRtone: файл загружен не полностью")
+   total
+  }
  }
  /** User-triggered reachability check only. No configuration contents or credentials read or recorded. */
  fun checkEasyApps():String=try{
