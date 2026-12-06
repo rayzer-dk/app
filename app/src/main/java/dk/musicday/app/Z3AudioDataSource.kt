@@ -19,6 +19,8 @@ internal class Z3AudioDataSource(private val standard:DataSource.Factory):DataSo
   check(active==null)
   val selected=if(dataSpec.uri.scheme=="https"&&dataSpec.uri.host==Z3Tls.HOST)
    OkHttpDataSource.Factory(Z3Tls.client).setUserAgent("MusicDay (Android)").createDataSource()
+  else if(dataSpec.uri.scheme=="https"&&(UkrToneCatalog.playRoute(dataSpec.uri.toString())!=null||ZaycevPublicAudio.media(dataSpec.uri.toString())!=null))
+   OkHttpDataSource.Factory(PublicProviderMedia.client).setUserAgent("Sonora (Android)").createDataSource()
   else standard.createDataSource()
   active=selected
   listeners.forEach(selected::addTransferListener)
