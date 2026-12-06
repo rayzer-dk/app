@@ -17,7 +17,7 @@ data class Track(
  fun media():MediaItem {
   val meta=MediaMetadata.Builder().setTitle(title).setArtist(artist.ifBlank{source}).setIsPlayable(true).setIsBrowsable(false)
   if(artwork.startsWith("https://"))meta.setArtworkUri(Uri.parse(artwork))
-  return MediaItem.Builder().setMediaId(id).setUri(uri).setMediaMetadata(meta.build()).apply{if(source=="SoundCloud")setMimeType(androidx.media3.common.MimeTypes.APPLICATION_M3U8)}.build()
+  return MediaItem.Builder().setMediaId(id).setUri(uri).setMediaMetadata(meta.build()).apply{if(source=="SoundCloud")setMimeType(androidx.media3.common.MimeTypes.APPLICATION_M3U8) else if(!local&&(ZaycevPublicAudio.playable(this@Track)||UkrToneCatalog.playable(this@Track)))setMimeType(androidx.media3.common.MimeTypes.AUDIO_MPEG)}.build()
  }
 }
 @Entity(tableName="playlists") data class Playlist(@PrimaryKey val name:String)
