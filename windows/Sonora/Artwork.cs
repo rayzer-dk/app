@@ -29,23 +29,24 @@ internal static class Artwork
         if(u.Host is not ("z3.fm" or "m.z3.fm" or "www.z3.fm" or "zaycev.net" or "www.zaycev.net" or "ru.zaycev.net" or "ukrtone.com" or "www.ukrtone.com" or "static.hitmcdn.com" or "hitmcdn.com" or "labs.easyapps.kz" or "muzportal.net" or "cdnimg.zaycev.net"))return "";
         return Path.GetExtension(u.AbsolutePath).ToLowerInvariant() is ".jpg" or ".jpeg" or ".png" or ".webp"?u.AbsoluteUri:"";
     }
-    internal static Task<BitmapSource?> Get(string? address)
+    internal static Task<BitmapSource?> Get(string? address,int size=96)
     {
         var url=Allowed(address);if(url.Length==0)return Task.FromResult<BitmapSource?>(null);
+        size=size>96?320:96;var key=url+"|"+size;
         lock(Gate)
         {
-            if(Cache.TryGetValue(url,out var hit)&&DateTime.UtcNow-hit.At<TimeSpan.FromMinutes(hit.Image==null?3:30))return Task.FromResult(hit.Image);
-            if(Pending.TryGetValue(url,out var running))return running;
+            if(Cache.TryGetValue(key,out var hit)&&DateTime.UtcNow-hit.At<TimeSpan.FromMinutes(hit.Image==null?3:30))return Task.FromResult(hit.Image);
+            if(Pending.TryGetValue(key,out var running))return running;
             // Do not fill an unbounded queue on fast scrolling.
             if(Pending.Count>=24)return Task.FromResult<BitmapSource?>(null);
-            var task=Task.Run(()=>Fetch(url));Pending[url]=task;
+            var task=Task.Run(()=>Fetch(url,size));Pending[key]=task;
             _=task.ContinueWith(t=>{
-                lock(Gate){Pending.Remove(url);Cache[url]=(t.Status==TaskStatus.RanToCompletion?t.Result:null,DateTime.UtcNow);while(Cache.Count>128)Cache.Remove(Cache.MinBy(x=>x.Value.At).Key);}
+                lock(Gate){Pending.Remove(key);Cache[key]=(t.Status==TaskStatus.RanToCompletion?t.Result:null,DateTime.UtcNow);while(Cache.Count>128)Cache.Remove(Cache.MinBy(x=>x.Value.At).Key);}
             },TaskScheduler.Default);
             return task;
         }
     }
-    private static async Task<BitmapSource?> Fetch(string url)
+    private static async Task<BitmapSource?> Fetch(string url,int size)
     {
         await Slots.WaitAsync().ConfigureAwait(false);
         try
@@ -60,7 +61,7 @@ internal static class Artwork
             mem.Position=0;var decoder=BitmapDecoder.Create(mem,BitmapCreateOptions.DelayCreation,BitmapCacheOption.None);
             var frame=decoder.Frames[0];if(frame.PixelWidth<=0||frame.PixelHeight<=0||frame.PixelWidth>4096||frame.PixelHeight>4096)return null;
             mem.Position=0;
-            var bitmap=new BitmapImage();bitmap.BeginInit();bitmap.CacheOption=BitmapCacheOption.OnLoad;if(frame.PixelWidth>=frame.PixelHeight)bitmap.DecodePixelWidth=96;else bitmap.DecodePixelHeight=96;bitmap.StreamSource=mem;bitmap.EndInit();bitmap.Freeze();return bitmap;
+            var bitmap=new BitmapImage();bitmap.BeginInit();bitmap.CacheOption=BitmapCacheOption.OnLoad;if(frame.PixelWidth>=frame.PixelHeight)bitmap.DecodePixelWidth=size;else bitmap.DecodePixelHeight=size;bitmap.StreamSource=mem;bitmap.EndInit();bitmap.Freeze();return bitmap;
         }
         catch(Exception e)when(e is IOException or HttpRequestException or OperationCanceledException or NotSupportedException or ArgumentException or FormatException or InvalidOperationException or System.Runtime.InteropServices.COMException){return null;}
         finally{Slots.Release();}
@@ -76,6 +77,7 @@ public sealed class CoverView:Grid
     public CoverView()
     {
         ClipToBounds=true;
+        SizeChanged+=(_,_)=>{if(ActualWidth>0&&ActualHeight>0)Clip=new RectangleGeometry(new Rect(0,0,ActualWidth,ActualHeight),5,5);};
         placeholder.SetResourceReference(LucideGlyph.ForegroundProperty,"Accent");
         SetResourceReference(BackgroundProperty,"Surface");
         Children.Add(placeholder);Children.Add(image);
@@ -87,7 +89,7 @@ public sealed class CoverView:Grid
         var stamp=++generation;image.Source=null;image.Visibility=Visibility.Collapsed;placeholder.Visibility=Visibility.Visible;
         if(!IsLoaded)return;
         BitmapSource? bitmap;
-        try{bitmap=await Artwork.Get(Address);}catch(Exception){return;}
+        try{bitmap=await Artwork.Get(Address,Width>100?320:96);}catch(Exception){return;}
         if(stamp!=generation||!IsLoaded||bitmap==null)return;
         image.Source=bitmap;image.Visibility=Visibility.Visible;placeholder.Visibility=Visibility.Collapsed;
     }
