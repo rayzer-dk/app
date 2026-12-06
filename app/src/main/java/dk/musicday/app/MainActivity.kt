@@ -152,7 +152,7 @@ class MainActivity:AppCompatActivity(){
  }
  private val z3DownloadWorker=java.util.concurrent.Executors.newSingleThreadExecutor()
  private fun requestDownload(t:Track){
-  if(t.source=="UKRtone"&&!t.local){
+  if(!t.local&&(t.source=="UKRtone"||(ZaycevPublicAudio.canCheck(t)&&ProviderNetworkAdapter.configuredEndpoint(this,"zaycev",ProviderNetworkAdapter.Operation.DOWNLOAD)==null&&ProviderNetworkAdapter.configuredEndpoint(this,"zaycev")==null))){
    val context=applicationContext
    val wifi=prefs.getBoolean("wifi_download",false)
    toast("Проверка ссылки и скачивание…")
