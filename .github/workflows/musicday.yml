@@ -188,6 +188,7 @@ jobs:
             radio-browser.txt
             provider-adapter-test.txt
             easyapps-contract.txt
+            catalog-download-visibility.txt
             easyapps-live.txt
             easyapps-offline.txt
             easyapps-ci-host.txt
