@@ -52,6 +52,10 @@ internal static class SelfTest
             Check(QueueNavigation.Next(queue,available.Id,skipped)==null&&QueueNavigation.Next(queue,available.Id,skipped,shuffle:true)==null,"All unavailable stops without infinite loop");
             Check(!QueueNavigation.Transient(new ProviderHttpException(404))&&!QueueNavigation.Transient(new ProviderHttpException(410))&&!QueueNavigation.Transient(new ProviderHttpException(403))&&!QueueNavigation.Transient(new ProviderHttpException(429)),"Permanent denial or rate limit is not retried");
             Check(QueueNavigation.Transient(new ProviderHttpException(503))&&QueueNavigation.Transient(new TimeoutException()),"Retry temporary failure");
+            var muz=new Track("Музпортал:/ru/123-fixture.html","Fixture","Artist","Музпортал","https://muzportal.net/ru/123-fixture.html");
+            var muzHtml="""<div class="mzk-track-hero" data-id="123" data-base-title="Fixture" data-base-artist="Artist" data-audio-320="/uploads/music/fixture.mp3"><button class="mzk-track-play play-btn" data-id="123" aria-label="Слушать">Слушать</button></div>""";
+            Check(Providers.MuzportalStream(muz,muzHtml,new Uri(muz.Page))?.AbsolutePath=="/uploads/music/fixture.mp3","Exact Muzportal playback");
+            Check(Providers.MuzportalStream(muz,muzHtml.Replace("data-id=\"123\"","data-id=\"999\""),new Uri(muz.Page))==null&&!Providers.SupportsDownload(muz.Source),"Muzportal rejects mismatched recording and ungranted downloads");
             Check(Providers.Mp3(new byte[]{255,251,144,0}),"MP3 header");
             Check(!Providers.Mp3(System.Text.Encoding.UTF8.GetBytes("<html>refused</html>")),"Reject HTML");
             var rows=Providers.Parse("Z3.FM","""<div class="song song-xl"><span class="song-artist">Test artist</span><a class="song-name" href="/song/123">Test song</a><span>3:10</span></div>""",new Uri("https://z3.fm/"));
