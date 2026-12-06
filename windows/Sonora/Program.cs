@@ -62,6 +62,8 @@ internal static class SelfTest
             Check(!Providers.Mp3(System.Text.Encoding.UTF8.GetBytes("<html>refused</html>")),"Reject HTML");
             var rows=Providers.Parse("Z3.FM","""<div class="song song-xl"><span class="song-artist">Test artist</span><a class="song-name" href="/song/123">Test song</a><span>3:10</span></div>""",new Uri("https://z3.fm/"));
             Check(rows.Count==1&&rows[0].Title=="Test song"&&rows[0].Page=="https://z3.fm/song/123","Z3 fixture");
+            var z3Id=Providers.Parse("Z3.FM","""<div class="song song-xl" data-play="123"><span class="song-artist">Test artist</span><span class="song-name">Test song</span><span>3:10</span></div>""",new Uri("https://z3.fm/?sort=views"));
+            Check(z3Id.Count==1&&z3Id[0].Page=="https://z3.fm/song/123","Z3 Android-style public row identity");
             Check(Artwork.Allowed("https://z3.fm/images/cover.jpg").Length>0&&Artwork.Allowed("https://example.com/cover.jpg")==""&&Artwork.Allowed("https://z3.fm/images/cover.jpg?key=secret")=="","Artwork URL allowlist");
             var uk=Providers.Parse("UKRtone","""<main><div><a href="/123-example/"><span>Test artist</span><span>Test song</span></a><span>3:21</span></div></main>""",new Uri("https://ukrtone.com/ukrainska-muzyka/"));
             Check(uk.Count==1&&uk[0].Artist=="Test artist","UKRtone fixture");
@@ -98,6 +100,18 @@ internal static class SelfTest
                 Four("RIFF");w.Write(36+data);Four("WAVE");Four("fmt ");w.Write(16);w.Write((short)1);w.Write((short)1);w.Write(rate);w.Write(rate*2);w.Write((short)2);w.Write((short)16);Four("data");w.Write(data);
                 for(int i=0;i<samples;i++)w.Write((short)(Math.Sin(i*2*Math.PI*440/rate)*1000));
             }
+            var folder=Path.Combine(Path.GetTempPath(),"sonora-local-"+Guid.NewGuid().ToString("N"));
+            try
+            {
+                Directory.CreateDirectory(Path.Combine(folder,"album"));
+                var nested=Path.Combine(folder,"album","nested.wav");
+                File.Copy(wave,nested);File.WriteAllText(Path.Combine(folder,"ignore.txt"),"not audio");
+                var selected=LocalMusic.Collect(new[]{folder,nested,folder},CancellationToken.None);
+                Check(selected.Count==1&&selected[0]==nested,"Folder scan, nested audio and duplicate handling");
+                var fixtureLibrary=new Library();
+                Check(fixtureLibrary.AddLocalBatch(selected).Count==1&&fixtureLibrary.AddLocalBatch(selected).Count==1&&fixtureLibrary.Downloads.Count==1,"Batch import is idempotent");
+            }
+            finally{if(Directory.Exists(folder))Directory.Delete(folder,true);}
             var playlist=wave+".m3u8";
             try{
                 var local=new Track("fixture-local","Fixture","Artist","Локальный файл","",LocalFile:wave);
@@ -126,8 +140,9 @@ internal static class SelfTest
                 engine.Stop();Check(played,"Native WAV playback after skipping missing file");
             }
             var app=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};
+            LucideGlyph.ValidateAll();
             var window=new MainWindow(smokeTest:true);window.SmokeTestViews();
-            File.WriteAllText(report,"PASS: grant separation, MP3 signature, Z3/UKRtone parsing, LibVLC local WAV playback, equalizer, main/mini window and themes, safe radio, HTTP range seeking, artwork URL validation, missing-track skip, offline fallback, all-unavailable stop interrupted-stream detection, Muzportal catalog and local M3U/M3U8 import/export."+Environment.NewLine);
+            File.WriteAllText(report,"PASS: grant separation, MP3 signature, Z3/UKRtone parsing, LibVLC local WAV playback, equalizer, main/mini window and themes, safe radio, HTTP range seeking, artwork URL validation, missing-track skip, offline fallback, all-unavailable stop interrupted-stream detection, Muzportal catalog, local M3U/M3U8 import/export, Lucide vectors, compact row templates and recursive local audio import."+Environment.NewLine);
             return 0;
         }
         catch(Exception e){File.WriteAllText(report,"FAIL: "+e.GetType().Name+" "+e.Message);return 1;}
