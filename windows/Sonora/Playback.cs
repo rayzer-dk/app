@@ -21,6 +21,8 @@ public sealed class Playback : IDisposable
     private float preamp;
     private string device="";
     internal int CrossfadeMilliseconds {get;set;}=1800;
+    internal int FadeInMilliseconds {get;set;}=350;
+    internal int FadeOutMilliseconds {get;set;}=500;
     private volatile bool overlapping;
     internal bool Overlapping=>overlapping;
     public MediaPlayer Player=>selected.Player;
@@ -143,6 +145,40 @@ public sealed class Playback : IDisposable
             await Task.Delay(30,ct).ConfigureAwait(false);
         }
     }
+    private async Task Fade(Slot slot,double target,int milliseconds,CancellationToken ct)
+    {
+        double initial;lock(mixLock)initial=slot.Gain;
+        if(milliseconds<=0){Gains(slot,target);return;}
+        var clock=Stopwatch.StartNew();
+        while(true){
+            ct.ThrowIfCancellationRequested();
+            var x=Mix(clock.Elapsed.TotalMilliseconds/milliseconds).Incoming;
+            Gains(slot,initial+(target-initial)*x);
+            if(x>=1)return;
+            await Task.Delay(25,ct).ConfigureAwait(false);
+        }
+    }
+    internal async Task PauseSmooth(CancellationToken ct)
+    {
+        var slot=selected;
+        if(!slot.Player.IsPlaying)return;
+        await Fade(slot,0,Math.Clamp(FadeOutMilliseconds,0,3000),ct).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();slot.Player.Pause();
+    }
+    internal async Task ResumeSmooth(CancellationToken ct)
+    {
+        var slot=selected;
+        if(slot.Player.State!=VLCState.Paused)return;
+        var duration=Math.Clamp(FadeInMilliseconds,0,3000);
+        Gains(slot,duration>0?0:1);slot.Player.Play();
+        await Fade(slot,1,duration,ct).ConfigureAwait(false);
+    }
+    internal async Task StopSmooth(CancellationToken ct)
+    {
+        var slot=selected;
+        if(slot.Player.IsPlaying)await Fade(slot,0,Math.Clamp(FadeOutMilliseconds,0,3000),ct).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();Stop();
+    }
     public async Task Start(Track track,Providers providers,CancellationToken ct)
     {
         var old=selected;
@@ -151,14 +187,16 @@ public sealed class Playback : IDisposable
         var next=overlap?Other(old):old;
         try
         {
+            if(!overlap&&old.Player.IsPlaying)await Fade(old,0,Math.Clamp(FadeOutMilliseconds,0,3000),ct).ConfigureAwait(false);
             next.Stop();
-            Gains(next,duration>0?0:1);
+            var fadeIn=Math.Clamp(FadeInMilliseconds,0,3000);
+            Gains(next,overlap||fadeIn>0?0:1);
             await Open(next,track,providers,ct).ConfigureAwait(false);
             ct.ThrowIfCancellationRequested();
             selected=next;
             overlapping=overlap&&old.Player.IsPlaying;
             var remaining=overlap?old.Player.Length-old.Player.Time:0;
-            var ramp=Overlapping?(remaining>0?Math.Min(duration,(int)Math.Min(int.MaxValue,remaining)):duration):duration>0?350:0;
+            var ramp=Overlapping?(remaining>0?Math.Min(duration,(int)Math.Min(int.MaxValue,remaining)):duration):fadeIn;
             await Ramp(next,overlap?old:null,Math.Max(0,ramp),ct).ConfigureAwait(false);
             if(overlap)old.Stop();
         }
