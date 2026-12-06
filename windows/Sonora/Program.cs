@@ -67,6 +67,11 @@ internal static class SelfTest
             Check(rows.Count==1&&rows[0].Title=="Test song"&&rows[0].Page=="https://z3.fm/song/123","Z3 fixture");
             var z3Id=Providers.Parse("Z3.FM","""<div class="song song-xl" data-play="123"><span class="song-artist">Test artist</span><span class="song-name">Test song</span><span>3:10</span></div>""",new Uri("https://z3.fm/?sort=views"));
             Check(z3Id.Count==1&&z3Id[0].Page=="https://z3.fm/song/123","Z3 Android-style public row identity");
+            var z3Mobile=Providers.Parse("Z3.FM","""<li class="tracks-item"><div class="tracks-description"><a href="/song/123" title="Test song Test artist"></a><a href="/artist/7" aria-label="Test artist"></a></div><img data-src="/images/cover.jpg"></li>""",new Uri("https://m.z3.fm/?sort=views"));
+            Check(z3Mobile.Count==1&&z3Mobile[0].Title=="Test song"&&z3Mobile[0].Artist=="Test artist"&&z3Mobile[0].ArtworkUrl=="https://m.z3.fm/images/cover.jpg","Android Z3 mobile card labels without duration");
+            var z3Conflict=Providers.Parse("Z3.FM","""<div><a href="/song/123">Song one</a><a href="/song/456">Song two</a><a href="/artist/7">Artist</a></div>""",new Uri("https://m.z3.fm/?sort=views"));
+            Check(z3Conflict.Count==0,"Z3 rejects ambiguous recording cards");
+
             Check(Artwork.Allowed("https://z3.fm/images/cover.jpg").Length>0&&Artwork.Allowed("https://example.com/cover.jpg")==""&&Artwork.Allowed("https://z3.fm/images/cover.jpg?key=secret")=="","Artwork URL allowlist");
             var uk=Providers.Parse("UKRtone","""<main><div><a href="/123-example/"><span>Test artist</span><span>Test song</span></a><span>3:21</span></div></main>""",new Uri("https://ukrtone.com/ukrainska-muzyka/"));
             Check(uk.Count==1&&uk[0].Artist=="Test artist","UKRtone fixture");
