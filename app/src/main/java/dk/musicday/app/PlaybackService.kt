@@ -106,9 +106,26 @@ class PlaybackService:MediaLibraryService(){
  private val dao get()=Library.of(this).dao()
  private val resumePrefs get()=getSharedPreferences("playback",MODE_PRIVATE)
  private val musicLoudness=MusicLoudnessAudioProcessor()
+ private var replayGainScale=1f
+ private val fadeTick=Runnable{updateFadeSchedule()}
+ private fun updateFadeSchedule(){
+  handler.removeCallbacks(fadeTick)
+  if(destroyed||!::player.isInitialized)return
+  val enabled=uiPrefs.getBoolean("track_fade",true)
+  val radio=player.currentMediaItem?.mediaId?.startsWith("radio:")==true
+  val position=player.currentPosition.coerceAtLeast(0L)
+  val duration=player.duration
+  val target=(replayGainScale*TrackFade.gain(position,duration,enabled,radio)).coerceIn(0f,1f)
+  if(kotlin.math.abs(player.volume-target)>0.001f)player.volume=target
+  if(enabled&&!radio&&player.isPlaying){
+   val delay=if(duration<2000L)500L else if(position<700L||duration-position<1400L)40L else minOf(500L,(duration-position-1250L).coerceAtLeast(40L))
+   handler.postDelayed(fadeTick,delay)
+  }
+ }
  private val uiPrefs by lazy{getSharedPreferences("ui",MODE_PRIVATE)}
  private val replayGainListener=SharedPreferences.OnSharedPreferenceChangeListener{_,key->
   if(key=="replay_gain"||key==null)updateReplayGain()
+  else if(key=="track_fade")updateFadeSchedule()
  }
  @Suppress("DEPRECATION") // The 1.6.1 Vorbis class extends this type for legacy extractor output.
  private fun updateReplayGain(startNewTrack:Boolean=false){
@@ -139,8 +156,8 @@ class PlaybackService:MediaLibraryService(){
   val isSong=item!=null&&!item.mediaId.startsWith("radio:")&&
    (local||scheme=="https"||scheme=="http")
   musicLoudness.setAdaptive(enabled&&isSong&&taggedScale==null,startNewTrack)
-  val scale=taggedScale?:1f
-  if(player.volume!=scale)player.volume=scale
+  replayGainScale=taggedScale?:1f
+  updateFadeSchedule()
  }
  private var widgetSignature=""
  private data class ResumeState(val ids:List<String>,val index:Int,val position:Long)
@@ -352,6 +369,7 @@ class PlaybackService:MediaLibraryService(){
    override fun onEvents(p:Player,events:Player.Events){
     if(events.containsAny(Player.EVENT_MEDIA_ITEM_TRANSITION,Player.EVENT_TRACKS_CHANGED))
      updateReplayGain(startNewTrack=events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION))
+    else if(events.containsAny(Player.EVENT_IS_PLAYING_CHANGED,Player.EVENT_PLAYBACK_STATE_CHANGED,Player.EVENT_POSITION_DISCONTINUITY,Player.EVENT_TIMELINE_CHANGED))updateFadeSchedule()
     if(events.containsAny(Player.EVENT_TIMELINE_CHANGED,Player.EVENT_MEDIA_ITEM_TRANSITION,Player.EVENT_POSITION_DISCONTINUITY)||
      (events.contains(Player.EVENT_IS_PLAYING_CHANGED)&&!p.isPlaying)||
      (events.contains(Player.EVENT_PLAYBACK_STATE_CHANGED)&&p.playbackState==Player.STATE_ENDED))persist()
