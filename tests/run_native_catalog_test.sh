@@ -17,11 +17,16 @@ adb shell pm list instrumentation | grep -F 'dk.musicday.app.test/androidx.test.
 failed=0
 run_check() {
   local class="$1" report="$2" count="$3"
+  echo "::group::$class"
   if ! adb shell am instrument -w -e class "dk.musicday.app.$class" dk.musicday.app.test/androidx.test.runner.AndroidJUnitRunner | tee "$report"; then failed=1; fi
   local marker="^OK \($count tests?\)[[:space:]]*$"
   if ! grep -Eq "$marker" "$report" || grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED|Process crashed' "$report"; then
     failed=1
+    echo "::error::$class failed (see $report)"
+  else
+    echo "$class: PASS"
   fi
+  echo "::endgroup::"
 }
 run_check AppVersionTest app-version.txt 1
 run_check SearchResetTest search-reset.txt 3
@@ -40,5 +45,15 @@ run_check NativePlaybackTest native-playback.txt 1
 run_check MusicLoudnessAudioProcessorTest music-loudness-processor.txt 2
 run_check LocalAudioFormatsTest local-audio-formats.txt 5
 run_check RemoteAudioAcceptanceTest remote-audio.txt 1
-run_check ProviderPlaybackAcceptanceTest provider-playback.txt 3
+# Explicitly run every provider method, not just Z3. An individual failure
+# never suppresses another provider or relaxes the publication gate.
+run_check ProviderPlaybackAcceptanceTest#z3ActualAudio z3-playback.txt 1
+run_check ProviderPlaybackAcceptanceTest#z3ExplicitDownloadProducesVerifiedOfflineFile z3-download.txt 1
+run_check ProviderPlaybackAcceptanceTest#zaycevActualAudio zaycev-playback.txt 1
+run_check ProviderPlaybackAcceptanceTest#zaycevExplicitDownloadProducesVerifiedOfflineFile zaycev-download.txt 1
+run_check ProviderPlaybackAcceptanceTest#ukrtoneActualAudio ukrtone-playback.txt 1
+run_check ProviderPlaybackAcceptanceTest#ukrtonePublicAttachmentProducesVerifiedOfflineFile ukrtone-download.txt 1
+run_check ProviderPlaybackAcceptanceTest#muzportalExactSongUsesItsOwnPublicStream muzportal-playback.txt 1
+run_check ProviderPlaybackAcceptanceTest#zaycevPublicMetadataKeepsPlaybackAndDownloadIndependent provider-grants.txt 1
+run_check ProviderPlaybackAcceptanceTest#publicProviderTransportValidatesHostsAndMime provider-transport.txt 1
 exit "$failed"
