@@ -23,12 +23,13 @@ public sealed class Library
     public int ParallelDownloads {get;set;}=2;
     public int CrossfadeMs {get;set;}=1800;
     public int FadeInMs {get;set;}=350;
+    public bool SeamlessLocal {get;set;}=true;
     public int FadeOutMs {get;set;}=500;
     public bool MainSpectrum {get;set;}=true;
     public bool MiniSpectrum {get;set;}=true;
     public bool Light {get;set;}
     public bool SystemTheme {get;set;}=true;
-    public bool CompactRows {get;set;}
+    public bool CompactRows {get;set;}=true;
     public int UiScale {get;set;}=100;
     public bool HideMiniActions {get;set;}=true;
     public List<string> SearchSources {get;set;}=new(){"Z3.FM","Зайцев.NET","UKRtone","Easy Apps RU","Easy Apps UA","Музпортал"};
