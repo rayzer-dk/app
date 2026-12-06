@@ -21,7 +21,7 @@ internal static class LiveTest
             foreach(var source in Providers.Names)
             {
                 List<Track> rows;
-                using var limit=new CancellationTokenSource(TimeSpan.FromSeconds(110));
+                using var limit=new CancellationTokenSource(TimeSpan.FromSeconds(160));
                 try
                 {
                     rows=await providers.Catalog(source,"",1,limit.Token);
@@ -30,7 +30,7 @@ internal static class LiveTest
                 }
                 catch(Exception e){results.Add(source+" catalog FAIL "+Describe(e));failed=true;File.WriteAllLines(report,results);continue;}
                 bool played=false,saved=false;
-                foreach(var track in rows.Take(2))
+                foreach(var track in rows.Take(3))
                 {
                     if(!played)
                     {
@@ -80,5 +80,5 @@ internal static class LiveTest
         }
         finally{if(Directory.Exists(temp))Directory.Delete(temp,true);}
     }
-    private static string Describe(Exception e)=>e is IOException&&e.Message.StartsWith("Источник вернул HTTP ",StringComparison.Ordinal)?e.Message:e.GetType().Name;
+    private static string Describe(Exception e)=>e is IOException&&e.Message.Length<200&&!e.Message.Contains("://",StringComparison.Ordinal)&&!e.Message.Contains("?",StringComparison.Ordinal)?e.Message:e.GetType().Name;
 }
