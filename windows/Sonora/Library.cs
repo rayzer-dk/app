@@ -18,6 +18,9 @@ public sealed class Library
     public Dictionary<string,List<Track>> Playlists {get;set;} = new();
     public int Volume {get;set;} = 75;
     public bool Light {get;set;}
+    public float[] EqualizerBands {get;set;}=new float[10];
+    public float EqualizerPreamp {get;set;}
+    public bool GlobalHotkeys {get;set;}=true;
     public bool MiniTopmost {get;set;} = true;
     public string DownloadFolder {get;set;} = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyMusic),"Sonora");
     public static string DataFolder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Sonora");
