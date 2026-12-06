@@ -76,6 +76,19 @@ internal static class SelfTest
             var importedZ3=Providers.ImportZ3Metadata("""<article><img alt="Test artist — Test song" src="/images/cover.jpg"><span>Test artist</span><a href="/song/123">Test song</a><span>3:10</span></article>""");
             Check(importedZ3.Count==1&&importedZ3[0].Title=="Test song"&&importedZ3[0].ArtworkUrl=="https://z3.fm/images/cover.jpg","Z3 offline metadata import");
             Check(Providers.ImportZ3Metadata("""<a href="https://example.com/song/123">Test song</a><a href="/artist/7">Test artist</a>""").Count==0,"Z3 import rejects other hosts");
+            var z3Track=rows[0];var z3Page=new Uri(z3Track.Page);
+            var z3Player="""<article><h1>Test artist</h1><h2>Test song</h2><a class="song-control-play" data-id="123" data-artist="Test artist" data-title="Test song" data-url="/download/123">Слушать</a><button aria-label="Скачать" data-id="123" data-download="/download/123">MP3</button></article>""";
+            Check(Providers.InspectZ3Control(z3Track,z3Player,z3Page,false).Route?.Query=="?play=on","Z3 Android public player operation");
+            Check(Providers.InspectZ3Control(z3Track,z3Player,z3Page,true).Route?.AbsolutePath=="/download/123","Z3 separate data-download button");
+            Check(Providers.InspectZ3Control(z3Track,z3Player.Replace("data-id=\"123\" data-download","data-id=\"999\" data-download"),z3Page,true).Route==null,"Z3 reject other recording download control");
+            Check(Providers.InspectZ3Control(z3Track,z3Player.Replace("<button aria-label","<button hidden aria-label"),z3Page,true).Route==null,"Z3 hidden download control rejected");
+            var listenOnly="""<article><h1>Test artist</h1><h2>Test song</h2><div id="SongView" class="song-play" itemprop="audio" data-sid="123" data-url="/download/123">Play</div></article>""";
+            Check(Providers.InspectZ3Control(z3Track,listenOnly,z3Page,false).Route!=null&&Providers.InspectZ3Control(z3Track,listenOnly,z3Page,true).Route==null,"Z3 listening does not imply download");
+            Check(Providers.InspectZ3Control(z3Track,z3Player,new Uri("https://z3.fm/song/999"),false).Route==null,"Z3 mismatched song page rejected");
+            var metadataOnly=Providers.ImportZ3Metadata("""<article><img alt="Test artist — Test song" src="/images/cover.jpg"><span>Test artist</span><span>Test song</span><span>3:10</span></article>""");
+            Check(metadataOnly.Count==1&&metadataOnly[0].Id.StartsWith("Z3.FM:metadata:")&&Providers.Z3ExactTrack(metadataOnly[0],rows)?.Page==z3Track.Page,"Z3 metadata-only catalog and exact public lookup");
+            Check(Providers.Z3ExactTrack(metadataOnly[0],new[]{z3Track,z3Track with{Page="https://z3.fm/song/456"}})==null,"Z3 exact lookup rejects distinct ambiguous recordings");
+
 
 
             Check(Artwork.Allowed("https://z3.fm/images/cover.jpg").Length>0&&Artwork.Allowed("https://example.com/cover.jpg")==""&&Artwork.Allowed("https://z3.fm/images/cover.jpg?key=secret")=="","Artwork URL allowlist");
