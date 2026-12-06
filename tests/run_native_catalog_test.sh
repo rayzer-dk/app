@@ -50,6 +50,7 @@ run_check RemoteAudioAcceptanceTest remote-audio.txt 1
 run_check OpenCatalogDownloadTest#openverseCatalogFile openverse-download.txt 1
 run_check OpenCatalogDownloadTest#commonsCatalogFile commons-download.txt 1
 run_check OpenCatalogDownloadTest#archiveCatalogFile archive-download.txt 1
+run_check OpenCatalogDownloadTest#audiusCatalogFile audius-download.txt 1
 # Explicitly run every provider method, not just Z3. An individual failure
 # never suppresses another provider or relaxes the publication gate.
 run_check ProviderPlaybackAcceptanceTest#z3ActualAudio z3-playback.txt 1
