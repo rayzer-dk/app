@@ -44,7 +44,9 @@ internal object ZaycevPublicAudio {
  }
  private fun baseRequest(url:HttpUrl,p:HttpUrl)=Request.Builder().url(url)
   .header("User-Agent","Sonora (Android)").header("Referer",p.toString())
- private fun responseText(req:Request,json:Boolean):String=client.newCall(req).execute().use{r->
+ // The download grant endpoint may take longer than the play endpoint.
+ private val downloadApiClient=client.newBuilder().readTimeout(35,TimeUnit.SECONDS).callTimeout(45,TimeUnit.SECONDS).build()
+ private fun responseText(req:Request,json:Boolean,download:Boolean=false):String=(if(download)downloadApiClient else client).newCall(req).execute().use{r->
   if(!r.isSuccessful)throw CatalogHttp(r.code,AudiusNetwork.retryAfter(r.header("Retry-After")))
   val b=r.body?:throw IOException("Зайцев.NET: пустой ответ")
   val type=b.contentType()?:throw IOException("Зайцев.NET: неизвестный формат")
@@ -66,7 +68,7 @@ internal object ZaycevPublicAudio {
   val key=freshKey(p,download)?:return null
   val endpoint=(ROOT+"/api/external/track/").toHttpUrlOrNull()!!.newBuilder()
    .addPathSegment(if(download)"download" else "play").addPathSegment(key).build()
-  val reply=responseText(baseRequest(endpoint,p).header("Accept",if(download)"text/plain" else "application/json").build(),!download)
+  val reply=responseText(baseRequest(endpoint,p).header("Accept",if(download)"text/plain" else "application/json").build(),!download,download)
   val raw=if(download)reply.trim() else JSONObject(reply).optString("url")
   val target=media(raw)?:throw IOException("Зайцев.NET: неожиданный аудиосервер")
   if(!download&&target.host!="dl.zaycev.net")throw IOException("Зайцев.NET: неожиданный маршрут воспроизведения")
