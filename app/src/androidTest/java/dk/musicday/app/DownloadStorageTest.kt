@@ -28,7 +28,7 @@ class DownloadStorageTest {
    invalid.writeText("<html>refused</html>")
    assertNull(Downloads.storeVerified(c,t,Uri.fromFile(invalid),"text/html",invalid.length()))
    assertNull(dao.track("download:"+t.id))
-   val selected=t.copy(favorite=true)
+   val selected=t.copy(favorite=true,album="Fixture album")
    dao.put(selected)
    val output=requireNotNull(Downloads.storeVerified(c,selected,Uri.fromFile(staged),"application/octet-stream",staged.length()))
    exported=output
@@ -46,7 +46,17 @@ class DownloadStorageTest {
    assertFalse(dao.favorites().any{LibraryLinks.sameSong(it.id,t.id)})
    assertTrue(dao.track("download:"+t.id)?.local==true)
    staged.delete()
-   assertArrayEquals(bytes,resolver.openInputStream(output)?.use{it.readBytes()})
+   val savedBytes=requireNotNull(resolver.openInputStream(output)?.use{it.readBytes()})
+   fun audio(data:ByteArray):ByteArray{
+    val tag=data.size>=10&&String(data,0,3,Charsets.US_ASCII)=="ID3"
+    val offset=if(tag)10+(6..9).fold(0){n,i->(n shl 7)+(data[i].toInt() and 127)}else 0
+    return data.copyOfRange(offset,data.size)
+   }
+   assertArrayEquals(audio(bytes),audio(savedBytes))
+   val meta=OfflineArtwork.read(c,output)
+   assertEquals("Fixture album",meta.album)
+   assertEquals(selected.title,meta.title)
+   assertEquals(selected.artist,meta.artist)
    assertTrue(Downloads.verifyAudio(c,output))
    assertTrue(resolver.delete(output,null,null)>0)
    staged.writeBytes(bytes)
