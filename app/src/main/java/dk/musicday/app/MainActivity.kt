@@ -222,7 +222,7 @@ class MainActivity:AppCompatActivity(){
  private fun iconButton(id:Int,description:String,action:()->Unit)=button("",id,action).apply{contentDescription=description;tooltipText=description}
  private fun addIcon(p:LinearLayout,id:Int,desc:String,action:()->Unit):MaterialButton=iconButton(id,desc,action).also{p.addView(it,LinearLayout.LayoutParams(dp(44),dp(44)))}
  private fun art(size:Int):ImageView=ImageView(this).apply{layoutParams=LinearLayout.LayoutParams(dp(size),dp(size));scaleType=ImageView.ScaleType.CENTER_CROP;background=glass(14,true);clipToOutline=true;setImageResource(R.drawable.ic_musicday)}
- private fun setArt(v:ImageView,url:String){if(Rules.https(url))v.load(url){crossfade(false);placeholder(R.drawable.ic_musicday);error(R.drawable.ic_musicday)}else{v.load(R.drawable.ic_musicday)}}
+ private fun setArt(v:ImageView,url:String){if(Rules.https(url)||OfflineArtwork.isLocal(url))v.load(url){crossfade(false);placeholder(R.drawable.ic_musicday);error(R.drawable.ic_musicday)}else{v.load(R.drawable.ic_musicday)}}
  private fun toast(t:String){Toast.makeText(this,t,Toast.LENGTH_SHORT).show()}
  private fun open(url:String){if(!Rules.https(url))return;runCatching{startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(url)))}.onFailure{toast("Браузер недоступен")}}
  private fun render(){
@@ -371,7 +371,7 @@ class MainActivity:AppCompatActivity(){
    if(token!=generation||Thread.currentThread().isInterrupted)return@submit
    var notice="";var next:String?=null;var actualProvider=""
    val res=runCatching{
-    if(t=="library"){val list=when(col){"local"->dao.local();"folder"->{val tree=savedFolder();if(tree!=null&&LocalFolderCatalog.canRead(applicationContext,tree))dao.folder(tree.toString())else emptyList()};"favorites"->dao.favorites();"history"->dao.history();"downloads"->dao.local().filter{it.id.startsWith("download:")};else->dao.items(col.removePrefix("list:"))};list.filter{q.isBlank()||it.title.contains(q,true)||it.artist.contains(q,true)}}
+    if(t=="library"){val list=when(col){"local"->dao.local();"folder"->{val tree=savedFolder();if(tree!=null&&LocalFolderCatalog.canRead(applicationContext,tree))dao.folder(tree.toString())else emptyList()};"favorites"->dao.favorites();"history"->dao.history();"downloads"->dao.local().filter{it.id.startsWith("download:")};else->dao.items(col.removePrefix("list:"))};OfflineArtwork.restoreEmbedded(applicationContext,list.filter{q.isBlank()||it.title.contains(q,true)||it.artist.contains(q,true)},dao)}
     else {val result=Catalog.search(applicationContext,t,q,cat,selectedProvider,force,language=language);notice=result.notice;next=result.next;actualProvider=result.provider;catalogRows(result.rows,artist)}
    }
    ui.post{
@@ -379,7 +379,7 @@ class MainActivity:AppCompatActivity(){
     pageBusy=false
     res.onSuccess{rows->
      displayed=rows;nextCursor=next;pageProvider=actualProvider;catalogNotice=notice
-     showStatus(if(rows.isEmpty()&&next==null)emptyMessage(t,col,q) else "")
+     showStatus(if(notice.contains("сохранённый каталог"))notice else if(rows.isEmpty()&&next==null)emptyMessage(t,col,q) else "",if(notice.contains("сохранённый каталог"))({load(true)})else null)
      showRows(token)
     }.onFailure{error->
      catalogNotice=Catalog.describe(error);displayed=emptyList();adapter?.submitList(emptyList())
