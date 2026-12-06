@@ -70,6 +70,16 @@ internal static class SelfTest
             Check(Artwork.Allowed("https://z3.fm/images/cover.jpg").Length>0&&Artwork.Allowed("https://example.com/cover.jpg")==""&&Artwork.Allowed("https://z3.fm/images/cover.jpg?key=secret")=="","Artwork URL allowlist");
             var uk=Providers.Parse("UKRtone","""<main><div><a href="/123-example/"><span>Test artist</span><span>Test song</span></a><span>3:21</span></div></main>""",new Uri("https://ukrtone.com/ukrainska-muzyka/"));
             Check(uk.Count==1&&uk[0].Artist=="Test artist","UKRtone fixture");
+            foreach(var (source,page,cover) in new[]{
+                ("Z3.FM","https://z3.fm/song/123","https://z3.fm/images/cover.jpg"),
+                ("Зайцев.NET","https://zaycev.net/pages/1/123.shtml","https://cdnimg.zaycev.net/cover.jpg"),
+                ("UKRtone","https://ukrtone.com/123-example/","https://ukrtone.com/cover.jpg"),
+                ("Музпортал","https://muzportal.net/ru/123-fixture.html","https://muzportal.net/cover.jpg")}){
+                var song=new Track("cover-fixture","Test song","Test artist",source,page);
+                var html="<meta property='og:title' content='Test artist - Test song'><meta property='og:image' content='"+cover+"'>";
+                Check(Providers.ExactPageArtwork(song,html,new Uri(page))==cover,"Exact recording cover "+source);
+                Check(Providers.ExactPageArtwork(song with{Title="Wrong recording"},html,new Uri(page))=="","Reject unrelated cover "+source);
+            }
             Check(!Radio.PublicAddress(System.Net.IPAddress.Parse("127.0.0.1"))&&!Radio.PublicAddress(System.Net.IPAddress.Parse("192.168.1.1"))&&!Radio.PublicAddress(System.Net.IPAddress.Parse("::1")),"Radio rejects private IP");
             Check(Radio.PublicAddress(System.Net.IPAddress.Parse("8.8.8.8")),"Public IPv4");
             var bytes=new byte[]{0,1,2,3,4,5,6,7};
@@ -178,6 +188,9 @@ internal static class SelfTest
                 // Store a deterministic local cover, then read the file without any URL.
                 var pixels=new byte[]{20,140,200,255,40,120,190,255,60,100,180,255,80,80,170,255};
                 var image=System.Windows.Media.Imaging.BitmapSource.Create(2,2,96,96,System.Windows.Media.PixelFormats.Bgra32,null,pixels,8);
+                image.Freeze();
+                Check(DownloadTags.Apply(mp3,metadata,CancellationToken.None,_=>System.Threading.Tasks.Task.FromResult("https://z3.fm/images/cover.jpg"),(url,_)=>System.Threading.Tasks.Task.FromResult<System.Windows.Media.Imaging.BitmapSource?>(url.Length>0?image:null)).GetAwaiter().GetResult(),"Embed cover from alternate artwork");
+                using(var embedded=TagLib.File.Create(mp3))Check(embedded.Tag.Pictures.Length==1&&embedded.Tag.Pictures[0].MimeType=="image/jpeg","Fallback JPEG embedded");
                 var encoder=new System.Windows.Media.Imaging.PngBitmapEncoder();encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(image));
                 using var coverBytes=new MemoryStream();encoder.Save(coverBytes);
                 using(var file=TagLib.File.Create(mp3)){file.Tag.Pictures=new TagLib.IPicture[]{new TagLib.Picture(new TagLib.ByteVector(coverBytes.ToArray())){MimeType="image/png",Type=TagLib.PictureType.FrontCover}};file.Save();}
