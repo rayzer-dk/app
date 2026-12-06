@@ -129,12 +129,15 @@ Rnnyp58XRStJ
     private static string TextField(JsonElement e,string key)=>e.TryGetProperty(key,out var v)&&v.ValueKind is not JsonValueKind.Null and not JsonValueKind.Undefined?v.ToString():"";
     private static bool FalseField(JsonElement e,string key)=>e.TryGetProperty(key,out var v)&&v.ValueKind==JsonValueKind.False;
 
-    private async Task<HttpResponseMessage> Send(string source,Uri start,bool media,CancellationToken ct,HttpMethod? method=null,string? body=null,Uri? referer=null,bool range=false,long offset=0)
+    private async Task<HttpResponseMessage> Send(string source,Uri start,bool media,CancellationToken ct,HttpMethod? method=null,string? body=null,Uri? referer=null,bool range=false,long offset=0,HttpClient? siteSession=null)
     {
         var current=start;var seen=new HashSet<string>();
-        for(int i=0;i<6;i++)
+        var z3Id=source=="Z3.FM"&&media?Z3RouteId(start):null;
+        var z3Download=z3Id!=null&&start.Query.Length==0;
+        for(int i=0;i<(source=="Z3.FM"?4:6);i++)
         {
             if(!Host(source,current,media)||(media&&!MediaRoute(source,current))||!seen.Add(current.AbsoluteUri))throw new IOException("Недопустимый адрес или перенаправление");
+            if(z3Id!=null&&current.Host!="dll.z3.fm"&&(Z3RouteId(current)!=z3Id||z3Download&&current.Query.Length!=0))throw new IOException("Z3.FM: перенаправление на другую композицию или операцию");
             using var req=new HttpRequestMessage(method??HttpMethod.Get,current);
             // OkHttp on Android negotiates HTTP/2 through ALPN. Use the same
             // standard negotiation in Windows, without changing client identity
@@ -147,7 +150,8 @@ Rnnyp58XRStJ
             if(range)req.Headers.Range=new RangeHeaderValue(offset,null);
             if(body!=null){req.Content=new StringContent(body,System.Text.Encoding.UTF8,"application/json");req.Headers.TryAddWithoutValidation("Origin","https://zaycev.net");}
             if(media)req.Headers.AcceptEncoding.ParseAdd("identity");
-            var res=await (media&&source=="Z3.FM"&&current.Host=="dll.z3.fm"?Z3Cdn.Value:media?mediaHttp:http).SendAsync(req,HttpCompletionOption.ResponseHeadersRead,ct).ConfigureAwait(false);
+            var transport=media&&source=="Z3.FM"&&current.Host=="dll.z3.fm"?Z3Cdn.Value:source=="Z3.FM"&&siteSession!=null&&Host(source,current)?siteSession:media?mediaHttp:http;
+            var res=await transport.SendAsync(req,HttpCompletionOption.ResponseHeadersRead,ct).ConfigureAwait(false);
             if((int)res.StatusCode is 301 or 302 or 303 or 307 or 308)
             {
                 var next=res.Headers.Location;res.Dispose();
@@ -165,10 +169,10 @@ Rnnyp58XRStJ
         query=query.Trim();if(query.Length>120)query=query[..120];
         return new Uri((query.Length==0?"https://z3.fm/?sort=views":"https://z3.fm/mp3/search?keywords="+Uri.EscapeDataString(query))+(page>1?"&page="+page:""));
     }
-    private async Task<(string,Uri)> GetText(string source,Uri uri,CancellationToken ct,HttpMethod? method=null,string? body=null,Uri? referer=null)
+    private async Task<(string,Uri)> GetText(string source,Uri uri,CancellationToken ct,HttpMethod? method=null,string? body=null,Uri? referer=null,HttpClient? siteSession=null)
     {
         using var limit=CancellationTokenSource.CreateLinkedTokenSource(ct);limit.CancelAfter(TimeSpan.FromSeconds(source.StartsWith("Easy Apps",StringComparison.Ordinal)?25:15));
-        using var res=await Send(source,uri,false,limit.Token,method,body,referer);
+        using var res=await Send(source,uri,false,limit.Token,method,body,referer,siteSession:siteSession);
         if(source=="Z3.FM"&&res.Content.Headers.ContentType?.MediaType?.Contains("html",StringComparison.OrdinalIgnoreCase)!=true)
             throw new IOException("Z3.FM: сервер не предоставил HTML");
         using var input=await res.Content.ReadAsStreamAsync(limit.Token);
@@ -444,7 +448,63 @@ Rnnyp58XRStJ
             _=>u.Host=="labs.easyapps.kz"&&u.AbsolutePath.StartsWith("/apps/z3/",StringComparison.Ordinal)&&(u.AbsolutePath.EndsWith(".mp3",StringComparison.OrdinalIgnoreCase)||u.AbsolutePath=="/apps/z3/uk/stream.php")||u.Host=="eu.hitmotop.com"&&u.AbsolutePath.StartsWith("/get/music/",StringComparison.Ordinal)
         };
     }
-    private async Task<Uri> Resolve(Track t,bool download,CancellationToken ct)
+    private static string? Z3RouteId(Uri u)
+    {
+        if(!Host("Z3.FM",u)||!MediaRoute("Z3.FM",u))return null;
+        var match=Regex.Match(u.AbsolutePath,@"^//?download/([0-9]{1,14})/?$");
+        return match.Success?match.Groups[1].Value:null;
+    }
+    private static bool Z3DownloadControl(HtmlNode n)
+    {
+        var labels=new[]{"скачать","скачать mp3","скачати","завантажити","download","download mp3"};
+        var own=Clean(string.Join(" ",n.ChildNodes.Where(c=>c.NodeType==HtmlNodeType.Text).Select(c=>c.InnerText)));
+        return n.Attributes.Contains("download")||new[]{own,Attr(n,"aria-label"),Attr(n,"title")}.Any(x=>labels.Contains(Clean(x).ToLowerInvariant()))||
+            (n.Name is "a" or "button"||Attr(n,"role")=="button")&&labels.Contains(Text(n).ToLowerInvariant());
+    }
+    internal static (Uri? Route,bool Explicit,bool Original) InspectZ3Control(Track t,string html,Uri actual,bool download)
+    {
+        if(!Uri.TryCreate(t.Page,UriKind.Absolute,out var page)||!IsPage("Z3.FM",page)||!IsPage("Z3.FM",actual)||page.AbsolutePath.TrimEnd('/')!=actual.AbsolutePath.TrimEnd('/'))return (null,false,false);
+        var id=page.AbsolutePath.TrimEnd('/').Split('/').Last();
+        if(!Regex.IsMatch(id,@"^[0-9]{1,14}$"))return (null,false,false);
+        var doc=new HtmlDocument();doc.LoadHtml(html);var root=doc.DocumentNode;
+        var headings=Nodes(root,"//h1");var artist=headings.Length==1?headings[0]:null;
+        var titles=artist==null?Array.Empty<HtmlNode>():Nodes(root,"//h2").Where(n=>Same(t,Text(artist),Text(n))).ToArray();
+        var title=titles.Length==1?titles[0]:null;
+        var mobile=Nodes(root,"//a["+Cl("song-control-play")+" and @data-id and @data-artist and @data-title and @data-url]")
+            .Where(n=>Visible(n)&&Attr(n,"data-id")==id&&Same(t,Attr(n,"data-artist"),Attr(n,"data-title"))).ToArray();
+        var desktop=title==null?Array.Empty<HtmlNode>():Nodes(root,"//*[@id='SongView' and "+Cl("song-play")+" and @itemprop='audio' and @data-sid and @data-url]").Where(n=>Visible(n)&&Attr(n,"data-sid")==id).ToArray();
+        var widgets=mobile.Concat(desktop).ToArray();
+        var play=widgets.Length==1?Link(actual,Attr(widgets[0],"data-url"),"Z3.FM",true):null;
+        if(play!=null&&Z3RouteId(play)!=id)play=null;
+        if(!download)return (play==null?null:new UriBuilder(play){Query="play=on"}.Uri,false,false);
+        var allControls=Nodes(root,"//a|//button|//span|//div|//i").Where(n=>Visible(n)&&Z3DownloadControl(n)).ToArray();
+        var scopes=new List<HtmlNode>();
+        if(title!=null&&artist!=null)scopes.AddRange(title.Ancestors().Take(7).Where(n=>n.Name is not ("body" or "html" or "#document")&&Nodes(n,".//h1").SingleOrDefaultSafe()==artist&&Nodes(n,".//h2").SingleOrDefaultSafe()==title));
+        if(mobile.Length==1&&play!=null)scopes.AddRange(mobile[0].Ancestors().Take(5).Where(n=>n.Name is not ("body" or "html" or "#document")&&Nodes(n,".//*["+Cl("song-control-play")+" and @data-id]").All(e=>Attr(e,"data-id")==id)));
+        foreach(var scope in scopes.Distinct()){
+            var controls=Nodes(scope,".//a|.//button|.//span|.//div|.//i").Where(n=>Visible(n)&&Z3DownloadControl(n)).ToArray();
+            var routes=new List<Uri>();
+            foreach(var control in controls){
+                var ids=new[]{"data-id","data-sid","data-song-id"}.Select(a=>Attr(control,a)).Where(x=>x.Length>0).ToArray();
+                if(ids.Any(x=>x!=id))continue;
+                var attrs=new[]{"href","data-url","data-href","data-link","data-download"}.Select(a=>Attr(control,a)).ToArray();
+                var direct=attrs.Where(x=>x.Length>0).Select(x=>Link(actual,x,"Z3.FM",true)).OfType<Uri>().Where(u=>Z3RouteId(u)==id&&u.Query.Length==0).Distinct().ToArray();
+                routes.AddRange(direct);
+                // Only an actual, visible same-recording control can select the file mode.
+                if(direct.Length==0&&play!=null&&(ids.Length>0||controls.Length==1&&!Nodes(scope,".//a[@href]").Any(a=>Link(actual,Attr(a,"href"),"Z3.FM") is Uri u&&IsPage("Z3.FM",u)&&u.AbsolutePath.TrimEnd('/')!=page.AbsolutePath.TrimEnd('/')))&&attrs.All(x=>x.Length==0||x=="#"||x.Equals("javascript:void(0)",StringComparison.OrdinalIgnoreCase)||x.Equals("javascript:void(0);",StringComparison.OrdinalIgnoreCase)))
+                    routes.Add(new UriBuilder(play){Host="m.z3.fm",Query=""}.Uri);
+            }
+            var unique=routes.Distinct().ToArray();
+            if(unique.Length==1)return (unique[0],true,false);
+            if(unique.Length>1)return (null,true,false);
+        }
+        // Do not infer a downloadable file from a listening link.
+        return (null,allControls.Length>0,false);
+    }
+    private static HttpClient NewZ3DownloadSession()=>new(new SocketsHttpHandler{
+        AllowAutoRedirect=false,ConnectTimeout=TimeSpan.FromSeconds(6),UseCookies=true,CookieContainer=new CookieContainer(64,32,4096),AutomaticDecompression=DecompressionMethods.None
+    }){Timeout=Timeout.InfiniteTimeSpan};
+    private async Task<Uri> Resolve(Track t,bool download,CancellationToken ct,HttpClient? siteSession=null)
     {
         if(!Uri.TryCreate(t.Page,UriKind.Absolute,out var page)||!Host(t.Source,page))throw new IOException("Некорректная запись");
         if(t.Source.StartsWith("Easy Apps",StringComparison.Ordinal))
@@ -474,7 +534,7 @@ Rnnyp58XRStJ
             if(download)raw=reply.Trim();else{using var j=JsonDocument.Parse(reply);raw=TextField(j.RootElement,"url");}
             return Uri.TryCreate(raw,UriKind.Absolute,out var u)&&MediaRoute(t.Source,u)?u:throw new IOException("Неизвестный аудиоадрес");
         }
-        var (html,actual)=await GetText(t.Source,page,ct);
+        var (html,actual)=await GetText(t.Source,page,ct,siteSession:siteSession);
         if(actual.AbsolutePath.TrimEnd('/')!=page.AbsolutePath.TrimEnd('/'))throw new IOException("Получена другая композиция");
         var docPage=new HtmlDocument();docPage.LoadHtml(html);var root=docPage.DocumentNode;
         if(t.Source=="Музпортал")
@@ -484,15 +544,15 @@ Rnnyp58XRStJ
         }
         if(t.Source=="Z3.FM")
         {
-            var id=page.AbsolutePath.TrimEnd('/').Split('/').Last();
-            var candidates=Nodes(root,"//*[@data-url and (@data-id or @data-sid)]").Where(n=>Visible(n)&&(Attr(n,"data-id")==id||Attr(n,"data-sid")==id)&&((Same(t,Attr(n,"data-artist"),Attr(n,"data-title"))&&Attr(n,"class").Contains("song-control-play"))||(Attr(n,"id")=="SongView"&&Same(t,Text(root.SelectSingleNode("//h1")),Text(root.SelectSingleNode("//h2")))))).Select(n=>Link(actual,Attr(n,"data-url"),t.Source,true)).Where(u=>u!=null&&MediaRoute(t.Source,u)&&u.AbsolutePath.TrimEnd('/').Split('/').Last()==id).Distinct().ToArray();
-            if(candidates.Length!=1)throw new IOException("Не найден точный публичный плеер");
-            if(!download)return new UriBuilder(candidates[0]!){Query="play=on"}.Uri;
-            // Match the explicit public download action of Android; the server must offer an attachment.
-            var links=Nodes(root,"//a[@href]").Where(n=>Visible(n)&&(n.Attributes.Contains("download")||new[]{"скачать","скачать mp3","download"}.Contains(Text(n).ToLowerInvariant()))).Select(n=>Link(actual,Attr(n,"href"),t.Source,true)).Where(u=>u!=null&&MediaRoute(t.Source,u)&&u.Query==""&&u.AbsolutePath.TrimEnd('/').Split('/').Last()==id).Distinct().ToArray();
-            if(links.Length==1)return links[0]!;
-            if(links.Length>1)throw new IOException("Неоднозначная ссылка скачивания");
-            return new Uri("https://m.z3.fm//download/"+id);
+            var first=InspectZ3Control(t,html,actual,download);
+            if(first.Route!=null)return first.Route;
+            // Another published layout only after successful HTML without a recognized control.
+            // A 403, 429 or other access refusal is never retried at an alternate host.
+            if(download&&first.Explicit)throw new IOException("Z3.FM: ссылка скачивания не подтверждена");
+            var alternate=new UriBuilder(page){Host=page.Host=="m.z3.fm"?"z3.fm":"m.z3.fm"}.Uri;
+            var (other,otherActual)=await GetText(t.Source,alternate,ct,siteSession:siteSession).ConfigureAwait(false);
+            var second=InspectZ3Control(t,other,otherActual,download);
+            return second.Route??throw new IOException(download?"Z3.FM: нет подтверждённого файла скачивания":"Z3.FM: не найден точный публичный плеер");
         }
         var heading=root.SelectSingleNode("//h1")??throw new IOException("Нет названия песни");
         if(Norm(Text(heading))!=Norm(t.Artist+" "+t.Title))throw new IOException("Получена другая композиция");
@@ -566,10 +626,12 @@ Rnnyp58XRStJ
     {
         var userToken=ct;using var limit=CancellationTokenSource.CreateLinkedTokenSource(ct);limit.CancelAfter(TimeSpan.FromMinutes(3));ct=limit.Token;
         if(!SupportsDownload(t.Source))throw new IOException("Скачивание для этого источника не предусмотрено");
-        var u=await Resolve(t,true,ct);using var r=await Send(t.Source,u,true,ct,referer:MediaReferer(t),range:t.Source=="UKRtone");
-        if(!IsAudio(r,t.Source is "Z3.FM" or "UKRtone"))throw new IOException("Сервер не предоставил разрешённый аудиофайл");
+        using var session=t.Source=="Z3.FM"?NewZ3DownloadSession():null;
+        var u=await Resolve(t,true,ct,session);using var r=await Send(t.Source,u,true,ct,referer:MediaReferer(t),range:t.Source=="UKRtone",siteSession:session);
+        if(!IsAudio(r,t.Source=="UKRtone"||t.Source=="Z3.FM"&&u.AbsolutePath.StartsWith("//download/",StringComparison.Ordinal)))throw new IOException("Сервер не предоставил разрешённый аудиофайл");
         var length=r.Content.Headers.ContentLength;
         if(length is <=0 or >MaxFile)throw new IOException("Недопустимый размер файла");
+        if(t.Source=="Z3.FM"&&(r.StatusCode!=HttpStatusCode.OK||r.Content.Headers.ContentRange!=null))throw new IOException("Z3.FM: источник вернул неполный файл");
         if(r.StatusCode==HttpStatusCode.PartialContent)
         {
             var range=r.Content.Headers.ContentRange;
