@@ -360,7 +360,7 @@ public sealed class MainWindow:Window
         if(t.Local&&File.Exists(t.LocalFile))Item("Показать в папке",()=>{try{System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe"){UseShellExecute=true,Arguments="/select,\""+t.LocalFile+"\""});}catch(Exception e){SetStatus(SafeError(e));}});
         return menu;
     }
-    private string ScrollKey()=>section+"|"+(section is "Каталог" or "Радио"?source+"|"+query+(section=="Радио"?"|"+library.RadioCountry+"|"+library.RadioLanguage+"|"+library.RadioGenre:""):playlistName);
+    private string ScrollKey()=>section+"|"+(section is "Каталог" or "Радио"?source+"|"+query+(section=="Радио"?"|"+library.RadioCountry+"|"+library.RadioLanguage+"|"+library.RadioGenre:""):section=="Плейлисты"?playlistName:"");
     private static T? Child<T>(DependencyObject root) where T:DependencyObject
     {
         for(int i=0;i<VisualTreeHelper.GetChildrenCount(root);i++){var node=VisualTreeHelper.GetChild(root,i);if(node is T match)return match;var nested=Child<T>(node);if(nested!=null)return nested;}return null;
@@ -396,7 +396,7 @@ public sealed class MainWindow:Window
             else rows=await providers.Catalog(selectedSource,q,requested,cts.Token,refresh,library.RadioCountry,library.RadioLanguage,library.RadioGenre);
             if(cts.IsCancellationRequested||exiting||catalogCancel!=cts)return;
             if(!more)catalog.Clear();
-            var known=catalog.Select(x=>x.Id).ToHashSet();var added=rows.Where(t=>known.Add(t.Id)).ToList();catalog.AddRange(added);page=requested;endOfCatalog=more&&added.Count==0&&failed==0;RefreshRows();
+            var known=catalog.Select(x=>x.Id).ToHashSet();var added=rows.Where(t=>known.Add(t.Id)).ToList();catalog.AddRange(added);page=requested;endOfCatalog=more&&added.Count==0&&failed==0&&q.Length==0;RefreshRows();
             if(pendingScrollKey==ScrollKey()&&scrollPositions.TryGetValue(pendingScrollKey,out var saved)){var view=list;Dispatcher.BeginInvoke(DispatcherPriority.Loaded,new Action(()=>{if(view!=null&&list==view){Child<ScrollViewer>(view)?.ScrollToVerticalOffset(saved.Offset);view.SelectedItem=catalog.FirstOrDefault(t=>t.Id==saved.Id);}}));}pendingScrollKey=null;
             SetStatus(catalog.Count+" композиций · "+selectedSource+(failed>0?" · недоступно источников: "+failed:"")+(q.Length>0&&selectedSource is "UKRtone" or "Зайцев.NET" or "Easy Apps UA" or "Музпортал" or Providers.AllSources?" · часть поиска по страницам каталога":""));
         }
@@ -601,7 +601,7 @@ public sealed class MainWindow:Window
         try{
             var rows=await Task.Run(()=>PlaylistFiles.Import(dialog.FileName));
             if(exiting)return;if(rows.Count==0){SetStatus("В плейлисте нет доступных локальных файлов");return;}
-            var name=Path.GetFileNameWithoutExtension(dialog.FileName);var original=name;int n=2;while(library.Playlists.ContainsKey(name))name=original+" ("+n++ +")";
+            var name=Path.GetFileNameWithoutExtension(dialog.FileName);var original=name;int n=2;while(library.Playlists.ContainsKey(name))name=original+" ("+(n++)+")";
             library.Playlists[name]=rows;playlistName=name;Persist();SelectSection("Плейлисты");SetStatus("Импортировано: "+rows.Count);
         }catch(Exception e){SetStatus(SafeError(e));}
     }
