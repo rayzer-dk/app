@@ -22,3 +22,15 @@ internal class PlaybackRecovery {
    if(code!=null)code in setOf(408,500,502,503,504) else network
  }
 }
+
+internal fun readableOffline(context:android.content.Context,t:Track):Boolean{
+ if(!t.local)return false
+ val uri=android.net.Uri.parse(t.uri)
+ return runCatching{
+  when(uri.scheme){
+   "content"->context.contentResolver.openFileDescriptor(uri,"r")?.use{it.statSize!=0L}?:false
+   "file"->uri.path?.let{java.io.File(it).isFile&&java.io.File(it).length()>0}?:false
+   else->false
+  }
+ }.getOrDefault(false)
+}
