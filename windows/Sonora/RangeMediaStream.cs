@@ -15,10 +15,14 @@ internal sealed class RangeMediaStream : Stream
     private readonly long length;
     private long position;
     private bool disposed;
+    private volatile bool readFailed;
+    private readonly long? expectedEnd;
+    internal bool ReadFailed=>readFailed;
     private RangeMediaStream(HttpResponseMessage r,Stream s,Func<long,CancellationToken,Task<HttpResponseMessage>> open,CancellationToken ct,bool seek)
     {
         response=r;inner=s;reopen=open;token=ct;
         var range=r.Content.Headers.ContentRange;
+        expectedEnd=seek?r.Content.Headers.ContentLength:null;
         length=seek&&r.StatusCode==HttpStatusCode.PartialContent&&range?.From==0&&range.Length is long total&&total>0&&range.To==total-1&&r.Content.Headers.ContentLength==total?total:-1;
     }
     internal static async Task<RangeMediaStream> Create(HttpResponseMessage r,Func<long,CancellationToken,Task<HttpResponseMessage>> open,CancellationToken ct,bool seek)
@@ -40,9 +44,10 @@ internal sealed class RangeMediaStream : Stream
         try
         {
             var n=inner.ReadAsync(buffer.AsMemory(offset,count),limit.Token).AsTask().GetAwaiter().GetResult();
-            position+=n;return n;
+            position+=n;if(n==0&&expectedEnd.HasValue&&position<expectedEnd.Value)readFailed=true;return n;
         }
         catch(OperationCanceledException)when(token.IsCancellationRequested){return 0;}
+        catch(Exception e)when(e is IOException or HttpRequestException or OperationCanceledException or ObjectDisposedException){if(!token.IsCancellationRequested)readFailed=true;return 0;}
     }
     public override long Seek(long offset,SeekOrigin origin)
     {
