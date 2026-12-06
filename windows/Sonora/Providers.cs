@@ -87,11 +87,11 @@ public sealed class Providers : IDisposable
         List<Track> rows;
         // Retry only transient transport failures for read-only catalog requests.
         // Explicit access refusals (403/429) never trigger a retry or alternate host.
-        try{rows=await FetchCatalog(source,query.Trim(),page,ct,country,language,genre).ConfigureAwait(false);}
+        try{rows=await Task.Run(()=>FetchCatalog(source,query.Trim(),page,ct,country,language,genre),ct).ConfigureAwait(false);}
         catch(Exception e)when(!ct.IsCancellationRequested&&(e is OperationCanceledException||QueueNavigation.Transient(e)))
         {
             await Task.Delay(TimeSpan.FromMilliseconds(750),ct).ConfigureAwait(false);
-            rows=await FetchCatalog(source,query.Trim(),page,ct,country,language,genre).ConfigureAwait(false);
+            rows=await Task.Run(()=>FetchCatalog(source,query.Trim(),page,ct,country,language,genre),ct).ConfigureAwait(false);
         }
         ct.ThrowIfCancellationRequested();
         lock(cacheLock){catalogCache[key]=(DateTime.UtcNow,new(rows));while(catalogCache.Count>24)catalogCache.Remove(catalogCache.MinBy(x=>x.Value.At).Key);}
