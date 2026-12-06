@@ -113,4 +113,28 @@ class ProviderPlaybackAcceptanceTest {
   assertTrue(saved!!.local)
   assertEquals(uri.toString(),saved.uri)
  }
+
+ @Test fun zaycevPublicMetadataKeepsPlaybackAndDownloadIndependent(){
+  val t=Track("zaycev:/pages/123/456.shtml","Fixture","Artist","","Зайцев.NET",sourcePage="https://zaycev.net/pages/123/456.shtml")
+  assertTrue(ZaycevPublicAudio.canCheck(t))
+  assertFalse(Rules.playable(t))
+  assertFalse(Rules.canSave(t))
+  val meta="""{"tracks":[{"id":456,"streaming":"sample-play-key","download":""}]}"""
+  assertEquals("sample-play-key",ZaycevPublicAudio.operationKey(meta,"456",false))
+  assertNull(ZaycevPublicAudio.operationKey(meta,"456",true))
+  assertNull(ZaycevPublicAudio.operationKey(meta,"457",false))
+  assertNull(ZaycevPublicAudio.operationKey(meta.replace("sample-play-key","invalid/key"),"456",false))
+  assertFalse(ZaycevPublicAudio.canCheck(t.copy(id="zaycev:/pages/123/457.shtml")))
+  assertNull(ZaycevPublicAudio.media("https://zaycev.cdn.zerocdn.com.evil.example/test.mp3"))
+  assertNotNull(ZaycevPublicAudio.media("https://zaycev.cdn.zerocdn.com/test.mp3"))
+ }
+ @Test fun zaycevExplicitDownloadProducesVerifiedOfflineFile(){
+  val c=InstrumentationRegistry.getInstrumentation().targetContext
+  val t=LiveNetworkRetry.dns{Catalog.search(c,"music","","all","zaycev",true)}.rows.firstOrNull{ZaycevPublicAudio.canCheck(it)}
+  assertNotNull("No public Zaycev recording",t)
+  val chosen=t!!
+  val uri=UkrToneDownload.save(c,chosen,false)
+  assertTrue(Downloads.verifyAudio(c,uri))
+  assertEquals(uri.toString(),Library.of(c).dao().track("download:"+chosen.id)?.uri)
+ }
 }
