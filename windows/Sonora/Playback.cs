@@ -15,6 +15,13 @@ public sealed class Playback : IDisposable
     private HttpResponseMessage? response;
     private CancellationTokenSource? active;
     public Playback(){Player=new MediaPlayer(vlc);}
+    public bool ApplyEqualizer(float[] bands,float preamp)
+    {
+        using var equalizer=new Equalizer();
+        equalizer.SetPreamp(Math.Clamp(preamp,-20,20));
+        for(uint i=0;i<equalizer.BandCount&&i<bands.Length;i++)equalizer.SetAmp(Math.Clamp(bands[i],-20,20),i);
+        return Player.SetEqualizer(equalizer);
+    }
     public async Task Start(Track track,Providers providers,CancellationToken ct)
     {
         Stop();
