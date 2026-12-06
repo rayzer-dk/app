@@ -295,7 +295,7 @@ Rnnyp58XRStJ
         Uri? Url(HtmlNode n)=>Link(actual,Attr(n,"href"),"Z3.FM");
         foreach(var a in Nodes(root,"//a[@href]").Where(n=>Song(Url(n))).Take(5000)){
             var page=Url(a)!;
-            foreach(var row in a.Ancestors().Take(10)){
+            foreach(var row in a.Ancestors().Take(10).OrderByDescending(n=>Regex.IsMatch(Attr(n,"class"),@"(^|\s)tracks-item(\s|$)"))){
                 if(!Visible(row)||Text(row).Length>1800)continue;
                 var links=Nodes(row,".//a[@href]");
                 var songs=links.Where(n=>Song(Url(n))).ToArray();
