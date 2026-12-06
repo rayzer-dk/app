@@ -21,10 +21,10 @@ internal static class LiveTest
             foreach(var source in Providers.Names)
             {
                 List<Track> rows;
-                using var limit=new CancellationTokenSource(TimeSpan.FromSeconds(160));
+                using var catalogLimit=new CancellationTokenSource(TimeSpan.FromSeconds(65));
                 try
                 {
-                    rows=await providers.Catalog(source,"",1,limit.Token,refresh:true);
+                    rows=await providers.Catalog(source,"",1,catalogLimit.Token,refresh:true);
                     if(rows.Count==0)throw new IOException("Empty catalog");
                     results.Add(source+" catalog PASS ("+rows.Count+")");
                 }
@@ -36,6 +36,7 @@ internal static class LiveTest
                     {
                         try
                         {
+                            using var limit=new CancellationTokenSource(TimeSpan.FromSeconds(75));
                             using var engine=new Playback(test:true);
                             await engine.Start(track,providers,limit.Token);
                             var until=DateTime.UtcNow.AddSeconds(12);
@@ -53,6 +54,7 @@ internal static class LiveTest
                     {
                         try
                         {
+                            using var limit=new CancellationTokenSource(TimeSpan.FromSeconds(190));
                             var file=await providers.Download(track,temp,new Progress<double>(),limit.Token);
                             if(new FileInfo(file).Length<=0)throw new IOException("Empty file");
                             using var vlc=new LibVLC("--no-video","--aout=dummy");
@@ -81,5 +83,5 @@ internal static class LiveTest
         }
         finally{if(Directory.Exists(temp))Directory.Delete(temp,true);}
     }
-    private static string Describe(Exception e)=>e is IOException&&e.Message.Length<200&&!e.Message.Contains("://",StringComparison.Ordinal)&&!e.Message.Contains("?",StringComparison.Ordinal)?e.Message:e.GetType().Name;
+    private static string Describe(Exception e)=>e is OperationCanceledException?"Истекло время ожидания":e is System.Net.Http.HttpRequestException h?(h.StatusCode is { } code?"HTTP "+(int)code:"Ошибка соединения: "+h.HttpRequestError):e is IOException&&e.Message.Length<200&&!e.Message.Contains("://",StringComparison.Ordinal)&&!e.Message.Contains("?",StringComparison.Ordinal)?e.Message:e.GetType().Name;
 }
