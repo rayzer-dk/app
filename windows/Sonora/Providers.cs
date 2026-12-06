@@ -318,7 +318,7 @@ public sealed class Providers : IDisposable
         Directory.CreateDirectory(folder);
         var name=Regex.Replace(t.Artist+" - "+t.Title,@"[<>:""/\\|?*\x00-\x1f]","_").Trim(' ','.');
         if(name.Length>100)name=name[..100];if(name.Length==0)name="Sonora";
-        var target=Path.Combine(folder,name+"-"+Guid.NewGuid().ToString("N")[..8]+".mp3");var tmp=target+".part";
+        var target=Path.Combine(folder,name+"-"+Guid.NewGuid().ToString("N")[..8]+".mp3");var tmp=target+".part.mp3";
         try
         {
             using var input=await r.Content.ReadAsStreamAsync(ct);
@@ -332,7 +332,8 @@ public sealed class Providers : IDisposable
                 while(true){n=await input.ReadAsync(buf,ct);if(n==0)break;total+=n;if(total>MaxFile)throw new IOException("Файл слишком большой");await output.WriteAsync(buf.AsMemory(0,n),ct);if(length>0){var percent=(int)(100L*total/length.Value);if(percent!=last){last=percent;progress.Report(percent);}}}
                 if(length.HasValue&&total!=length.Value)throw new IOException("Файл получен не полностью");
             }
-            File.Move(tmp,target);return target;
+            await DownloadTags.Apply(tmp,t,ct).ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();File.Move(tmp,target);return target;
         }
         finally{if(File.Exists(tmp))File.Delete(tmp);}
     }
