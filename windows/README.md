@@ -1,4 +1,4 @@
-# Sonora Desktop v0.1.5
+# Sonora Desktop v0.1.6
 
 Independent Windows branch based on the verified Sonora Android v0.9.2 source. Android is not modified.
 
@@ -22,6 +22,11 @@ Independent Windows branch based on the verified Sonora Android v0.9.2 source. A
 - Native tagged ReplayGain (track/album/off), output device selection and user EQ profiles. ReplayGain mode requires restart; untagged audio is not measured or normalized.
 - Optional Windows autostart, normal/tray/mini startup, system theme, compact catalog, context menu, queue reorder, active and favorite row markers, auto pagination, catalog scroll restoration, mini edge snap and wheel volume.
 - Last track and position are restored on demand, and reconnect attempts are bounded; this does not assert sample-accurate playback, all devices, or online recovery under every network condition.
+
+## v0.1.6 improvements
+- Skip unavailable tracks in every playback queue, including favorites and playlists. Prefer the existing downloaded copy of the exact recording. Deleted local files and permanent server refusals do not trigger retry loops. Temporary failures may reconnect twice. Failed recordings are skipped for the current queue session; if none remain, playback stops with a quiet status. Favorites are not deleted.
+- Detect truncated HTTP audio separately from normal completion. Retain the queue on restart, record history after playback starts, and show radio favorites separately.
+- Self-tests cover multiple unavailable tracks, shuffle/previous, all-unavailable stop, downloaded copies, permanent HTTP status classification, truncated audio and native playback after a missing file.
 
 ## Build
 Install .NET 10 SDK on Windows x64, then:
