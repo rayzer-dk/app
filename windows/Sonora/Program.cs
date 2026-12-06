@@ -215,8 +215,21 @@ internal static class SelfTest
             Check(peak>=11&&peak<=15,"FFT frequency band");
             Array.Clear(pcm);fft.Add(pcm,pcm.Length);Check(fft.Result.All(x=>x==0),"Silent PCM spectrum");
             LucideGlyph.ValidateAll();
-            var window=new MainWindow(smokeTest:true);window.SmokeTestViews();
-            File.WriteAllText(report,"PASS: grant separation, MP3 signature, Z3/UKRtone parsing, LibVLC local WAV playback, equalizer, main/mini window and themes, safe radio, HTTP range seeking, artwork URL validation, missing-track skip, offline fallback, all-unavailable stop interrupted-stream detection, Muzportal catalog, local M3U/M3U8 import/export, Lucide vectors, compact row templates and recursive local audio import and same-user Explorer IPC, ID3 Unicode round-trip, preservation, embedded offline artwork, PCM FFT and actual two-player overlap with local WAV."+Environment.NewLine);
+            using var perfProcess=System.Diagnostics.Process.GetCurrentProcess();
+            var perf=new List<string>();
+            var benchClock=System.Diagnostics.Stopwatch.StartNew();
+            foreach(var count in new[]{10,50,200}){
+                var html=string.Concat(Enumerable.Range(1,count).Select(i=>"<div class='song song-xl' data-play='"+i+"'><span class='song-artist'>Artist</span><a class='song-name' href='/song/"+i+"'>Song "+i+"</a><span>3:10</span></div>"));
+                var bytesBefore=GC.GetAllocatedBytesForCurrentThread();benchClock.Restart();
+                var parsed=Providers.Parse("Z3.FM",html,new Uri("https://z3.fm/?sort=views"));
+                benchClock.Stop();Check(parsed.Count==count,"Catalog benchmark row count "+count);
+                perf.Add($"Catalog parse {count}: {benchClock.Elapsed.TotalMilliseconds:F1} ms; allocated {(GC.GetAllocatedBytesForCurrentThread()-bytesBefore)/1024.0:F1} KiB");
+            }
+            var cpuStart=perfProcess.TotalProcessorTime;benchClock.Restart();
+            var window=new MainWindow(smokeTest:true);benchClock.Stop();perf.Add($"MainWindow constructor (warm native runtime, no network): {benchClock.Elapsed.TotalMilliseconds:F1} ms");
+            benchClock.Restart();window.SmokeTestViews();benchClock.Stop();perfProcess.Refresh();
+            perf.Add($"UI smoke scenarios: {benchClock.Elapsed.TotalMilliseconds:F1} ms; combined constructor+UI CPU {(perfProcess.TotalProcessorTime-cpuStart).TotalMilliseconds:F1} ms; process working set {perfProcess.WorkingSet64/1048576.0:F1} MiB; peak working set {perfProcess.PeakWorkingSet64/1048576.0:F1} MiB");
+            File.WriteAllText(report,"PASS: grant separation, MP3 signature, Z3/UKRtone parsing, LibVLC local WAV playback, equalizer, main/mini window and themes, safe radio, HTTP range seeking, artwork URL validation, missing-track skip, offline fallback, all-unavailable stop interrupted-stream detection, Muzportal catalog, local M3U/M3U8 import/export, Lucide vectors, compact row templates and recursive local audio import and same-user Explorer IPC, ID3 Unicode round-trip, preservation, embedded offline artwork, PCM FFT and actual two-player overlap with local WAV."+Environment.NewLine+string.Join(Environment.NewLine,perf)+Environment.NewLine);
             return 0;
         }
         catch(Exception e){File.WriteAllText(report,"FAIL: "+e.GetType().Name+" "+e.Message);return 1;}
