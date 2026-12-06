@@ -465,7 +465,8 @@ public sealed class MainWindow:Window
         Dispatcher.BeginInvoke(DispatcherPriority.Loaded,new Action(()=>{if(!exiting&&list==target){Child<ScrollViewer>(target)?.ScrollToVerticalOffset(offset);UpdateVisibleRows();}}));
     }
     private void SetStatus(string text){status=text;if(statusText!=null)statusText.Text=text;}
-    private void Persist(){try{library.Save();}catch(Exception e)when(e is IOException or UnauthorizedAccessException){SetStatus("Не удалось сохранить настройки");}}
+    private async Task PersistAsync(){try{await library.SaveAsync();}catch(Exception e)when(e is IOException or UnauthorizedAccessException){if(!exiting)SetStatus("Не удалось сохранить настройки");}}
+    private void Persist()=>_=PersistAsync();
     private async Task LoadCatalog(bool more,bool refresh=false)
     {
         if(exiting)return;
@@ -530,7 +531,7 @@ public sealed class MainWindow:Window
         if(rememberedAttempt!=attempt)
         {
             rememberedAttempt=attempt;library.LastTrack=current;library.LastPosition=Math.Max(0,audio.Player.Time);
-            try{library.Remember(current);}catch(Exception e)when(e is IOException or UnauthorizedAccessException){SetStatus("Не удалось сохранить историю");}
+            try{library.Remember(current,save:false);Persist();}catch(Exception e)when(e is IOException or UnauthorizedAccessException){SetStatus("Не удалось сохранить историю");}
             if(section=="История"||section=="Очередь")RefreshRows();
         }
         UpdatePlayer();
@@ -696,7 +697,7 @@ public sealed class MainWindow:Window
         if(time!=null)time.Text=current?.Source==Radio.Source?"Эфир":mini?Time(audio.Player.Time):Time(audio.Player.Time)+" / "+Time(audio.Player.Length);
         var title=current==null?"Sonora":("Sonora · "+current.Title)[..Math.Min(63,("Sonora · "+current.Title).Length)];if(trayTitle!=title){tray.Text=title;trayTitle=title;}
     }
-    private void Favorite(Track t){try{library.Toggle(t);if(section is "Избранное" or "Избранное радио")RefreshRows();UpdatePlayer();UpdateVisibleRows();SetStatus(library.IsFavorite(t)?"Добавлено в избранное":"Удалено из избранного");}catch(Exception e){SetStatus(SafeError(e));}}
+    private void Favorite(Track t){try{library.Toggle(t,save:false);Persist();if(section is "Избранное" or "Избранное радио")RefreshRows();UpdatePlayer();UpdateVisibleRows();SetStatus(library.IsFavorite(t)?"Добавлено в избранное":"Удалено из избранного");}catch(Exception e){SetStatus(SafeError(e));}}
     private void Download(Track t)
     {
         if(exiting||t.Local)return;
@@ -768,7 +769,7 @@ public sealed class MainWindow:Window
             var progress=new Progress<double>(p=>{if(exiting||!activeDownloads.TryGetValue(t.Id,out var current)||current!=job)return;var percent=Math.Clamp((int)p,-1,100);if(percent==job.Percent)return;job.Percent=percent;if(!downloadUiTimer.IsEnabled)downloadUiTimer.Start();});
             var path=await providers.Download(t,library.DownloadFolder,progress,job.Cancel.Token);
             // Record completed files even when closing the window.
-            library.AddLocal(path,t);
+            library.AddLocal(path,t,save:false);await PersistAsync();
             RememberDownload(t,"Сохранено");if(!exiting){SetStatus("Сохранено: "+t.Title);NotifyDownload("Скачано",t.Title);if(section=="Загрузки")RefreshRows();}
         }
         catch(OperationCanceledException){RememberDownload(t,job.Cancel.IsCancellationRequested?"Отменено":"Истекло время ожидания");if(!exiting){SetStatus("Загрузка не завершена: "+t.Title);if(!job.Cancel.IsCancellationRequested)NotifyDownload("Не скачано",t.Title+" · истекло время ожидания");}}
@@ -1085,6 +1086,7 @@ public sealed class MainWindow:Window
         var h=new System.Windows.Interop.WindowInteropHelper(this).Handle;foreach(var id in registeredKeys)UnregisterHotKey(h,id);registeredKeys.Clear();hotkeySource?.RemoveHook(HotkeyMessage);
         Persist();try{mediaControls?.Dispose();}catch(System.Runtime.InteropServices.COMException){}mediaControls=null;tray.Visible=false;tray.Dispose();trayIcon?.Dispose();Hide();
         await Task.WhenAll(downloads);
+        await PersistAsync();
         await playbackGate.WaitAsync();
         try{await Task.Run(audio.Dispose);playCancel?.Dispose();providers.Dispose();}
         finally{playbackGate.Release();Close();Application.Current.Shutdown();}
