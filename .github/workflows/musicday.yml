@@ -140,7 +140,18 @@ jobs:
       - name: Verify bundled synthetic playback fixtures
         run: sha256sum -c tests/musicday-fixtures.sha256
       - name: Resolve Android test dependencies before starting emulator
-        run: gradle --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest
+        shell: bash
+        run: |
+          set -o pipefail
+          # Use the restored Gradle cache first. Do not retry compilation errors.
+          if gradle --offline --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest; then exit 0; fi
+          if gradle --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest 2>&1 | tee dependency-resolution.txt; then exit 0; fi
+          if grep -Eq "429 from server|Too Many Requests|HTTP 429" dependency-resolution.txt; then
+            sleep 35
+            gradle --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest
+          else
+            exit 1
+          fi
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
