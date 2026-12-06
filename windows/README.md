@@ -1,0 +1,27 @@
+# Sonora Desktop v0.1.0
+
+Independent Windows branch based on the verified Sonora Android v0.9.2 source. Android is not modified.
+
+## Stack
+.NET 10 LTS, C# / WPF, LibVLCSharp 3.10.2, VideoLAN.LibVLC.Windows 3.0.24, HtmlAgilityPack 1.13.1. The native audio engine is bundled with a self-contained win-x64 publish. No WebView or browser window.
+
+## First preview
+- Dark/light theme, catalog selector, virtualized song list, search and pagination.
+- Z3.FM, Zaycev.NET, UKRtone, Easy Apps RU and UA public catalog adapters ported from Android. Only server-authorized files can be saved. HTTP 401/403 remain access denials; no region spoofing, credentials, or TLS bypass.
+- Play/pause, queue, previous/next, shuffle, repeat, favorites, history, simple named playlists, local files.
+- Floating topmost mini-player and tray menu; close hides, Exit terminates.
+- Independent MP3 downloads with progress, cancellation, MIME/MP3/length checks, temporary-file cleanup and duplicate checking.
+- Offline library and preferences are stored at %LOCALAPPDATA%\Sonora\library.json; default download folder is Music\Sonora. Uninstall does not remove these files.
+- Only a local/seekable media stream supports seeking in this first preview. Network streams are sequential; range seeking and additional Android providers (Muzportal, radio, others) are planned after validation. Search is server-side for Z3 and Easy Apps RU, local filtering of loaded pages for other sources.
+- Windows-specific live playback/download, tray and device tests are required before calling the preview fully working.
+
+## Build
+Install .NET 10 SDK on Windows x64, then:
+`dotnet publish windows/Sonora/Sonora.csproj -c Release -r win-x64 --self-contained true -o windows/publish`
+
+Run Sonora.exe from the publish folder. Keep the LibVLC native libraries and plugins next to the executable. The portable ZIP contains the whole folder; the optional Inno Setup installer packages the same files.
+
+## Verification
+`Sonora.exe --self-test C:\Temp\sonora-test.txt` verifies synthetic catalog parsing, grants, MP3 signatures and actual local WAV playback through LibVLC. It does not claim successful network playback. CI publishes an unsigned preview; SmartScreen may show a warning.
+
+Versions use exactly three single-digit components: 0.1.0, 0.1.1 ... 0.1.9, 0.2.0.
