@@ -49,7 +49,7 @@ internal static class LiveTest
                         }
                         catch(Exception e){results.Add(source+" playback attempt "+Describe(e));}
                     }
-                    if(!saved&&source!=Radio.Source)
+                    if(!saved&&Providers.SupportsDownload(source))
                     {
                         try
                         {
@@ -69,11 +69,12 @@ internal static class LiveTest
                         }
                         catch(Exception e){results.Add(source+" download attempt "+Describe(e));}
                     }
-                    if(played&&(saved||source==Radio.Source))break;
+                    if(played&&(saved||!Providers.SupportsDownload(source)))break;
                 }
                 results.Add(source+" playback "+(played?"PASS":"FAIL"));
-                if(source!=Radio.Source)results.Add(source+" authorized download "+(saved?"PASS":"FAIL"));
-                failed|=!played||(source!=Radio.Source&&!saved);
+                if(Providers.SupportsDownload(source))results.Add(source+" authorized download "+(saved?"PASS":"FAIL"));
+                if(!Providers.SupportsDownload(source))results.Add(source+" download not offered by source");
+                failed|=!played||(Providers.SupportsDownload(source)&&!saved);
                 File.WriteAllLines(report,results);
             }
             return failed?1:0;
