@@ -60,6 +60,18 @@ jobs:
           Pop-Location
           if (-not (Test-Path windows/publish/Sonora.exe)) { throw 'Executable not found' }
           if (-not (Get-ChildItem windows/publish -Recurse -Filter libvlc.dll)) { throw 'Native VLC runtime missing' }
+      - name: Remove unused architecture-specific native binaries
+        shell: pwsh
+        run: |
+          $root=Join-Path $pwd 'windows/publish'
+          $before=(Get-ChildItem $root -Recurse -File | Measure-Object Length -Sum).Sum
+          foreach ($relative in @('libvlc/win-x86','libvlc/win-arm64','runtimes/win-x86','runtimes/win-arm64')) {
+            $candidate=Join-Path $root $relative
+            if (Test-Path -LiteralPath $candidate) { Remove-Item -LiteralPath $candidate -Recurse -Force }
+          }
+          $after=(Get-ChildItem $root -Recurse -File | Measure-Object Length -Sum).Sum
+          Write-Host "Publish bytes before: $before; after: $after"
+          if (-not (Get-ChildItem $root -Recurse -Filter libvlc.dll)) { throw 'Native x64 audio runtime missing' }
       - name: Verify native playback, catalog contracts and UI smoke tests
         shell: pwsh
         run: |
