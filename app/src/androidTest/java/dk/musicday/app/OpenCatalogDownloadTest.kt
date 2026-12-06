@@ -15,11 +15,12 @@ class OpenCatalogDownloadTest {
  @Test fun openverseCatalogFile(){verify("openverse","Openverse")}
  @Test fun commonsCatalogFile(){verify("commons","Wikimedia Commons")}
  @Test fun archiveCatalogFile(){verify("archive","Internet Archive")}
+ @Test fun audiusCatalogFile(){verify("audius","Audius")}
  private fun verify(provider:String,source:String){
   val c=InstrumentationRegistry.getInstrumentation().targetContext
   val dao=Library.of(c).dao()
   val rows=LiveNetworkRetry.dns{Catalog.search(c,"music","piano","all",provider,true)}.rows
-  val candidates=rows.filter{it.source==source&&Rules.canSave(it)&&Rules.archiveAudioName(it.uri)}.take(3)
+  val candidates=rows.filter{it.source==source&&Rules.canSave(it)&&(source=="Audius"||Rules.archiveAudioName(it.uri))}.take(3)
   assertTrue("No eligible file in "+source,candidates.isNotEmpty())
   val dm=c.getSystemService(DownloadManager::class.java)
   val diagnostics=mutableListOf<String>()
@@ -27,7 +28,7 @@ class OpenCatalogDownloadTest {
    if(dao.track(LibraryLinks.offlineId(track.id))?.local==true)continue
    var id:Long?=null
    try{
-    val requestId=Downloads.enqueue(c,track,false);id=requestId
+    val requestId=Downloads.enqueue(c,if(source=="Audius")Catalog.refreshAudiusDownload(c,track) else track,false);id=requestId
     val end=SystemClock.elapsedRealtime()+35_000
     while(SystemClock.elapsedRealtime()<end){
      val status=dm.query(DownloadManager.Query().setFilterById(requestId)).use{cur->
