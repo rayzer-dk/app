@@ -27,12 +27,13 @@ internal object UkrToneCatalog {
    Rules.archiveAudioName(it.encodedPath)&&s.length<=4096
  }
  private fun download(s:String):HttpUrl?=audio(s)?:safe(s)?.takeIf{it.encodedPath=="/index.php"&&it.querySize==2&&it.queryParameterNames==setOf("do","id")&&it.queryParameter("do")=="download"&&it.queryParameter("id")?.matches(Regex("[0-9]{1,12}"))==true}
- fun playable(t:Track)=t.source=="UKRtone"&&t.playbackBasis==BASIS&&trackPage(t.sourcePage)!=null&&audio(t.uri)!=null
+ internal fun playRoute(s:String):HttpUrl?=download(s)
+ fun playable(t:Track)=t.source=="UKRtone"&&t.playbackBasis==BASIS&&trackPage(t.sourcePage)!=null&&playRoute(t.uri)!=null
  fun downloadable(t:Track)=t.source=="UKRtone"&&t.playbackBasis==BASIS&&trackPage(t.sourcePage)!=null&&download(t.downloadUrl)!=null
  private val time=Regex("(?<![0-9])[0-9]{1,3}:[0-5][0-9](?![0-9])")
  private fun clean(s:String)=s.trim().replace(Regex("\\s+")," ").take(300)
  private fun pair(text:String):Pair<String,String>?{
-  val p=clean(text).split(Regex("\\s+[-–—]\\s+"),limit=2)
+  val p=clean(text).split(Regex("\\s*[-–—]\\s+|\\s+[-–—]\\s*"),limit=2)
   return p.takeIf{it.size==2&&it.all{v->v.isNotBlank()}}?.let{it[0] to it[1]}
  }
  private fun catalogUrl(mode:String,page:Int):String{
@@ -110,7 +111,13 @@ internal object UkrToneCatalog {
   val custom=scope.select("button,a,[role=button]").filter{e->
    visible(e)&&!preview(e)&&!e.hasAttr("download")&&sequenceOf(e.text(),e.attr("aria-label"),e.attr("title")).any{clean(it).lowercase(java.util.Locale.ROOT) in labels}
   }.flatMap{e->listOf("href","data-src","data-url","data-audio","data-mp3","data-file").mapNotNull{audio(e.absUrl(it))}}
-  val stream=(standard+custom).distinct().singleOrNull()
+  // Actual UKRtone HAR: the exact song's custom player carries
+  // data-audio-src and a separate visible toggle. Its public route may
+  // be identical to the download link, but the toggle grants playback.
+  val observed=scope.select(".track-player-box[data-audio-src]").filter{box->
+   visible(box)&&!preview(box)&&box.select("button.track-player-toggle").any{visible(it)&&!preview(it)}
+  }.mapNotNull{playRoute(it.absUrl("data-audio-src"))}
+  val stream=(standard+custom+observed).distinct().singleOrNull()
   val downloadable=scope.select("a[href]").filter{a->visible(a)&&(a.hasAttr("download")||sequenceOf(a.text(),a.attr("aria-label"),a.attr("title")).any{clean(it).lowercase() in setOf("скачати","завантажити","скачать","download")})}
    .mapNotNull{download(it.absUrl("href"))}.distinct().singleOrNull()
   if(stream==null&&downloadable==null)return null
@@ -119,6 +126,22 @@ internal object UkrToneCatalog {
  fun resolve(t:Track):Track?{
   val url=trackPage(t.sourcePage)?:return null
   return html(url){markup,actual->resolvePage(t,markup,actual)}
+ }
+ /** Resolve the exact public player route at playback time. Redirects
+  * are limited to the hosts observed in the public browser trace. */
+ fun resolvePlayback(raw:String):HttpUrl {
+  val target=playRoute(raw)?:throw IOException("UKRtone: неверная ссылка")
+  val req=Request.Builder().url(target).header("Range","bytes=0-63")
+   .header("Accept","audio/mpeg,application/octet-stream").header("User-Agent","Sonora (Android)").build()
+  return CatalogRedirect.execute(client,req,mediaHosts).use{r->
+   if(!r.isSuccessful)throw CatalogHttp(r.code,AudiusNetwork.retryAfter(r.header("Retry-After")))
+   val b=r.body?:throw IOException("UKRtone: пустой ответ")
+   val input=b.byteStream();val head=ByteArray(64);var n=0
+   while(n<head.size){val k=input.read(head,n,head.size-n);if(k<=0)break;n+=k}
+   if(!attachmentMp3(r.headers.values("Content-Type").joinToString(","),r.header("Content-Disposition"),head.copyOf(n)))
+    throw IOException("UKRtone: нет подтверждённого MP3")
+   audio(r.request.url.toString())?:throw IOException("UKRtone: неожиданный адрес аудио")
+  }
  }
  /** Accept a complete 206 range (observed in the browser) or a full 200.
   * A truncated range can never be registered as an offline song. */
