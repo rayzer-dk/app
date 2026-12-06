@@ -37,7 +37,7 @@ class ProviderPlaybackAcceptanceTest {
   val ins=InstrumentationRegistry.getInstrumentation()
   val c=ins.targetContext
   ActivityScenario.launch(MainActivity::class.java).use{
-   val rows=LiveNetworkRetry.dns{Catalog.search(c,"music","","all",provider,true)}.rows
+   val rows=LiveNetworkRetry.dns{Catalog.search(c,if(provider=="ukrtone")"" else "music","","all",provider,true)}.rows
    assertTrue("Empty catalog: "+source,rows.size>=5)
    val diagnostics=mutableListOf<String>()
    val track=rows.filter{it.source==source}.take(5).asSequence().mapNotNull{t->
@@ -94,6 +94,19 @@ class ProviderPlaybackAcceptanceTest {
   assertNotNull("No exact Z3 recording in catalog",t)
   val chosen=t!!
   val uri=Z3Download.save(c,chosen,false)
+  assertTrue(Downloads.verifyAudio(c,uri))
+  val saved=Library.of(c).dao().track("download:"+chosen.id)
+  assertNotNull(saved)
+  assertTrue(saved!!.local)
+  assertEquals(uri.toString(),saved.uri)
+ }
+
+ @Test fun ukrtonePublicAttachmentProducesVerifiedOfflineFile(){
+  val c=InstrumentationRegistry.getInstrumentation().targetContext
+  val t=LiveNetworkRetry.dns{UkrToneCatalog.load("","all",null)}.tracks.firstOrNull()
+  assertNotNull("No UKRtone recording available in this region",t)
+  val chosen=t!!
+  val uri=UkrToneDownload.save(c,chosen,false)
   assertTrue(Downloads.verifyAudio(c,uri))
   val saved=Library.of(c).dao().track("download:"+chosen.id)
   assertNotNull(saved)
