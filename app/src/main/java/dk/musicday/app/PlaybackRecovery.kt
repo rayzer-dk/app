@@ -20,6 +20,8 @@ internal class PlaybackRecovery {
  companion object{
   fun temporary(code:Int?,network:Boolean):Boolean=
    if(code!=null)code in setOf(408,500,502,503,504) else network
+  fun nativeReadDelay(native:Boolean,attempt:Int,code:Int?,network:Boolean,retryAfterMs:Long?):Long?=
+   if(native&&attempt==1&&temporary(code,network)&&(retryAfterMs?:0L)<=1000L)maxOf(500L,retryAfterMs?:0L)else null
  }
 }
 
