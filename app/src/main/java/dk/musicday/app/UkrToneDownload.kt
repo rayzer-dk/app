@@ -32,7 +32,7 @@ internal object UkrToneDownload {
     else UkrToneCatalog.copyDownload(t,out){network(c,wifiOnly)}
    }
    val bytes=try{transfer()}catch(e:IOException){
-    if(t.source!="Зайцев.NET"||Thread.currentThread().isInterrupted||!DownloadRetry.temporary(e))throw e
+    if(Thread.currentThread().isInterrupted||!DownloadRetry.temporary(e))throw e
     // Restart from byte zero with a fresh download grant; never append a partial file.
     output.delete();network(c,wifiOnly);Thread.sleep(1000L);transfer()
    }
