@@ -1,0 +1,265 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Net;
+using System.Net.Http;
+using System.Net.Http.Json;
+using System.Net.Http.Headers;
+using System.Collections.Generic;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using System.Threading;
+using System.Threading.Tasks;
+using HtmlAgilityPack;
+
+namespace Sonora;
+public sealed class Providers : IDisposable
+{
+    public static readonly string[] Names={"Z3.FM","Зайцев.NET","UKRtone","Easy Apps RU","Easy Apps UA"};
+    private const int MaxText=2_000_000;
+    private const long MaxFile=64L*1024*1024;
+    private readonly HttpClient http=new(new SocketsHttpHandler{AllowAutoRedirect=false,ConnectTimeout=TimeSpan.FromSeconds(10),AutomaticDecompression=DecompressionMethods.None,UseCookies=false}){Timeout=Timeout.InfiniteTimeSpan};
+    private static bool Secure(Uri u)=>u.Scheme=="https"&&u.Port==443&&u.UserInfo.Length==0&&u.Fragment.Length==0&&u.AbsoluteUri.Length<=4096;
+    private static bool Host(string source,Uri u,bool media=false)=>Secure(u)&&source switch
+    {
+        "Z3.FM"=>u.Host is "z3.fm" or "m.z3.fm" or "www.z3.fm" || media&&u.Host=="dll.z3.fm",
+        "Зайцев.NET"=>u.Host is "zaycev.net" or "www.zaycev.net" or "ru.zaycev.net" || media&&(u.Host=="dl.zaycev.net"||Regex.IsMatch(u.Host,@"^zaycev\.[a-z0-9-]{1,63}\.zerocdn\.com$")),
+        "UKRtone"=>u.Host is "ukrtone.com" or "www.ukrtone.com" || media&&u.Host=="dlapi.ukrtone.com",
+        "Easy Apps RU" or "Easy Apps UA"=>u.Host=="labs.easyapps.kz"||media&&u.Host=="eu.hitmotop.com",
+        _=>false
+    };
+    private static Uri? Link(Uri b,string raw,string source,bool media=false)=>Uri.TryCreate(b,raw,out var u)&&Host(source,u,media)?u:null;
+    private static string Clean(string? v)=>Regex.Replace(HtmlEntity.DeEntitize(v??"").Trim(),@"\s+"," ");
+    private static string Norm(string? v)=>Regex.Replace(Clean(v).ToLowerInvariant(),@"[^\p{L}\p{N}]","");
+    private static HtmlNode[] Nodes(HtmlNode n,string xpath)=>n.SelectNodes(xpath)?.ToArray()??Array.Empty<HtmlNode>();
+    private static string Attr(HtmlNode n,string key)=>HtmlEntity.DeEntitize(n.GetAttributeValue(key,""));
+    private static string Text(HtmlNode? n)=>Clean(n?.InnerText);
+    private static string Cl(string name)=>"contains(concat(' ',normalize-space(@class),' '),' "+name+" ')";
+    private static bool Visible(HtmlNode n)=>n.AncestorsAndSelf().All(e=>!e.Attributes.Contains("hidden")&&!e.Attributes.Contains("disabled")&&Attr(e,"aria-hidden")!="true"&&!Attr(e,"style").Replace(" ","").Contains("display:none",StringComparison.OrdinalIgnoreCase));
+    private static bool Same(Track t,string artist,string title)=>Norm(t.Artist)==Norm(artist)&&Norm(t.Title)==Norm(title);
+    private static string TrackPath(string s)=>s switch{"Z3.FM"=>@"/song/\d+/?","Зайцев.NET"=>@"/pages/\d+/\d+\.shtml","UKRtone"=>@"/\d+-[^/]+/?",_=>"$^"};
+    private static bool IsPage(string source,Uri u)=>Host(source,u)&&u.Query.Length==0&&Regex.IsMatch(u.AbsolutePath,"^"+TrackPath(source)+"$");
+    private static string TextField(JsonElement e,string key)=>e.TryGetProperty(key,out var v)&&v.ValueKind is not JsonValueKind.Null and not JsonValueKind.Undefined?v.ToString():"";
+    private static bool FalseField(JsonElement e,string key)=>e.TryGetProperty(key,out var v)&&v.ValueKind==JsonValueKind.False;
+
+    private async Task<HttpResponseMessage> Send(string source,Uri start,bool media,CancellationToken ct,HttpMethod? method=null,string? body=null,Uri? referer=null,bool range=false)
+    {
+        var current=start;var seen=new HashSet<string>();
+        for(int i=0;i<6;i++)
+        {
+            if(!Host(source,current,media)||!seen.Add(current.AbsoluteUri))throw new IOException("Недопустимый адрес или перенаправление");
+            using var req=new HttpRequestMessage(method??HttpMethod.Get,current);
+            req.Headers.UserAgent.ParseAdd("Sonora/0.1.0 (Windows)");
+            req.Headers.Accept.ParseAdd(media?"audio/mpeg, application/octet-stream, */*":"*/*");
+            if(referer!=null)req.Headers.Referrer=referer;
+            if(range)req.Headers.Range=new RangeHeaderValue(0,null);
+            if(body!=null){req.Content=new StringContent(body,System.Text.Encoding.UTF8,"application/json");req.Headers.TryAddWithoutValidation("Origin","https://zaycev.net");}
+            var res=await http.SendAsync(req,HttpCompletionOption.ResponseHeadersRead,ct);
+            if((int)res.StatusCode is 301 or 302 or 303 or 307 or 308)
+            {
+                var next=res.Headers.Location;res.Dispose();
+                if(next==null||body!=null)throw new IOException("Неожиданное перенаправление");
+                current=next.IsAbsoluteUri?next:new Uri(current,next);continue;
+            }
+            if(!res.IsSuccessStatusCode){var code=(int)res.StatusCode;res.Dispose();throw new IOException("Источник вернул HTTP "+code);}
+            return res;
+        }
+        throw new IOException("Слишком много перенаправлений");
+    }
+    private async Task<(string,Uri)> GetText(string source,Uri uri,CancellationToken ct,HttpMethod? method=null,string? body=null,Uri? referer=null)
+    {
+        using var limit=CancellationTokenSource.CreateLinkedTokenSource(ct);limit.CancelAfter(TimeSpan.FromSeconds(45));
+        using var res=await Send(source,uri,false,limit.Token,method,body,referer);
+        using var input=await res.Content.ReadAsStreamAsync(limit.Token);
+        using var mem=new MemoryStream();var buf=new byte[16384];
+        while(true){int n=await input.ReadAsync(buf,limit.Token);if(n==0)break;if(mem.Length+n>MaxText)throw new IOException("Слишком большой ответ");mem.Write(buf,0,n);}
+        return (System.Text.Encoding.UTF8.GetString(mem.ToArray()).TrimStart('\uFEFF'),res.RequestMessage!.RequestUri!);
+    }
+    public async Task<List<Track>> Catalog(string source,string query,int page,CancellationToken ct)
+    {
+        if(page is <1 or >100)throw new IOException("Конец каталога");
+        query=query.Trim();
+        if(source.StartsWith("Easy Apps",StringComparison.Ordinal))
+        {
+            var uk=source.EndsWith("UA",StringComparison.Ordinal);
+            var u=new Uri("https://labs.easyapps.kz/apps/z3/"+(uk?$"uk/popular/page/{page}":query.Length==0?$"data/popular?page={page}":$"data/searchTracks/{Uri.EscapeDataString(query)}/page/{page}"));
+            var (json,_)=await GetText(source,u,ct);using var doc=JsonDocument.Parse(json);
+            return doc.RootElement.EnumerateArray().Take(500).Select(e=>new Track(source+":"+TextField(e,"id"),TextField(e,"title"),TextField(e,"singer"),source,u.AbsoluteUri,TextField(e,"duration"))).Where(t=>t.Title.Length>0&&t.Artist.Length>0&&(!uk||Matches(t,query))).DistinctBy(t=>t.Id).ToList();
+        }
+        var url=source switch
+        {
+            "Z3.FM"=>query.Length==0?$"https://z3.fm/?sort=views&page={page}":$"https://z3.fm/mp3/search?keywords={Uri.EscapeDataString(query)}&page={page}",
+            "Зайцев.NET"=>$"https://zaycev.net/popular/index.html?page={page}",
+            "UKRtone"=>"https://ukrtone.com/ukrainska-muzyka/"+(page==1?"":$"page/{page}/"),
+            _=>throw new IOException("Неизвестный источник")
+        };
+        var (html,actual)=await GetText(source,new Uri(url),ct);
+        return Parse(source,html,actual).Where(t=>source=="Z3.FM"||Matches(t,query)).ToList();
+    }
+    private static bool Matches(Track t,string q)=>q.Split(' ',StringSplitOptions.RemoveEmptyEntries).All(x=>(t.Title+" "+t.Artist).Contains(x,StringComparison.CurrentCultureIgnoreCase));
+    public static List<Track> Parse(string source,string html,Uri actual)
+    {
+        var doc=new HtmlDocument();doc.LoadHtml(html);var results=new List<Track>();
+        if(source=="Z3.FM")
+        {
+            foreach(var row in Nodes(doc.DocumentNode,"//*["+Cl("song")+" or "+Cl("tracks-item")+"]"))
+            {
+                var title=Text(row.SelectSingleNode(".//*["+Cl("song-name")+" or "+Cl("tracks-name")+" or "+Cl("tracks-title")+"]"));
+                var artist=Text(row.SelectSingleNode(".//*["+Cl("song-artist")+" or "+Cl("tracks-artist")+"]"));
+                var links=Nodes(row,".//a[@href]");
+                var p=links.Select(a=>Link(actual,Attr(a,"href"),source)).Where(u=>u!=null&&IsPage(source,u)).Distinct().SingleOrDefaultSafe();
+                if(p==null)
+                {
+                    var id=Nodes(row,".//*[@data-play]").Select(a=>Attr(a,"data-play")).Where(v=>Regex.IsMatch(v,@"^\d+$")).Distinct().SingleOrDefaultSafe();
+                    if(id!=null)p=new Uri(actual,"/song/"+id);
+                }
+                if(p!=null&&title.Length>0&&artist.Length>0)results.Add(new Track(source+":"+p.AbsolutePath,title,artist,source,p.AbsoluteUri,Regex.Match(Text(row),@"\b\d{1,3}:[0-5]\d\b").Value));
+            }
+        }
+        foreach(var a in Nodes(doc.DocumentNode,"//a[@href]").Take(5000))
+        {
+            var p=Link(actual,Attr(a,"href"),source);if(p==null||!IsPage(source,p))continue;
+            var row=a.Ancestors().Take(6).FirstOrDefault(n=>Text(n).Length<=1000&&Regex.IsMatch(Text(n),@"\b\d{1,3}:[0-5]\d\b")&&Nodes(n,".//a[@href]").Select(x=>Link(actual,Attr(x,"href"),source)).Where(u=>u!=null&&IsPage(source,u)).Select(u=>u!.AbsolutePath).Distinct().Count()==1);
+            if(row==null)continue;
+            var artist=Text(row.SelectSingleNode(".//*[@itemprop='byArtist' or "+Cl("song-artist")+" or "+Cl("track-artist")+" or "+Cl("artist-name")+"]"));
+            var title=source=="UKRtone"?Text(row.SelectSingleNode(".//*[@itemprop='name' or "+Cl("track-title")+" or "+Cl("song-title")+"]")):Text(a);
+            if(source=="UKRtone"&&(artist.Length==0||title.Length==0))
+            {
+                var labels=a.ChildNodes.Where(n=>n.NodeType==HtmlNodeType.Element).Select(Text).Where(x=>x.Length>0).Distinct().ToArray();
+                var pair=Regex.Split(Text(a),@"\s+[—–-]\s+",RegexOptions.None,TimeSpan.FromSeconds(1));
+                if(pair.Length==2){artist=pair[0];title=pair[1];}
+                else if(labels.Length==2){artist=labels[0];title=labels[1];}
+                else foreach(var img in Nodes(row,".//img[@alt]")){pair=Regex.Split(Attr(img,"alt"),@"\s+[—–-]\s+");if(pair.Length==2){artist=pair[0];title=pair[1];break;}}
+            }
+            if(artist.Length==0)artist=Nodes(row,".//a[@href]").Where(x=>x!=a).Select(x=>(n:x,u:Link(actual,Attr(x,"href"),source))).Where(x=>x.u!=null&&!IsPage(source,x.u)).Select(x=>Text(x.n)).FirstOrDefault(x=>x.Length>0)??"";
+            if(artist.Length==0||title.Length==0||artist==title)continue;
+            results.Add(new Track(source+":"+p.AbsolutePath,title,artist,source,p.AbsoluteUri,Regex.Match(Text(row),@"\b\d{1,3}:[0-5]\d\b").Value));
+        }
+        return results.DistinctBy(x=>x.Id).Take(200).ToList();
+    }
+    private static bool MediaRoute(string source,Uri u)
+    {
+        if(!Host(source,u,true))return false;
+        return source switch
+        {
+            "Z3.FM"=>u.Host=="dll.z3.fm"?u.AbsolutePath.EndsWith(".mp3",StringComparison.OrdinalIgnoreCase):Regex.IsMatch(u.AbsolutePath,@"^//?download/\d+/?$")&&(u.Query==""||u.Query=="?play=on"),
+            "UKRtone"=>u.AbsolutePath.EndsWith(".mp3",StringComparison.OrdinalIgnoreCase)&&u.Query==""||u.AbsolutePath=="/index.php"&&Regex.IsMatch(u.Query,@"^\?do=download&id=\d+$"),
+            "Зайцев.NET"=>u.Host=="dl.zaycev.net"||u.Host.EndsWith(".zerocdn.com",StringComparison.Ordinal),
+            _=>u.Host=="labs.easyapps.kz"&&u.AbsolutePath.StartsWith("/apps/z3/",StringComparison.Ordinal)&&(u.AbsolutePath.EndsWith(".mp3",StringComparison.OrdinalIgnoreCase)||u.AbsolutePath=="/apps/z3/uk/stream.php")||u.Host=="eu.hitmotop.com"&&u.AbsolutePath.StartsWith("/get/music/",StringComparison.Ordinal)
+        };
+    }
+    private async Task<Uri> Resolve(Track t,bool download,CancellationToken ct)
+    {
+        if(!Uri.TryCreate(t.Page,UriKind.Absolute,out var page)||!Host(t.Source,page))throw new IOException("Некорректная запись");
+        if(t.Source.StartsWith("Easy Apps",StringComparison.Ordinal))
+        {
+            var (json,_)=await GetText(t.Source,page,ct);using var doc=JsonDocument.Parse(json);
+            var entry=doc.RootElement.EnumerateArray().Where(e=>t.Id==t.Source+":"+TextField(e,"id")&&Same(t,TextField(e,"singer"),TextField(e,"title"))).ToArray();
+            if(entry.Length!=1)throw new IOException("Композиция не найдена в текущем каталоге");
+            var e=entry[0];var raw=TextField(e,"url");
+            if(download)
+            {
+                if(e.TryGetProperty("downloadAllowed",out var flag)&&flag.ValueKind!=JsonValueKind.True)throw new IOException("Скачивание не разрешено");
+                var explicitUrl=TextField(e,"downloadUrl");
+                if(explicitUrl.Length>0&&flag.ValueKind==JsonValueKind.True)raw=explicitUrl;
+                else if(!Uri.TryCreate(raw,UriKind.Absolute,out var f)||f.Host!="labs.easyapps.kz"||!Regex.IsMatch(f.AbsolutePath,@"^/apps/z3/(uk/stream\.php|data/[^/]+\.mp3)$")||!Regex.IsMatch(f.Query,@"^\?u=[^&]+$"))throw new IOException("Нет подтверждённого файла для скачивания");
+            }else if(FalseField(e,"playbackAllowed"))throw new IOException("Воспроизведение не разрешено");
+            return Uri.TryCreate(raw,UriKind.Absolute,out var u)&&MediaRoute(t.Source,u)?u:throw new IOException("Неизвестный аудиоадрес");
+        }
+        if(!IsPage(t.Source,page))throw new IOException("Неверная страница песни");
+        if(t.Source=="Зайцев.NET")
+        {
+            var id=page.AbsolutePath.Split('/').Last().Split('.')[0];
+            var (meta,_)=await GetText(t.Source,new Uri("https://zaycev.net/api/external/track/filezmeta"),ct,HttpMethod.Post,JsonSerializer.Serialize(new{trackIds=new[]{id},subscription=false}),page);
+            var key=OperationKey(meta,id,download);
+            if(key==null)throw new IOException(download?"Скачивание не разрешено":"Воспроизведение не разрешено");
+            var (reply,_2)=await GetText(t.Source,new Uri("https://zaycev.net/api/external/track/"+(download?"download/":"play/")+Uri.EscapeDataString(key)),ct,referer:page);
+            string raw;
+            if(download)raw=reply.Trim();else{using var j=JsonDocument.Parse(reply);raw=TextField(j.RootElement,"url");}
+            return Uri.TryCreate(raw,UriKind.Absolute,out var u)&&MediaRoute(t.Source,u)?u:throw new IOException("Неизвестный аудиоадрес");
+        }
+        var (html,actual)=await GetText(t.Source,page,ct);
+        if(actual.AbsolutePath.TrimEnd('/')!=page.AbsolutePath.TrimEnd('/'))throw new IOException("Получена другая композиция");
+        var docPage=new HtmlDocument();docPage.LoadHtml(html);var root=docPage.DocumentNode;
+        if(t.Source=="Z3.FM")
+        {
+            var id=page.AbsolutePath.TrimEnd('/').Split('/').Last();
+            var candidates=Nodes(root,"//*[@data-url and (@data-id or @data-sid)]").Where(n=>Visible(n)&&(Attr(n,"data-id")==id||Attr(n,"data-sid")==id)&&((Same(t,Attr(n,"data-artist"),Attr(n,"data-title"))&&Attr(n,"class").Contains("song-control-play"))||(Attr(n,"id")=="SongView"&&Same(t,Text(root.SelectSingleNode("//h1")),Text(root.SelectSingleNode("//h2")))))).Select(n=>Link(actual,Attr(n,"data-url"),t.Source,true)).Where(u=>u!=null&&MediaRoute(t.Source,u)&&u.AbsolutePath.TrimEnd('/').Split('/').Last()==id).Distinct().ToArray();
+            if(candidates.Length!=1)throw new IOException("Не найден точный публичный плеер");
+            if(!download)return new UriBuilder(candidates[0]!){Query="play=on"}.Uri;
+            // Match the explicit public download action of Android; the server must offer an attachment.
+            var links=Nodes(root,"//a[@href]").Where(n=>Visible(n)&&(n.Attributes.Contains("download")||new[]{"скачать","скачать mp3","download"}.Contains(Text(n).ToLowerInvariant()))).Select(n=>Link(actual,Attr(n,"href"),t.Source,true)).Where(u=>u!=null&&MediaRoute(t.Source,u)&&u.Query==""&&u.AbsolutePath.TrimEnd('/').Split('/').Last()==id).Distinct().ToArray();
+            if(links.Length==1)return links[0]!;
+            if(links.Length>1)throw new IOException("Неоднозначная ссылка скачивания");
+            return new Uri("https://m.z3.fm//download/"+id);
+        }
+        var heading=root.SelectSingleNode("//h1")??throw new IOException("Нет названия песни");
+        if(Norm(Text(heading))!=Norm(t.Artist+" "+t.Title))throw new IOException("Получена другая композиция");
+        var scope=heading.Ancestors().Take(7).Where(n=>n.Name is not "body" and not "html"&&Nodes(n,".//h1").Length==1).TakeWhile(n=>!Nodes(n,".//a[@href]").Any(a=>Link(actual,Attr(a,"href"),t.Source) is Uri u&&IsPage(t.Source,u)&&u.AbsolutePath.TrimEnd('/')!=page.AbsolutePath.TrimEnd('/'))).LastOrDefault()??throw new IOException("Нет области плеера");
+        var options=download?Nodes(scope,".//a[@href]").Where(n=>Visible(n)&&(n.Attributes.Contains("download")||new[]{"скачати","завантажити","скачать","download"}.Contains(Text(n).ToLowerInvariant()))).Select(n=>Attr(n,"href")):Nodes(scope,".//*[@data-audio-src and "+Cl("track-player-box")+"]").Where(n=>Visible(n)&&Nodes(n,".//button["+Cl("track-player-toggle")+"]").Any(Visible)).Select(n=>Attr(n,"data-audio-src")).Concat(Nodes(scope,".//audio[@controls and @src]|.//audio[@controls]/source[@src]").Where(Visible).Select(n=>Attr(n,"src")));
+        var valid=options.Select(x=>Link(actual,x,t.Source,true)).Where(u=>u!=null&&MediaRoute(t.Source,u)).Distinct().ToArray();
+        return valid.Length==1?valid[0]!:throw new IOException(download?"Нет разрешённого файла":"Нет доступного аудиопотока");
+    }
+    public static string? OperationKey(string json,string id,bool download)
+    {
+        using var doc=JsonDocument.Parse(json);
+        if(!doc.RootElement.TryGetProperty("tracks",out var tracks)||tracks.ValueKind!=JsonValueKind.Array)return null;
+        var rows=tracks.EnumerateArray().Where(e=>TextField(e,"id")==id).ToArray();
+        if(rows.Length!=1||!rows[0].TryGetProperty(download?"download":"streaming",out var v)||v.ValueKind!=JsonValueKind.String)return null;
+        var key=v.GetString();return key!=null&&Regex.IsMatch(key,@"^[A-Za-z0-9_-]{1,128}$")?key:null;
+    }
+    public async Task<HttpResponseMessage> OpenAudio(Track t,CancellationToken ct)
+    {
+        using var limit=CancellationTokenSource.CreateLinkedTokenSource(ct);limit.CancelAfter(TimeSpan.FromSeconds(60));
+        var uri=await Resolve(t,false,limit.Token);
+        var res=await Send(t.Source,uri,true,limit.Token,referer:new Uri(t.Page),range:true);
+        if(!IsAudio(res,false)){res.Dispose();throw new IOException("Источник не вернул аудио");}
+        return res;
+    }
+    private static bool IsAudio(HttpResponseMessage r,bool attachment)
+    {
+        var mime=r.Content.Headers.ContentType?.MediaType?.ToLowerInvariant()??"";
+        var file=r.Content.Headers.ContentDisposition?.DispositionType=="attachment";
+        return (!attachment||file)&&(mime is "audio/mpeg" or "audio/mp3" or "audio/x-mp3" or "application/octet-stream"||file&&(mime is "" or "application/force-download" or "application/download" or "application/x-download" or "audio/mpeg3"));
+    }
+    public static bool Mp3(byte[] a)=>a.Length>=10&&a[0]==73&&a[1]==68&&a[2]==51||a.Length>=4&&a[0]==255&&(a[1]&224)==224&&(a[1]&24)!=8&&(a[1]&6)==2&&(a[2]>>4) is >0 and <15&&(a[2]&12)!=12;
+    public async Task<string> Download(Track t,string folder,IProgress<double> progress,CancellationToken ct)
+    {
+        using var limit=CancellationTokenSource.CreateLinkedTokenSource(ct);limit.CancelAfter(TimeSpan.FromMinutes(3));ct=limit.Token;
+        var u=await Resolve(t,true,ct);using var r=await Send(t.Source,u,true,ct,referer:new Uri(t.Page),range:t.Source=="UKRtone");
+        if(!IsAudio(r,t.Source is "Z3.FM" or "UKRtone"))throw new IOException("Сервер не предоставил разрешённый аудиофайл");
+        var length=r.Content.Headers.ContentLength;
+        if(length is <=0 or >MaxFile)throw new IOException("Недопустимый размер файла");
+        if(r.StatusCode==HttpStatusCode.PartialContent)
+        {
+            var range=r.Content.Headers.ContentRange;
+            if(range?.From!=0||range.Length==null||range.To!=range.Length-1||length!=range.Length)throw new IOException("Неполный аудиофайл");
+        }
+        else if(r.StatusCode!=HttpStatusCode.OK)throw new IOException("Неполный ответ");
+        Directory.CreateDirectory(folder);
+        var name=Regex.Replace(t.Artist+" - "+t.Title,@"[<>:""/\\|?*\x00-\x1f]","_").Trim(' ','.');
+        if(name.Length>100)name=name[..100];if(name.Length==0)name="Sonora";
+        var target=Path.Combine(folder,name+"-"+Guid.NewGuid().ToString("N")[..8]+".mp3");var tmp=target+".part";
+        try
+        {
+            using var input=await r.Content.ReadAsStreamAsync(ct);
+            await using(var output=File.Create(tmp))
+            {
+                byte[] head=new byte[64];int n=0;
+                while(n<head.Length){var k=await input.ReadAsync(head.AsMemory(n),ct);if(k==0)break;n+=k;}
+                if(!Mp3(head[..n]))throw new IOException("Ответ не является MP3");
+                await output.WriteAsync(head.AsMemory(0,n),ct);long total=n;
+                var buf=new byte[65536];
+                while(true){n=await input.ReadAsync(buf,ct);if(n==0)break;total+=n;if(total>MaxFile)throw new IOException("Файл слишком большой");await output.WriteAsync(buf.AsMemory(0,n),ct);if(length>0)progress.Report(100.0*total/length.Value);}
+                if(length.HasValue&&total!=length.Value)throw new IOException("Файл получен не полностью");
+            }
+            File.Move(tmp,target);return target;
+        }
+        finally{if(File.Exists(tmp))File.Delete(tmp);}
+    }
+    public void Dispose()=>http.Dispose();
+}
+internal static class EnumerableHelpers
+{
+    public static T? SingleOrDefaultSafe<T>(this IEnumerable<T> source) where T:class {var a=source.Take(2).ToArray();return a.Length==1?a[0]:null;}
+}
