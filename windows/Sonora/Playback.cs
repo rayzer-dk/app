@@ -38,8 +38,8 @@ public sealed class Playback : IDisposable
             {
                 response=await providers.OpenAudio(track,token);
                 token.ThrowIfCancellationRequested();
-                var stream=await response.Content.ReadAsStreamAsync(token);
-                input=new StreamMediaInput(new TimedStream(stream,token));
+                input=new StreamMediaInput(await RangeMediaStream.Create(response,(offset,ct)=>providers.OpenAudio(track,ct,offset),token,track.Source!=Radio.Source));
+                response=null; // ownership transferred to the stream
                 media=new Media(vlc,input,":demux=mpga");
             }
             if(!Player.Play(media))throw new IOException("Не удалось запустить аудиодвижок");
@@ -58,28 +58,4 @@ public sealed class Playback : IDisposable
         active?.Dispose();active=null;
     }
     public void Dispose(){Stop();Player.Dispose();vlc.Dispose();}
-    // Network media is sequential; seek is enabled only when the engine reports support.
-    // Read deadlines and cancellation keep Stop from waiting indefinitely.
-    private sealed class TimedStream(Stream inner,CancellationToken token):Stream
-    {
-        public override bool CanRead=>true;
-        public override bool CanSeek=>false;
-        public override bool CanWrite=>false;
-        public override long Length=>throw new NotSupportedException();
-        public override long Position{get=>throw new NotSupportedException();set=>throw new NotSupportedException();}
-        public override int Read(byte[] buffer,int offset,int count)
-        {
-            using var timeout=CancellationTokenSource.CreateLinkedTokenSource(token);
-            timeout.CancelAfter(TimeSpan.FromSeconds(20));
-            try{return inner.ReadAsync(buffer.AsMemory(offset,count),timeout.Token).AsTask().GetAwaiter().GetResult();}
-            catch(OperationCanceledException){return 0;}
-            catch(IOException){return 0;}
-            catch(ObjectDisposedException){return 0;}
-        }
-        public override long Seek(long offset,SeekOrigin origin)=>throw new NotSupportedException();
-        public override void Flush(){}
-        public override void SetLength(long value)=>throw new NotSupportedException();
-        public override void Write(byte[] buffer,int offset,int count)=>throw new NotSupportedException();
-        protected override void Dispose(bool disposing){if(disposing)inner.Dispose();base.Dispose(disposing);}
-    }
 }
