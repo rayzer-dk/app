@@ -130,11 +130,20 @@ class ProviderPlaybackAcceptanceTest {
  }
  @Test fun zaycevExplicitDownloadProducesVerifiedOfflineFile(){
   val c=InstrumentationRegistry.getInstrumentation().targetContext
-  val t=LiveNetworkRetry.dns{Catalog.search(c,"music","","all","zaycev",true)}.rows.firstOrNull{ZaycevPublicAudio.canCheck(it)}
-  assertNotNull("No public Zaycev recording",t)
+  val t=LiveNetworkRetry.dns{Catalog.search(c,"music","","all","zaycev",true)}.rows.asSequence().filter{ZaycevPublicAudio.canCheck(it)}.take(5).firstOrNull{LiveNetworkRetry.dns{ZaycevPublicAudio.downloadGranted(it)}}
+  assertNotNull("No public Zaycev recording with an explicit download grant among 5 results",t)
   val chosen=t!!
   val uri=UkrToneDownload.save(c,chosen,false)
   assertTrue(Downloads.verifyAudio(c,uri))
   assertEquals(uri.toString(),Library.of(c).dao().track("download:"+chosen.id)?.uri)
+ }
+
+ @Test fun publicProviderTransportValidatesHostsAndMime(){
+  fun url(raw:String)=okhttp3.HttpUrl.Builder().scheme("https").host(raw).build()
+  assertTrue(PublicProviderMedia.hosts(url("dl.zaycev.net")).contains("zaycev.midgard.zerocdn.com"))
+  assertTrue(PublicProviderMedia.hosts(url("dl.zaycev.net.evil.example")).isEmpty())
+  assertTrue(PublicProviderMedia.audioType("audio/mpeg, application/octet-stream"))
+  assertFalse(PublicProviderMedia.audioType("audio/mpeg, text/html"))
+  assertNull(ZaycevPublicAudio.operationKey("""{"tracks":[{"id":456,"streaming":"play-key","download":false}]}""","456",true))
  }
 }
