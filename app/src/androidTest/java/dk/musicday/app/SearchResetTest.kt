@@ -71,7 +71,7 @@ class SearchResetTest {
     var tapped=false
     while(!tapped&&android.os.SystemClock.elapsedRealtime()<deadline){
      i.waitForIdleSync()
-     tapped=find(i.uiAutomation.rootInActiveWindow,"ЗК")?.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)==true
+     tapped=find(i.uiAutomation.rootInActiveWindow,"ЗК / Easy Apps")?.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)==true
      if(!tapped)android.os.SystemClock.sleep(120)
     }
     assertTrue("The persistent source icon did not expose a selectable ZK entry",tapped)
