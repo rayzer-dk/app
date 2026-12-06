@@ -38,7 +38,7 @@ internal static class QueueNavigation
         _=>false
     };
 }
-internal sealed class ProviderHttpException(int code):IOException("Источник вернул HTTP "+code)
+internal sealed class ProviderHttpException(int code,string host="",string phase=""):IOException("Источник вернул HTTP "+code+(host.Length>0?" · "+host:"")+(phase.Length>0?" · "+phase:""))
 {
     internal int Code {get;}=code;
 }
