@@ -109,7 +109,7 @@ internal static class SelfTest
                 var selected=LocalMusic.Collect(new[]{folder,nested,folder},CancellationToken.None);
                 Check(selected.Count==1&&selected[0]==nested,"Folder scan, nested audio and duplicate handling");
                 var fixtureLibrary=new Library();
-                Check(fixtureLibrary.AddLocalBatch(selected).Count==1&&fixtureLibrary.AddLocalBatch(selected).Count==1&&fixtureLibrary.Downloads.Count==1,"Batch import is idempotent");
+                Check(fixtureLibrary.AddLocalBatch(selected).Count==1&&fixtureLibrary.AddLocalBatch(selected).Count==1&&fixtureLibrary.LocalTracks.Count==1&&fixtureLibrary.Downloads.Count==0,"Batch import is idempotent");
             }
             finally{if(Directory.Exists(folder))Directory.Delete(folder,true);}
             var playlist=wave+".m3u8";
