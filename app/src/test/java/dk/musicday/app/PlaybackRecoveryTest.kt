@@ -22,6 +22,14 @@ class PlaybackRecoveryTest {
   assertTrue(state.allowFallback("a"));assertFalse(state.allowFallback("a"))
   state.reset();assertEquals(1000L,state.retry("a"));assertTrue(state.allowFallback("a"))
  }
+ @Test fun nativeReadRetryIsBoundedAndRespectsServerDenials(){
+  assertEquals(500L,PlaybackRecovery.nativeReadDelay(true,1,null,true,null))
+  assertEquals(1000L,PlaybackRecovery.nativeReadDelay(true,1,503,false,1000L))
+  assertNull(PlaybackRecovery.nativeReadDelay(true,2,null,true,null))
+  assertNull(PlaybackRecovery.nativeReadDelay(false,1,null,true,null))
+  assertNull(PlaybackRecovery.nativeReadDelay(true,1,503,true,60000L))
+  for(code in listOf(401,403,404,410,429))assertNull(PlaybackRecovery.nativeReadDelay(true,1,code,true,null))
+ }
  @Test fun permanentFailuresAreNotRetried(){
   for(code in listOf(401,403,404,410,429))assertFalse(PlaybackRecovery.temporary(code,true))
   for(code in listOf(408,500,502,503,504))assertTrue(PlaybackRecovery.temporary(code,false))
