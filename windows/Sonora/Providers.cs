@@ -51,7 +51,7 @@ public sealed class Providers : IDisposable
         {
             if(!Host(source,current,media)||(media&&!MediaRoute(source,current))||!seen.Add(current.AbsoluteUri))throw new IOException("Недопустимый адрес или перенаправление");
             using var req=new HttpRequestMessage(method??HttpMethod.Get,current);
-            req.Headers.UserAgent.ParseAdd("Sonora/0.1.9 (Windows)");
+            req.Headers.UserAgent.ParseAdd("Sonora/0.2.3 (Windows)");
             req.Headers.Accept.ParseAdd(media?"audio/mpeg, application/octet-stream, */*":current.AbsolutePath.StartsWith("/api/external/track/download/",StringComparison.Ordinal)?"text/plain":current.AbsolutePath.Contains("/api/")?"application/json":"text/html, application/json, */*");
             if(referer!=null)req.Headers.Referrer=referer;
             if(range)req.Headers.Range=new RangeHeaderValue(offset,null);
@@ -321,6 +321,7 @@ public sealed class Providers : IDisposable
         var target=Path.Combine(folder,name+"-"+Guid.NewGuid().ToString("N")[..8]+".mp3");var tmp=target+".part.mp3";
         try
         {
+            progress.Report(length.HasValue?0:-1);
             using var input=await r.Content.ReadAsStreamAsync(ct);
             await using(var output=File.Create(tmp))
             {
@@ -332,6 +333,7 @@ public sealed class Providers : IDisposable
                 while(true){n=await input.ReadAsync(buf,ct);if(n==0)break;total+=n;if(total>MaxFile)throw new IOException("Файл слишком большой");await output.WriteAsync(buf.AsMemory(0,n),ct);if(length>0){var percent=(int)(100L*total/length.Value);if(percent!=last){last=percent;progress.Report(percent);}}}
                 if(length.HasValue&&total!=length.Value)throw new IOException("Файл получен не полностью");
             }
+            progress.Report(100);
             await DownloadTags.Apply(tmp,t,ct).ConfigureAwait(false);
             ct.ThrowIfCancellationRequested();File.Move(tmp,target);return target;
         }
