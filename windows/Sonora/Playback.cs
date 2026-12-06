@@ -8,13 +8,13 @@ using LibVLCSharp.Shared;
 namespace Sonora;
 public sealed class Playback : IDisposable
 {
-    private readonly LibVLC vlc=new("--no-video","--network-caching=900");
+    private readonly LibVLC vlc;
     public MediaPlayer Player {get;}
     private Media? media;
     private StreamMediaInput? input;
     private HttpResponseMessage? response;
     private CancellationTokenSource? active;
-    public Playback(){Player=new MediaPlayer(vlc);}
+    public Playback(bool test=false){vlc=new LibVLC(test?new[]{"--no-video","--network-caching=900","--aout=dummy"}:new[]{"--no-video","--network-caching=900"});Player=new MediaPlayer(vlc);}
     public bool ApplyEqualizer(float[] bands,float preamp)
     {
         using var equalizer=new Equalizer();
