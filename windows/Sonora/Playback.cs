@@ -24,6 +24,8 @@ public sealed class Playback : IDisposable
     internal int FadeInMilliseconds {get;set;}=350;
     internal int FadeOutMilliseconds {get;set;}=500;
     private volatile bool overlapping;
+    private Slot? prepared;
+    private Track? preparedTrack;
     internal bool Overlapping=>overlapping;
     public MediaPlayer Player=>selected.Player;
     internal bool ReadFailed=>selected.Input?.ReadFailed==true;
@@ -179,31 +181,66 @@ public sealed class Playback : IDisposable
         if(slot.Player.IsPlaying)await Fade(slot,0,Math.Clamp(FadeOutMilliseconds,0,3000),ct).ConfigureAwait(false);
         ct.ThrowIfCancellationRequested();Stop();
     }
-    public async Task Start(Track track,Providers providers,CancellationToken ct)
+    // Only local files are prepared. The spare decoder is muted and paused
+    // at its beginning, so preparation cannot grant or consume remote audio.
+    // Two independent VLC clocks do not guarantee sample-accurate gaplessness.
+    internal async Task<bool> PrepareLocal(Track track,Providers providers,CancellationToken ct)
+    {
+        if(!track.Local||!selected.Player.IsPlaying||!File.Exists(track.LocalFile))return false;
+        if(prepared!=null&&preparedTrack?.Id==track.Id&&preparedTrack.LocalFile==track.LocalFile&&prepared.Player.State==VLCState.Paused)return true;
+        ClearPrepared();
+        var slot=Other(selected);slot.Stop();Gains(slot,0);
+        using var limit=CancellationTokenSource.CreateLinkedTokenSource(ct);limit.CancelAfter(TimeSpan.FromSeconds(2));
+        try{
+            await Open(slot,track,providers,limit.Token).ConfigureAwait(false);
+            if(!slot.Player.IsSeekable)return false;
+            slot.Player.Pause();
+            while(slot.Player.State!=VLCState.Paused){limit.Token.ThrowIfCancellationRequested();if(slot.Player.State is VLCState.Error or VLCState.Ended)return false;await Task.Delay(20,limit.Token).ConfigureAwait(false);}
+            slot.Player.Time=0;
+            while(slot.Player.Time>50){limit.Token.ThrowIfCancellationRequested();await Task.Delay(20,limit.Token).ConfigureAwait(false);}
+            limit.Token.ThrowIfCancellationRequested();prepared=slot;preparedTrack=track;return true;
+        }catch(Exception e)when(e is IOException or OperationCanceledException or TimeoutException or InvalidOperationException){return false;}
+        finally{if(prepared!=slot){slot.Stop();Gains(slot,1);}}
+    }
+    private void ClearPrepared()
+    {
+        var slot=prepared;prepared=null;preparedTrack=null;
+        if(slot!=null&&slot!=selected){slot.Stop();Gains(slot,1);}
+    }
+    public async Task Start(Track track,Providers providers,CancellationToken ct,bool seamless=false)
     {
         var old=selected;
         var duration=Math.Clamp(CrossfadeMilliseconds,0,5000);
         var overlap=duration>0&&old.Player.IsPlaying&&old.Media!=null;
-        var next=overlap?Other(old):old;
+        var gapless=seamless&&duration==0&&!old.Player.IsPlaying&&old.Media!=null;
+        var primed=gapless&&track.Local&&prepared!=null&&preparedTrack?.Id==track.Id&&preparedTrack.LocalFile==track.LocalFile&&prepared.Player.State==VLCState.Paused;
+        var next=primed?prepared!:(overlap||gapless?Other(old):old);
+        if(primed){prepared=null;preparedTrack=null;}else ClearPrepared();
         try
         {
             if(!overlap&&old.Player.IsPlaying)await Fade(old,0,Math.Clamp(FadeOutMilliseconds,0,3000),ct).ConfigureAwait(false);
-            next.Stop();
-            var fadeIn=Math.Clamp(FadeInMilliseconds,0,3000);
-            Gains(next,overlap||fadeIn>0?0:1);
-            await Open(next,track,providers,ct).ConfigureAwait(false);
+            var fadeIn=gapless?0:Math.Clamp(FadeInMilliseconds,0,3000);
+            if(primed){
+                Gains(next,1);ct.ThrowIfCancellationRequested();next.Player.Play();
+                var wait=Stopwatch.StartNew();
+                while(next.Player.State!=VLCState.Playing&&wait.ElapsedMilliseconds<1000){ct.ThrowIfCancellationRequested();await Task.Delay(15,ct).ConfigureAwait(false);}
+                if(next.Player.State!=VLCState.Playing){next.Stop();await Open(next,track,providers,ct).ConfigureAwait(false);}
+            }else{
+                next.Stop();Gains(next,overlap||fadeIn>0?0:1);
+                await Open(next,track,providers,ct).ConfigureAwait(false);
+            }
             ct.ThrowIfCancellationRequested();
             selected=next;
             overlapping=overlap&&old.Player.IsPlaying;
             var remaining=overlap?old.Player.Length-old.Player.Time:0;
             var ramp=Overlapping?(remaining>0?Math.Min(duration,(int)Math.Min(int.MaxValue,remaining)):duration):fadeIn;
             await Ramp(next,overlap?old:null,Math.Max(0,ramp),ct).ConfigureAwait(false);
-            if(overlap)old.Stop();
+            if(next!=old)old.Stop();
         }
         catch
         {
             next.Stop();
-            if(overlap)old.Stop();
+            if(next!=old)old.Stop();
             Gains(next,1);selected=next;
             throw;
         }
@@ -211,7 +248,7 @@ public sealed class Playback : IDisposable
     }
     public void Stop()
     {
-        first.Stop();second?.Stop();overlapping=false;
+        prepared=null;preparedTrack=null;first.Stop();second?.Stop();overlapping=false;
         Gains(selected,1);
     }
     public void Dispose(){Stop();first.Dispose();second?.Dispose();vlc.Dispose();}
