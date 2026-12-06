@@ -189,7 +189,33 @@ public sealed class Providers : IDisposable
     private static bool Matches(Track t,string q)=>q.Split(' ',StringSplitOptions.RemoveEmptyEntries).All(x=>(t.Title+" "+t.Artist+" "+t.Album).Contains(x,StringComparison.CurrentCultureIgnoreCase));
     private static string RowArtwork(HtmlNode row,Uri page)
     {
-        return Nodes(row,".//img[@src or @data-src or @data-lazy-src]").SelectMany(n=>new[]{"data-src","data-lazy-src","src"}.Select(a=>Attr(n,a))).Where(a=>!string.IsNullOrWhiteSpace(a)).Select(a=>Uri.TryCreate(page,a,out var u)?Artwork.Allowed(u.AbsoluteUri):"").FirstOrDefault(a=>a.Length>0)??"";
+        return Nodes(row,".//img[@src or @data-src or @data-lazy-src or @data-original or @data-cover]").SelectMany(n=>new[]{"data-src","data-lazy-src","data-original","data-cover","src"}.Select(a=>Attr(n,a))).Where(a=>!string.IsNullOrWhiteSpace(a)).Select(a=>Uri.TryCreate(page,a,out var u)?Artwork.Allowed(u.AbsoluteUri):"").FirstOrDefault(a=>a.Length>0)??"";
+    }
+    internal static string ExactPageArtwork(Track track,string html,Uri actual)
+    {
+        if(!Uri.TryCreate(track.Page,UriKind.Absolute,out var expected)||!IsPage(track.Source,expected)||!IsPage(track.Source,actual)||expected.AbsolutePath.TrimEnd('/')!=actual.AbsolutePath.TrimEnd('/'))return "";
+        var doc=new HtmlDocument();doc.LoadHtml(html);var root=doc.DocumentNode;
+        var title=Attr(root.SelectSingleNode("//meta[@property='og:title']")??root,"content");
+        var heading=Text(root.SelectSingleNode("//h1"));var subheading=Text(root.SelectSingleNode("//h2"));
+        var name=Norm(track.Title);var artist=Norm(track.Artist);
+        if(name.Length==0||artist.Length==0||!new[]{title,heading+" "+subheading}.Any(t=>Norm(t).Contains(name,StringComparison.Ordinal)&&Norm(t).Contains(artist,StringComparison.Ordinal)))return "";
+        var pictures=Nodes(root,"//meta[@property='og:image' or @property='og:image:secure_url' or @name='twitter:image' or @itemprop='image']")
+            .Select(n=>Attr(n,"content")).Where(x=>x.Length>0).Select(x=>Uri.TryCreate(actual,x,out var u)?Artwork.Allowed(u.AbsoluteUri):"").Where(x=>x.Length>0).Distinct().ToArray();
+        return pictures.FirstOrDefault()??"";
+    }
+    private async Task<string> FindCover(Track track,CancellationToken ct)
+    {
+        try{
+            if(!Uri.TryCreate(track.Page,UriKind.Absolute,out var page)||!Host(track.Source,page))return "";
+            using var timeout=CancellationTokenSource.CreateLinkedTokenSource(ct);timeout.CancelAfter(TimeSpan.FromSeconds(6));
+            var (content,actual)=await GetText(track.Source,page,timeout.Token).ConfigureAwait(false);
+            if(track.Source.StartsWith("Easy Apps",StringComparison.Ordinal)){
+                using var json=EasyAppsJson(content);
+                var rows=json.RootElement.EnumerateArray().Where(e=>track.Id==track.Source+":"+TextField(e,"id")&&Same(track,TextField(e,"singer"),TextField(e,"title"))).ToArray();
+                return rows.Length==1?Artwork.Allowed(TextField(rows[0],"image")):"";
+            }
+            return ExactPageArtwork(track,content,actual);
+        }catch(Exception e)when(!ct.IsCancellationRequested&&(e is IOException or HttpRequestException or JsonException or OperationCanceledException or ArgumentException)){return "";}
     }
     public static List<Track> Parse(string source,string html,Uri actual)
     {
@@ -373,7 +399,7 @@ public sealed class Providers : IDisposable
     },ct);
     private async Task<string> DownloadCore(Track t,string folder,IProgress<double> progress,CancellationToken ct)
     {
-        using var limit=CancellationTokenSource.CreateLinkedTokenSource(ct);limit.CancelAfter(TimeSpan.FromMinutes(3));ct=limit.Token;
+        var userToken=ct;using var limit=CancellationTokenSource.CreateLinkedTokenSource(ct);limit.CancelAfter(TimeSpan.FromMinutes(3));ct=limit.Token;
         if(!SupportsDownload(t.Source))throw new IOException("Скачивание для этого источника не предусмотрено");
         var u=await Resolve(t,true,ct);using var r=await Send(t.Source,u,true,ct,referer:MediaReferer(t),range:t.Source=="UKRtone");
         if(!IsAudio(r,t.Source is "Z3.FM" or "UKRtone"))throw new IOException("Сервер не предоставил разрешённый аудиофайл");
@@ -404,8 +430,9 @@ public sealed class Providers : IDisposable
                 if(length.HasValue&&total!=length.Value)throw new IOException("Файл получен не полностью");
             }
             progress.Report(100);
-            await DownloadTags.Apply(tmp,t,ct).ConfigureAwait(false);
-            ct.ThrowIfCancellationRequested();File.Move(tmp,target);return target;
+            userToken.ThrowIfCancellationRequested();
+            await DownloadTags.Apply(tmp,t,userToken,token=>FindCover(t,token)).ConfigureAwait(false);
+            userToken.ThrowIfCancellationRequested();File.Move(tmp,target);return target;
         }
         finally{if(File.Exists(tmp))File.Delete(tmp);}
     }
