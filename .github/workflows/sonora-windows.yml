@@ -42,6 +42,28 @@ jobs:
           Pop-Location
           if (-not (Test-Path windows/publish/Sonora.exe)) { throw 'Executable not found' }
           if (-not (Get-ChildItem windows/publish -Recurse -Filter libvlc.dll)) { throw 'Native VLC runtime missing' }
+      - name: Audit resolved dependencies and native runtime
+        shell: pwsh
+        run: |
+          $report=Join-Path $pwd 'windows/dependency-audit.txt'
+          "Resolved managed dependencies (including transitive)" | Set-Content $report
+          dotnet list windows/Sonora/Sonora.csproj package --include-transitive --no-restore 2>&1 | Tee-Object -FilePath $report -Append
+          if ($LASTEXITCODE -ne 0) { throw 'Dependency inventory failed' }
+          "NuGet advisory audit" | Add-Content $report
+          dotnet list windows/Sonora/Sonora.csproj package --vulnerable --include-transitive --no-restore 2>&1 | Tee-Object -FilePath $report -Append
+          if ($LASTEXITCODE -ne 0) { throw 'Dependency advisory audit failed' }
+          "Published native/managed audio libraries" | Add-Content $report
+          Get-ChildItem windows/publish -Recurse -File | Where-Object { $_.Name -in @('libvlc.dll','libvlccore.dll','LibVLCSharp.dll','TagLibSharp.dll','HtmlAgilityPack.dll') } | ForEach-Object {
+            "$($_.FullName.Substring($pwd.Path.Length))  $($_.VersionInfo.FileVersion)  $($_.Length)" | Add-Content $report
+          }
+          $assets=Get-Content windows/Sonora/obj/project.assets.json -Raw | ConvertFrom-Json
+          $assets.libraries.PSObject.Properties.Name | Sort-Object | Add-Content $report
+          if (Select-String -Path $report -Pattern 'NU190[1-4]|NU1107|NU1605|NU1608|Critical\s+https?://|High\s+https?://' -Quiet) { throw 'Dependency conflict or security advisory detected; inspect report' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Sonora_Windows_Dependency_Audit
+          path: windows/dependency-audit.txt
       - name: Remove unused architectures and language resources
         shell: pwsh
         run: |
@@ -88,7 +110,9 @@ jobs:
         if: always()
         with:
           name: Sonora_Windows_Test_Report
-          path: windows/self-test.txt
+          path: |
+            windows/self-test.txt
+            windows/ui-audit/
       - name: Build Windows installer
         shell: pwsh
         run: |
