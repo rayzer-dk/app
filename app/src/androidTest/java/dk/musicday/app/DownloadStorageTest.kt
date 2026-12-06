@@ -48,6 +48,13 @@ class DownloadStorageTest {
    staged.delete()
    assertArrayEquals(bytes,resolver.openInputStream(output)?.use{it.readBytes()})
    assertTrue(Downloads.verifyAudio(c,output))
+   assertTrue(resolver.delete(output,null,null)>0)
+   staged.writeBytes(bytes)
+   val replacement=requireNotNull(Downloads.storeVerified(c,t,Uri.fromFile(staged),"application/octet-stream",staged.length()))
+   exported=replacement
+   assertNotEquals(output,replacement)
+   assertEquals(replacement.toString(),dao.track("download:"+t.id)?.uri)
+   assertTrue(Downloads.verifyAudio(c,replacement))
   }finally{
    exported?.let{c.contentResolver.delete(it,null,null)}
    staged.delete();invalid.delete()
