@@ -291,7 +291,7 @@ public sealed class MainWindow:Window
         list.AddHandler(Button.ClickEvent,new RoutedEventHandler((_,e)=>{if(e.OriginalSource is Button b&&b.CommandParameter is Track t){if(Equals(b.Tag,"favorite"))Favorite(t);if(Equals(b.Tag,"download"))Download(t);e.Handled=true;}}));
         Add(content,Card(list,12,5),2);
         var footer=new Grid{Margin=new Thickness(4,8,4,0)};footer.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star)});footer.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});statusText=Label(status,12,true);Add(footer,statusText,0);
-        var foot=Horizontal();if(section=="Каталог"||section=="Радио")foot.Children.Add(MiniIcon("plus","Загрузить ещё",()=>_ =LoadCatalog(true)));if(section=="Каталог"||section=="Радио")foot.Children.Add(MiniIcon("refresh-cw","Обновить каталог",()=>_ =LoadCatalog(false,true)));foot.Children.Add(MiniIcon("x","Отменить загрузки",CancelDownloads));Add(footer,foot,0,1);Add(content,footer,3);
+        var foot=Horizontal();if(section=="Каталог"){var z3=MiniIcon("arrow-up-right","Z3.FM: открыть сайт или импортировать каталог",()=>ShowZ3Options());z3.Visibility=source=="Z3.FM"?Visibility.Visible:Visibility.Collapsed;if(sources!=null)sources.SelectionChanged+=(_,_)=>z3.Visibility=source=="Z3.FM"?Visibility.Visible:Visibility.Collapsed;foot.Children.Add(z3);}if(section=="Каталог"||section=="Радио")foot.Children.Add(MiniIcon("plus","Загрузить ещё",()=>_ =LoadCatalog(true)));if(section=="Каталог"||section=="Радио")foot.Children.Add(MiniIcon("refresh-cw","Обновить каталог",()=>_ =LoadCatalog(false,true)));foot.Children.Add(MiniIcon("x","Отменить загрузки",CancelDownloads));Add(footer,foot,0,1);Add(content,footer,3);
         Add(body,content,0,1);Add(root,PlayerPanel(false),1);Add(root,body,2);Content=root;
     }
     private UIElement PlayerPanel(bool compact)
@@ -524,7 +524,31 @@ public sealed class MainWindow:Window
             SetStatus(catalog.Count+" композиций · "+selectedSource+(stale?" · сохранённый каталог, временно нет связи":"")+(failed>0?" · недоступно источников: "+failed:"")+(q.Length>0&&selectedSource is "UKRtone" or "Зайцев.NET" or "Easy Apps UA" or "Музпортал" or Providers.AllSources?" · часть поиска по страницам каталога":""));
         }
         catch(OperationCanceledException){if(!cts.IsCancellationRequested&&!exiting)SetStatus("Истекло время ожидания каталога");}
-        catch(Exception e){if(!cts.IsCancellationRequested&&!exiting)SetStatus("Каталог недоступен: "+SafeError(e));}
+        catch(Exception e){if(!cts.IsCancellationRequested&&!exiting)SetStatus(selectedSource=="Z3.FM"&&e is ProviderHttpException {Code:403}?"Z3.FM: HTTP 403 · доступ отклонён сервером":"Каталог недоступен: "+SafeError(e));}
+        finally{if(catalogCancel==cts)catalogCancel=null;cts.Dispose();}
+    }
+    private void ShowZ3Options()
+    {
+        if(source!="Z3.FM"||section!="Каталог")return;
+        var w=new Window{Title="Z3.FM",Owner=this,Width=340,SizeToContent=SizeToContent.Height,WindowStartupLocation=WindowStartupLocation.CenterOwner,Background=B("Panel"),Foreground=B("Fg"),ResizeMode=ResizeMode.NoResize};
+        var stack=new StackPanel{Margin=new Thickness(12)};
+        var note=Label("Если прямой запрос отклонён, можно открыть публичный каталог в браузере или импортировать сохранённый HTML. Импортирует только названия, исполнителей и ссылки на страницы; доступ к аудио проверяется отдельно.",12,true);note.TextWrapping=TextWrapping.Wrap;stack.Children.Add(note);
+        stack.Children.Add(Btn("Открыть каталог Z3.FM",()=>{try{System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Providers.Z3CatalogAddress(search?.Text??query).AbsoluteUri){UseShellExecute=true});}catch(Exception e){SetStatus("Не удалось открыть браузер: "+SafeError(e));}w.Close();},true));
+        stack.Children.Add(Btn("Импорт HTML каталога",()=>{w.Close();_=ImportZ3Catalog();}));
+        w.Content=stack;ShowThemedDialog(w);
+    }
+    private async Task ImportZ3Catalog()
+    {
+        var dialog=new Microsoft.Win32.OpenFileDialog{Title="Сохранённая публичная страница Z3.FM",Filter="HTML (*.html;*.htm)|*.html;*.htm",CheckFileExists=true};
+        if(dialog.ShowDialog(this)!=true)return;
+        catalogCancel?.Cancel();var cts=new CancellationTokenSource();catalogCancel=cts;
+        try{
+            var path=dialog.FileName;
+            var rows=await Task.Run(()=>{if(new FileInfo(path).Length>2_000_000)throw new IOException("Слишком большой HTML");return Providers.ImportZ3Metadata(File.ReadAllText(path));},cts.Token);
+            if(exiting||catalogCancel!=cts||source!="Z3.FM"||section!="Каталог")return;
+            if(rows.Count==0){SetStatus("В файле нет распознанных композиций Z3.FM");return;}
+            query="";if(search!=null)search.Text="";catalog.Clear();catalog.AddRange(rows);activeCatalog=source;activeQuery=query;page=1;endOfCatalog=true;RefreshRows();SetStatus(rows.Count+" композиций · импортированный каталог Z3.FM");
+        }catch(Exception e){if(!cts.IsCancellationRequested&&!exiting)SetStatus("Импорт Z3.FM: "+SafeError(e));}
         finally{if(catalogCancel==cts)catalogCancel=null;cts.Dispose();}
     }
     private static string SafeError(Exception e)=>e is IOException&&!string.IsNullOrEmpty(e.Message)&&!e.Message.Contains("https://",StringComparison.OrdinalIgnoreCase)?e.Message:e is OperationCanceledException?"Истекло время ожидания":e is HttpRequestException h?(h.StatusCode is { } code?"HTTP "+(int)code:"Ошибка соединения: "+h.HttpRequestError):e is TimeoutException?"Таймаут аудиопотока":e.GetType().Name;
