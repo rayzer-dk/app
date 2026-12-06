@@ -18,6 +18,18 @@ internal object PublicMusicCatalog {
   Source("zaycev","Зайцев.NET","zaycev.net","/new/index.html","/popular/index.html",Regex("/pages/[0-9]+/[0-9]+\\.shtml"),setOf("zaycev.net","cdnimg.zaycev.net"))
  ).associateBy{it.key}
  fun supports(key:String)=key in sources
+ // A catalog entry can be saved only if the page explicitly publishes
+ // the exact audio under a recognized license. Listening alone is not a grant.
+ fun canSaveLicensed(t:Track):Boolean{
+  val source=sources.values.firstOrNull{it.name==t.source&&it.key in setOf("pisniua","muzportal")}?:return false
+  val page=track(source,t.sourcePage)?:return false
+  if(page.fragment!=null||t.id!=source.key+":"+page.encodedPath)return false
+  val license=Rules.archiveLicense(t.licenseUrl)?:return false
+  if(license!=t.license||!Rules.licensed(license))return false
+  val media=safe(t.uri,pageHosts(source))?:return false
+  return media.fragment==null&&media.querySize==0&&Rules.archiveAudioName(media.encodedPath)
+ }
+
  private val client=OkHttpClient.Builder().connectTimeout(6,TimeUnit.SECONDS).readTimeout(8,TimeUnit.SECONDS).callTimeout(12,TimeUnit.SECONDS).followRedirects(false).followSslRedirects(false).build()
  private fun safe(url:String,hosts:Set<String>):HttpUrl?=url.toHttpUrlOrNull()?.takeIf{it.isHttps&&it.host in hosts&&it.port==443&&it.username.isEmpty()&&it.password.isEmpty()}
  private fun pageHosts(s:Source)=setOf(s.host,"www."+s.host)+(if(s.key=="zaycev")setOf("ru.zaycev.net") else emptySet())
