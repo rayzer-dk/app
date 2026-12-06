@@ -176,6 +176,12 @@ internal static class SelfTest
                 Check(DownloadTags.Apply(mp3,metadata with{Title="Do not overwrite"},CancellationToken.None).GetAwaiter().GetResult(),"Existing metadata retained");
                 using(var file=TagLib.File.Create(mp3))Check(file.Tag.Title==metadata.Title,"Existing title preserved");
             }finally{if(File.Exists(mp3))File.Delete(mp3);}
+            var fft=new SpectrumAnalysis();var pcm=new short[4096];
+            for(int i=0;i<2048;i++)pcm[i*2]=pcm[i*2+1]=(short)(16000*Math.Sin(2*Math.PI*1000*i/44100));
+            Check(fft.Add(pcm,pcm.Length)&&fft.Result.Max()>0.7f,"Real PCM FFT tone");
+            int peak=Array.IndexOf(fft.Result,fft.Result.Max());
+            Check(peak>=11&&peak<=15,"FFT frequency band");
+            Array.Clear(pcm);fft.Add(pcm,pcm.Length);Check(fft.Result.All(x=>x==0),"Silent PCM spectrum");
             LucideGlyph.ValidateAll();
             var window=new MainWindow(smokeTest:true);window.SmokeTestViews();
             File.WriteAllText(report,"PASS: grant separation, MP3 signature, Z3/UKRtone parsing, LibVLC local WAV playback, equalizer, main/mini window and themes, safe radio, HTTP range seeking, artwork URL validation, missing-track skip, offline fallback, all-unavailable stop interrupted-stream detection, Muzportal catalog, local M3U/M3U8 import/export, Lucide vectors, compact row templates and recursive local audio import and same-user Explorer IPC, ID3 Unicode round-trip, preservation and actual two-player overlap with local WAV."+Environment.NewLine);
