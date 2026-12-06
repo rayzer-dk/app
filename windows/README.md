@@ -1,4 +1,4 @@
-# Sonora Desktop v0.1.0
+# Sonora Desktop v0.1.1
 
 Independent Windows branch based on the verified Sonora Android v0.9.2 source. Android is not modified.
 
@@ -10,6 +10,7 @@ Independent Windows branch based on the verified Sonora Android v0.9.2 source. A
 - Z3.FM, Zaycev.NET, UKRtone, Easy Apps RU and UA public catalog adapters ported from Android. Only server-authorized files can be saved. HTTP 401/403 remain access denials; no region spoofing, credentials, or TLS bypass.
 - Play/pause, queue, previous/next, shuffle, repeat, favorites, history, simple named playlists, local files.
 - Floating topmost mini-player and tray menu; close hides, Exit terminates.
+- Native 10-band equalizer, preamp, presets and persistent settings. Optional global Ctrl+Alt+Space/arrow shortcuts and focused multimedia keys.
 - Independent MP3 downloads with progress, cancellation, MIME/MP3/length checks, temporary-file cleanup and duplicate checking.
 - Offline library and preferences are stored at %LOCALAPPDATA%\Sonora\library.json; default download folder is Music\Sonora. Uninstall does not remove these files.
 - Only a local/seekable media stream supports seeking in this first preview. Network streams are sequential; range seeking and additional Android providers (Muzportal, radio, others) are planned after validation. Search is server-side for Z3 and Easy Apps RU, local filtering of loaded pages for other sources.
@@ -22,6 +23,6 @@ Install .NET 10 SDK on Windows x64, then:
 Run Sonora.exe from the publish folder. Keep the LibVLC native libraries and plugins next to the executable. The portable ZIP contains the whole folder; the optional Inno Setup installer packages the same files.
 
 ## Verification
-`Sonora.exe --self-test C:\Temp\sonora-test.txt` verifies synthetic catalog parsing, grants, MP3 signatures and actual local WAV playback through LibVLC. It does not claim successful network playback. CI publishes an unsigned preview; SmartScreen may show a warning.
+`Sonora.exe --self-test C:\Temp\sonora-test.txt` verifies synthetic catalog parsing, grants, MP3 signatures and actual local WAV playback through LibVLC. It also constructs and lays out the main and mini windows, switches themes and verifies equalizer bands. It does not claim successful network playback. CI publishes an unsigned preview; SmartScreen may show a warning.
 
 Versions use exactly three single-digit components: 0.1.0, 0.1.1 ... 0.1.9, 0.2.0.
