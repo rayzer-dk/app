@@ -60,7 +60,7 @@ jobs:
           Pop-Location
           if (-not (Test-Path windows/publish/Sonora.exe)) { throw 'Executable not found' }
           if (-not (Get-ChildItem windows/publish -Recurse -Filter libvlc.dll)) { throw 'Native VLC runtime missing' }
-      - name: Verify native local playback and catalog contracts
+      - name: Verify native playback, catalog contracts and UI smoke tests
         shell: pwsh
         run: |
           $report=Join-Path $pwd 'windows/self-test.txt'
@@ -78,7 +78,7 @@ jobs:
           (Get-FileHash "windows/dist/$name.zip" -Algorithm SHA256).Hash + "  $name.zip" | Set-Content windows/dist/SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: Sonora_Windows_Portable
+          name: Sonora_Windows_v${{ env.SONORA_VERSION }}_Portable
           path: windows/dist/
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
@@ -96,6 +96,6 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v4
         with:
-          name: Sonora_Windows_Setup
+          name: Sonora_Windows_v${{ env.SONORA_VERSION }}_Setup
           path: windows/installer/output/*.exe
           if-no-files-found: error
