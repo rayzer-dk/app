@@ -505,7 +505,8 @@ public sealed class MainWindow:Window
             if(!more)catalog.Clear();
             var known=catalog.Select(x=>x.Id).ToHashSet();var added=rows.Where(t=>known.Add(t.Id)).ToList();catalog.AddRange(added);page=requested;endOfCatalog=more&&added.Count==0&&failed==0&&q.Length==0;RefreshRows();
             if(pendingScrollKey==ScrollKey()&&scrollPositions.TryGetValue(pendingScrollKey,out var saved)){var view=list;Dispatcher.BeginInvoke(DispatcherPriority.Loaded,new Action(()=>{if(view!=null&&list==view){Child<ScrollViewer>(view)?.ScrollToVerticalOffset(saved.Offset);view.SelectedItem=catalog.FirstOrDefault(t=>t.Id==saved.Id);}}));}pendingScrollKey=null;
-            SetStatus(catalog.Count+" композиций · "+selectedSource+(failed>0?" · недоступно источников: "+failed:"")+(q.Length>0&&selectedSource is "UKRtone" or "Зайцев.NET" or "Easy Apps UA" or "Музпортал" or Providers.AllSources?" · часть поиска по страницам каталога":""));
+            var stale=selectedSource==Providers.AllSources?library.SearchSources.Any(x=>providers.IsStaleCatalog(x,q,requested)):providers.IsStaleCatalog(selectedSource,q,requested);
+            SetStatus(catalog.Count+" композиций · "+selectedSource+(stale?" · сохранённый каталог, временно нет связи":"")+(failed>0?" · недоступно источников: "+failed:"")+(q.Length>0&&selectedSource is "UKRtone" or "Зайцев.NET" or "Easy Apps UA" or "Музпортал" or Providers.AllSources?" · часть поиска по страницам каталога":""));
         }
         catch(OperationCanceledException){if(!cts.IsCancellationRequested&&!exiting)SetStatus("Истекло время ожидания каталога");}
         catch(Exception e){if(!cts.IsCancellationRequested&&!exiting)SetStatus("Каталог недоступен: "+SafeError(e));}
