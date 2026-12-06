@@ -42,6 +42,7 @@ public sealed class MainWindow:Window
     private bool mini,exiting,updating,repeat,shuffle;
     private Popup? navigationPopup;
     private Window? settingsWindow;
+    private bool visibleRowsQueued;
     private Track? pendingTrack;
     private bool initialCatalogStarted;
     private long resumePosition,lastKnownPosition;
@@ -285,8 +286,8 @@ public sealed class MainWindow:Window
         itemStyle.Setters.Add(new Setter(Control.TemplateProperty,(ControlTemplate)XamlReader.Parse(@"<ControlTemplate xmlns=""http://schemas.microsoft.com/winfx/2006/xaml/presentation"" xmlns:x=""http://schemas.microsoft.com/winfx/2006/xaml"" TargetType=""ListBoxItem""><Border x:Name=""row"" Background=""Transparent"" CornerRadius=""9"" BorderBrush=""Transparent"" BorderThickness=""1""><ContentPresenter/></Border><ControlTemplate.Triggers><Trigger Property=""Tag"" Value=""playing""><Setter TargetName=""row"" Property=""Background"" Value=""{DynamicResource Hover}""/><Setter TargetName=""row"" Property=""BorderBrush"" Value=""{DynamicResource Accent}""/></Trigger><Trigger Property=""IsMouseOver"" Value=""True""><Setter TargetName=""row"" Property=""Background"" Value=""{DynamicResource Surface}""/></Trigger><Trigger Property=""IsSelected"" Value=""True""><Setter TargetName=""row"" Property=""Background"" Value=""{DynamicResource Hover}""/><Setter TargetName=""row"" Property=""BorderBrush"" Value=""{DynamicResource Accent}""/></Trigger></ControlTemplate.Triggers></ControlTemplate>")));
         list.ItemContainerStyle=itemStyle;
         var owner=list;
-        owner.ItemContainerGenerator.StatusChanged+=(_,_)=>Dispatcher.BeginInvoke(DispatcherPriority.Loaded,new Action(()=>{if(list==owner&&!exiting)UpdateVisibleRows();}));
-        owner.AddHandler(ScrollViewer.ScrollChangedEvent,new ScrollChangedEventHandler((_,e)=>{if(list!=owner||exiting)return;UpdateVisibleRows();if(e.VerticalChange>0&&e.ExtentHeight>e.ViewportHeight&&e.VerticalOffset+e.ViewportHeight>=e.ExtentHeight-2&&(section is "Каталог" or "Радио")&&catalogCancel==null&&!endOfCatalog&&page<100)_=LoadCatalog(true);}));
+        owner.ItemContainerGenerator.StatusChanged+=(_,_)=>QueueVisibleRows(owner);
+        owner.AddHandler(ScrollViewer.ScrollChangedEvent,new ScrollChangedEventHandler((_,e)=>{if(list!=owner||exiting)return;QueueVisibleRows(owner);if(e.VerticalChange>0&&e.ExtentHeight>e.ViewportHeight&&e.VerticalOffset+e.ViewportHeight>=e.ExtentHeight-2&&(section is "Каталог" or "Радио")&&catalogCancel==null&&!endOfCatalog&&page<100)_=LoadCatalog(true);}));
         owner.PreviewMouseRightButtonDown+=(_,e)=>{if(Ancestor<ListBoxItem>(e.OriginalSource as DependencyObject)?.DataContext is Track t){owner.SelectedItem=t;owner.ContextMenu=TrackMenu(t);}};
         if(section=="Очередь"){owner.AllowDrop=true;owner.PreviewMouseLeftButtonDown+=(_,e)=>{queueDragStart=e.GetPosition(owner);queueDragTrack=Ancestor<ListBoxItem>(e.OriginalSource as DependencyObject)?.DataContext as Track;if(Ancestor<Button>(e.OriginalSource as DependencyObject)!=null)queueDragTrack=null;};owner.PreviewMouseMove+=(_,e)=>{if(e.LeftButton!=MouseButtonState.Pressed||queueDragTrack==null)return;var p=e.GetPosition(owner);if(Math.Abs(p.X-queueDragStart.X)<SystemParameters.MinimumHorizontalDragDistance&&Math.Abs(p.Y-queueDragStart.Y)<SystemParameters.MinimumVerticalDragDistance)return;var t=queueDragTrack;queueDragTrack=null;DragDrop.DoDragDrop(owner,new DataObject("SonoraQueueId",t.Id),DragDropEffects.Move);};owner.Drop+=(_,e)=>{if(e.Data.GetData("SonoraQueueId") is string id&&Ancestor<ListBoxItem>(e.OriginalSource as DependencyObject)?.DataContext is Track target){var from=queue.FindIndex(t=>t.Id==id);var to=queue.FindIndex(t=>t.Id==target.Id);if(from>=0&&to>=0&&from!=to){var moved=queue[from];queue.RemoveAt(from);queue.Insert(to,moved);RefreshRows();}e.Handled=true;}};}
         list.PreviewMouseLeftButtonUp+=(_,e)=>{var node=e.OriginalSource as DependencyObject;if(Ancestor<ListBoxItem>(node)?.DataContext is not Track track)return;if(Ancestor<CoverView>(node)!=null){e.Handled=true;ShowTrackInfo(track);}else if(Ancestor<TextBlock>(node) is TextBlock label&&Equals(label.Tag,"artist-search")){e.Handled=true;SearchArtist(track);}};
@@ -395,6 +396,8 @@ public sealed class MainWindow:Window
         catalog.Add(new Track("fixture","Test song","Test artist","Z3.FM","https://z3.fm/song/123"));RefreshRows();
         if(list?.ItemTemplate.LoadContent() is not Grid template)throw new InvalidOperationException("Catalog row template");
         if(search?.Height!=29||sources?.Height!=29||navigationPopup?.Placement!=PlacementMode.Right||MaxWidth>812.5||MinWidth>MaxWidth)throw new InvalidOperationException("Compact search and external menu");
+        var area=new Rect(0,0,1920,1040);var rightPanel=SidePanelBounds(new Rect(100,50,520,660),area,330);var leftPanel=SidePanelBounds(new Rect(1300,50,520,660),area,330);
+        if(rightPanel.Left!=626||leftPanel.Right!=1294||!area.Contains(rightPanel)||!area.Contains(leftPanel))throw new InvalidOperationException("Side settings bounds");
         if(Application.Current.TryFindResource(typeof(ToolTip)) is not Style tooltipStyle||tooltipStyle.Setters.Count<5)throw new InvalidOperationException("Theme tooltip style");
         if(!Descendants<TextBlock>(template).Any(t=>Equals(t.Tag,"artist-search")&&t.HorizontalAlignment==HorizontalAlignment.Left))throw new InvalidOperationException("Artist search hit area");
         if(!RadioCountries().Any(c=>c.Value=="DK")||!RadioCountries().Any(c=>c.Value=="UA")||RadioCountries().Length<100)throw new InvalidOperationException("Country selector");
@@ -456,6 +459,11 @@ public sealed class MainWindow:Window
     private static IEnumerable<T> Descendants<T>(DependencyObject node) where T:DependencyObject
     {
         for(int i=0;i<VisualTreeHelper.GetChildrenCount(node);i++){var child=VisualTreeHelper.GetChild(node,i);if(child is T match)yield return match;foreach(var n in Descendants<T>(child))yield return n;}
+    }
+    private void QueueVisibleRows(ListBox owner)
+    {
+        if(exiting||list!=owner||visibleRowsQueued)return;visibleRowsQueued=true;
+        Dispatcher.BeginInvoke(DispatcherPriority.Background,new Action(()=>{visibleRowsQueued=false;if(!exiting&&list==owner)UpdateVisibleRows();}));
     }
     private void UpdateVisibleRows()
     {
@@ -1105,8 +1113,15 @@ public sealed class MainWindow:Window
         var grid=new Grid();grid.RowDefinitions.Add(new RowDefinition{Height=new GridLength(38)});grid.RowDefinitions.Add(new RowDefinition{Height=new GridLength(1,GridUnitType.Star)});
         var header=new DockPanel{Background=B("Surface"),LastChildFill=true};var close=Btn("×",w.Close,false,"Закрыть");close.Width=32;close.Padding=new Thickness(5);DockPanel.SetDock(close,Dock.Right);header.Children.Add(close);
         var label=Label(w.Title,14,false,true);label.Margin=new Thickness(12,0,0,0);header.Children.Add(label);
-        header.MouseLeftButtonDown+=(_,e)=>{if(Ancestor<ButtonBase>(e.OriginalSource as DependencyObject)==null&&e.LeftButton==MouseButtonState.Pressed){try{w.DragMove();}catch(InvalidOperationException){}}};
+        header.MouseLeftButtonDown+=(_,e)=>{if(!sidePanel&&Ancestor<ButtonBase>(e.OriginalSource as DependencyObject)==null&&e.LeftButton==MouseButtonState.Pressed){try{w.DragMove();}catch(InvalidOperationException){}}};
         Add(grid,header,0);if(content!=null)Add(grid,content,1);w.Content=new Border{BorderBrush=B("Line"),BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(10),Child=grid};if(sidePanel)w.Show();else w.ShowDialog();
+    }
+    internal static Rect SidePanelBounds(Rect owner,Rect area,double width)
+    {
+        width=Math.Min(width,area.Width);var height=Math.Min(Math.Max(360,owner.Height),area.Height);
+        var right=owner.Right+6;var left=owner.Left-width-6;
+        var x=right+width<=area.Right?right:left>=area.Left?left:Math.Clamp(right,area.Left,Math.Max(area.Left,area.Right-width));
+        return new Rect(x,Math.Clamp(owner.Top,area.Top,Math.Max(area.Top,area.Bottom-height)),width,height);
     }
     private void PositionSettings()
     {
@@ -1114,10 +1129,8 @@ public sealed class MainWindow:Window
         var dpi=VisualTreeHelper.GetDpi(this);
         var screen=Forms.Screen.FromHandle(new System.Windows.Interop.WindowInteropHelper(this).Handle).WorkingArea;
         var area=new Rect(screen.Left/dpi.DpiScaleX,screen.Top/dpi.DpiScaleY,screen.Width/dpi.DpiScaleX,screen.Height/dpi.DpiScaleY);
-        w.Height=Math.Min(Math.Max(360,Height),area.Height);
-        var right=Left+Width+6;var left=Left-w.Width-6;
-        w.Left=right+w.Width<=area.Right?right:left>=area.Left?left:Math.Clamp(right,area.Left,Math.Max(area.Left,area.Right-w.Width));
-        w.Top=Math.Clamp(Top,area.Top,Math.Max(area.Top,area.Bottom-w.Height));
+        var bounds=SidePanelBounds(new Rect(Left,Top,Width,Height),area,330);
+        w.Width=bounds.Width;w.Height=bounds.Height;w.Left=bounds.Left;w.Top=bounds.Top;
     }
     private void SettingsDialog()
     {
