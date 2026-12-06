@@ -50,6 +50,9 @@ public sealed class MainWindow:Window
     private readonly Dictionary<string,(string? Id,double Offset)> scrollPositions=new();
     private string section="Каталог",source="Z3.FM",query="";
     private int page=1;
+    private bool endOfCatalog;
+    private string? pendingScrollKey;
+    private string playlistName="";
     private string status="Выберите композицию";
     private double mainWidth=1100,mainHeight=720,mainLeft,mainTop;
     private ListBox? list;
@@ -70,7 +73,7 @@ public sealed class MainWindow:Window
     {
         audio=new Playback(test:smokeTest,replayGain:library.ReplayGain);
         current=library.LastTrack;resumePosition=Math.Max(0,library.LastPosition);if(current!=null){queue=library.LastQueue.ToList();if(!queue.Any(t=>t.Id==current.Id))queue.Insert(0,current);}
-        Title="Sonora v0.1.7";Width=mainWidth;Height=mainHeight;MinWidth=720;MinHeight=450;
+        Title="Sonora v0.1.8";Width=mainWidth;Height=mainHeight;MinWidth=720;MinHeight=450;
         WindowStartupLocation=WindowStartupLocation.CenterScreen;WindowStyle=WindowStyle.None;
         WindowChrome.SetWindowChrome(this,new WindowChrome{CaptionHeight=0,ResizeBorderThickness=new Thickness(6),CornerRadius=new CornerRadius(12),GlassFrameThickness=new Thickness(0)});
         UseLayoutRounding=true;SnapsToDevicePixels=true;
@@ -137,7 +140,7 @@ public sealed class MainWindow:Window
         g.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star)});g.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});
         var brand=Horizontal();var logo=new Border{Width=32,Height=32,CornerRadius=new CornerRadius(10),Background=B("Accent"),Child=new TextBlock{Text="♪",FontSize=24,FontWeight=FontWeights.Bold,Foreground=B("AccentInk"),HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center}};
         brand.Children.Add(logo);var text=Label(compact?"Sonora":"Sonora",compact?16:21,false,true);text.Margin=new Thickness(10,0,0,0);brand.Children.Add(text);
-        if(!compact){var version=Label("v0.1.7",11,true);version.Margin=new Thickness(12,3,0,0);brand.Children.Add(version);}
+        if(!compact){var version=Label("v0.1.8",11,true);version.Margin=new Thickness(12,3,0,0);brand.Children.Add(version);}
         brand.MouseLeftButtonDown+=(_,e)=>{if(e.ClickCount==2&&!mini)WindowState=WindowState==WindowState.Maximized?WindowState.Normal:WindowState.Maximized;else if(e.LeftButton==MouseButtonState.Pressed){DragMove();if(mini)RememberMiniPosition();}};
         Add(g,brand,0);
         var buttons=Horizontal();
@@ -167,11 +170,18 @@ public sealed class MainWindow:Window
         if(section=="Каталог"||section=="Радио")
         {
             var filters=new Grid{Margin=new Thickness(0,0,0,10)};filters.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(160)});filters.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star)});filters.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});
-            sources=new ComboBox{ItemsSource=section=="Радио"?new[]{Radio.Source}:Providers.Names.Where(x=>x!=Radio.Source).ToArray(),SelectedItem=source,FontSize=14,Padding=new Thickness(8),Margin=new Thickness(0,0,8,0)};
-            sources.SelectionChanged+=async (_,_)=>{if(sources.SelectedItem is string s&&s!=source){source=s;query="";if(search!=null)search.Text="";await LoadCatalog(false);}};
+            sources=new ComboBox{ItemsSource=section=="Радио"?new[]{Radio.Source}:new[]{Providers.AllSources}.Concat(Providers.Names.Where(x=>x!=Radio.Source)).ToArray(),SelectedItem=source,FontSize=14,Padding=new Thickness(8),Margin=new Thickness(0,0,8,0)};
+            sources.SelectionChanged+=async (_,_)=>{if(sources.SelectedItem is string s&&s!=source){RememberScroll();source=s;query="";if(search!=null)search.Text="";pendingScrollKey=ScrollKey();await LoadCatalog(false);}};
             search=new TextBox{Text=query,ToolTip="Поиск по названию и исполнителю"};
-            search.KeyDown+=async (_,e)=>{if(e.Key==Key.Enter){query=search.Text;await LoadCatalog(false);}};
-            Add(filters,sources,0);Add(filters,search,0,1);Add(filters,Btn("Найти",()=>{query=search?.Text??"";_ =LoadCatalog(false);},true),0,2);Add(content,filters,1);
+            search.KeyDown+=async (_,e)=>{if(e.Key==Key.Enter){RememberScroll();query=search.Text;pendingScrollKey=ScrollKey();await LoadCatalog(false);}};
+            Add(filters,sources,0);Add(filters,search,0,1);Add(filters,Btn("Найти",()=>{RememberScroll();query=search?.Text??"";pendingScrollKey=ScrollKey();_ =LoadCatalog(false);},true),0,2);filters.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});Add(filters,Btn("Фильтры",CatalogFilters),0,3);Add(content,filters,1);
+        }
+        if(section=="Плейлисты")
+        {
+            var bar=Horizontal();var names=new[]{"Все плейлисты"}.Concat(library.Playlists.Keys).ToArray();
+            var chooser=new ComboBox{ItemsSource=names,SelectedItem=names.Contains(playlistName)?playlistName:names[0],Width=180,Margin=new Thickness(0,0,6,0)};
+            chooser.SelectionChanged+=(_,_)=>{playlistName=chooser.SelectedIndex<=0?"":chooser.SelectedItem as string??"";RefreshRows();};
+            bar.Children.Add(chooser);bar.Children.Add(Btn("Импорт M3U",ImportPlaylist));bar.Children.Add(Btn("Экспорт M3U",ExportPlaylist));Add(content,bar,1);
         }
         list=new ListBox{Background=B("Panel"),Foreground=B("Fg"),BorderThickness=new Thickness(0),Padding=new Thickness(3),HorizontalContentAlignment=HorizontalAlignment.Stretch,SelectionMode=SelectionMode.Single};
         list.SetValue(ScrollViewer.HorizontalScrollBarVisibilityProperty,ScrollBarVisibility.Disabled);
@@ -183,7 +193,7 @@ public sealed class MainWindow:Window
         list.ItemContainerStyle=itemStyle;
         var owner=list;
         owner.ItemContainerGenerator.StatusChanged+=(_,_)=>Dispatcher.BeginInvoke(DispatcherPriority.Loaded,new Action(()=>{if(list==owner&&!exiting)UpdateVisibleRows();}));
-        owner.AddHandler(ScrollViewer.ScrollChangedEvent,new ScrollChangedEventHandler((_,e)=>{if(list!=owner||exiting)return;UpdateVisibleRows();if(e.VerticalChange>0&&e.ExtentHeight>e.ViewportHeight&&e.VerticalOffset+e.ViewportHeight>=e.ExtentHeight-2&&(section is "Каталог" or "Радио")&&catalogCancel==null&&page<100)_=LoadCatalog(true);}));
+        owner.AddHandler(ScrollViewer.ScrollChangedEvent,new ScrollChangedEventHandler((_,e)=>{if(list!=owner||exiting)return;UpdateVisibleRows();if(e.VerticalChange>0&&e.ExtentHeight>e.ViewportHeight&&e.VerticalOffset+e.ViewportHeight>=e.ExtentHeight-2&&(section is "Каталог" or "Радио")&&catalogCancel==null&&!endOfCatalog&&page<100)_=LoadCatalog(true);}));
         owner.PreviewMouseRightButtonDown+=(_,e)=>{if(Ancestor<ListBoxItem>(e.OriginalSource as DependencyObject)?.DataContext is Track t){owner.SelectedItem=t;owner.ContextMenu=TrackMenu(t);}};
         if(section=="Очередь"){owner.AllowDrop=true;owner.PreviewMouseLeftButtonDown+=(_,e)=>{queueDragStart=e.GetPosition(owner);queueDragTrack=Ancestor<ListBoxItem>(e.OriginalSource as DependencyObject)?.DataContext as Track;if(Ancestor<Button>(e.OriginalSource as DependencyObject)!=null)queueDragTrack=null;};owner.PreviewMouseMove+=(_,e)=>{if(e.LeftButton!=MouseButtonState.Pressed||queueDragTrack==null)return;var p=e.GetPosition(owner);if(Math.Abs(p.X-queueDragStart.X)<SystemParameters.MinimumHorizontalDragDistance&&Math.Abs(p.Y-queueDragStart.Y)<SystemParameters.MinimumVerticalDragDistance)return;var t=queueDragTrack;queueDragTrack=null;DragDrop.DoDragDrop(owner,new DataObject("SonoraQueueId",t.Id),DragDropEffects.Move);};owner.Drop+=(_,e)=>{if(e.Data.GetData("SonoraQueueId") is string id&&Ancestor<ListBoxItem>(e.OriginalSource as DependencyObject)?.DataContext is Track target){var from=queue.FindIndex(t=>t.Id==id);var to=queue.FindIndex(t=>t.Id==target.Id);if(from>=0&&to>=0&&from!=to){var moved=queue[from];queue.RemoveAt(from);queue.Insert(to,moved);RefreshRows();}e.Handled=true;}};}
         list.MouseDoubleClick+=(_,e)=>{if(Ancestor<Button>(e.OriginalSource as DependencyObject)==null&&Ancestor<ListBoxItem>(e.OriginalSource as DependencyObject)?.DataContext is Track t)Play(t);};
@@ -314,7 +324,7 @@ public sealed class MainWindow:Window
     [System.Runtime.InteropServices.DllImport("user32.dll")]private static extern bool DestroyIcon(IntPtr hIcon);
     private void SelectSection(string name){RememberScroll();var wasRadio=source==Radio.Source;section=name;if(name=="Радио"){source=Radio.Source;query="";Build();if(!wasRadio)_=LoadCatalog(false);}else if(name=="Каталог"&&wasRadio){source="Z3.FM";query="";Build();_=LoadCatalog(false);}else Build();}
     private Track? Selected()=>list?.SelectedItem as Track??current;
-    private List<Track> Rows()=>section switch{"Избранное"=>library.Favorites.Where(t=>t.Source!=Radio.Source).ToList(),"Избранное радио"=>library.Favorites.Where(t=>t.Source==Radio.Source).ToList(),"Загрузки"=>library.Downloads,"История"=>library.History,"Очередь"=>queue,"Плейлисты"=>library.Playlists.Values.SelectMany(x=>x).DistinctBy(x=>x.Id).ToList(),_=>catalog};
+    private List<Track> Rows()=>section switch{"Избранное"=>library.Favorites.Where(t=>t.Source!=Radio.Source).ToList(),"Избранное радио"=>library.Favorites.Where(t=>t.Source==Radio.Source).ToList(),"Загрузки"=>library.Downloads,"История"=>library.History,"Очередь"=>queue,"Плейлисты"=>playlistName.Length>0&&library.Playlists.TryGetValue(playlistName,out var playlist)?playlist:library.Playlists.Values.SelectMany(x=>x).DistinctBy(x=>x.Id).ToList(),_=>catalog};
     private static T? Ancestor<T>(DependencyObject? node) where T:DependencyObject
     {
         while(node!=null){if(node is T match)return match;node=node is System.Windows.Media.Visual or System.Windows.Media.Media3D.Visual3D?VisualTreeHelper.GetParent(node):LogicalTreeHelper.GetParent(node);}return null;
@@ -350,7 +360,7 @@ public sealed class MainWindow:Window
         if(t.Local&&File.Exists(t.LocalFile))Item("Показать в папке",()=>{try{System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe"){UseShellExecute=true,Arguments="/select,\""+t.LocalFile+"\""});}catch(Exception e){SetStatus(SafeError(e));}});
         return menu;
     }
-    private string ScrollKey()=>section+"|"+(section is "Каталог" or "Радио"?source+"|"+query:"");
+    private string ScrollKey()=>section+"|"+(section is "Каталог" or "Радио"?source+"|"+query+(section=="Радио"?"|"+library.RadioCountry+"|"+library.RadioLanguage+"|"+library.RadioGenre:""):playlistName);
     private static T? Child<T>(DependencyObject root) where T:DependencyObject
     {
         for(int i=0;i<VisualTreeHelper.GetChildrenCount(root);i++){var node=VisualTreeHelper.GetChild(root,i);if(node is T match)return match;var nested=Child<T>(node);if(nested!=null)return nested;}return null;
@@ -372,7 +382,8 @@ public sealed class MainWindow:Window
     private async Task LoadCatalog(bool more,bool refresh=false)
     {
         if(exiting)return;
-        if(more&&catalogCancel!=null)return;
+        if(more&&(catalogCancel!=null||endOfCatalog||page>=100))return;
+        if(!more)endOfCatalog=false;
         catalogCancel?.Cancel();var cts=new CancellationTokenSource();catalogCancel=cts;
         var selectedSource=source;var q=query;var requested=more?page+1:1;
         if(!more&&(activeCatalog!=selectedSource||activeQuery!=q)){catalog.Clear();RefreshRows();}
@@ -380,11 +391,14 @@ public sealed class MainWindow:Window
         SetStatus("Загрузка каталога · "+selectedSource);
         try
         {
-            var rows=await providers.Catalog(selectedSource,q,requested,cts.Token,refresh);
+            int failed=0;List<Track> rows;
+            if(selectedSource==Providers.AllSources){var result=await providers.SearchSelected(library.SearchSources.ToArray(),q,requested,cts.Token,refresh);rows=result.Rows;failed=result.Failed;}
+            else rows=await providers.Catalog(selectedSource,q,requested,cts.Token,refresh,library.RadioCountry,library.RadioLanguage,library.RadioGenre);
             if(cts.IsCancellationRequested||exiting||catalogCancel!=cts)return;
             if(!more)catalog.Clear();
-            var known=catalog.Select(x=>x.Id).ToHashSet();catalog.AddRange(rows.Where(t=>known.Add(t.Id)));page=requested;RefreshRows();
-            SetStatus(catalog.Count+" композиций · "+selectedSource+(q.Length>0&&selectedSource is "UKRtone" or "Зайцев.NET" or "Easy Apps UA"?" · поиск в загруженных страницах":""));
+            var known=catalog.Select(x=>x.Id).ToHashSet();var added=rows.Where(t=>known.Add(t.Id)).ToList();catalog.AddRange(added);page=requested;endOfCatalog=more&&added.Count==0&&failed==0;RefreshRows();
+            if(pendingScrollKey==ScrollKey()&&scrollPositions.TryGetValue(pendingScrollKey,out var saved)){var view=list;Dispatcher.BeginInvoke(DispatcherPriority.Loaded,new Action(()=>{if(view!=null&&list==view){Child<ScrollViewer>(view)?.ScrollToVerticalOffset(saved.Offset);view.SelectedItem=catalog.FirstOrDefault(t=>t.Id==saved.Id);}}));}pendingScrollKey=null;
+            SetStatus(catalog.Count+" композиций · "+selectedSource+(failed>0?" · недоступно источников: "+failed:"")+(q.Length>0&&selectedSource is "UKRtone" or "Зайцев.NET" or "Easy Apps UA" or "Музпортал" or Providers.AllSources?" · часть поиска по страницам каталога":""));
         }
         catch(OperationCanceledException){if(!cts.IsCancellationRequested&&!exiting)SetStatus("Истекло время ожидания каталога");}
         catch(Exception e){if(!cts.IsCancellationRequested&&!exiting)SetStatus("Каталог недоступен: "+SafeError(e));}
@@ -556,6 +570,46 @@ public sealed class MainWindow:Window
             }
         }
         finally{downloading=false;}
+    }
+    private void CatalogFilters()
+    {
+        if(section!="Радио"&&source!=Providers.AllSources){SetStatus("Выберите «Общий поиск» для настройки источников");return;}
+        var w=new Window{Title=section=="Радио"?"Фильтры радио":"Источники поиска",Owner=this,Width=370,Height=390,WindowStartupLocation=WindowStartupLocation.CenterOwner,Background=B("Panel"),Foreground=B("Fg"),ResizeMode=ResizeMode.NoResize};
+        var s=new StackPanel{Margin=new Thickness(14)};
+        if(section=="Радио")
+        {
+            var countries=new[]{("Все страны",""),("Украина","UA"),("Дания","DK"),("Германия","DE"),("Польша","PL"),("Великобритания","GB"),("США","US"),("Россия","RU"),("Франция","FR"),("Швеция","SE")};
+            var langs=new[]{("Все языки",""),("Украинский","ukrainian"),("Русский","russian"),("Английский","english"),("Датский","danish"),("Немецкий","german"),("Польский","polish")};
+            var genres=new[]{("Все жанры",""),("Поп","pop"),("Рок","rock"),("Джаз","jazz"),("Классика","classical"),("Электронная","electronic"),("Новости","news"),("Ретро","oldies")};
+            ComboBox Choice(string title,(string Label,string Value)[] items,string value){s.Children.Add(Label(title,14,false,true));var box=new ComboBox{ItemsSource=items.Select(x=>x.Label).ToArray(),SelectedIndex=Math.Max(0,Array.FindIndex(items,x=>x.Value==value)),Margin=new Thickness(0,5,0,12)};s.Children.Add(box);return box;}
+            var country=Choice("Страна",countries,library.RadioCountry);var language=Choice("Язык",langs,library.RadioLanguage);var genre=Choice("Жанр",genres,library.RadioGenre);
+            s.Children.Add(Btn("Применить",()=>{RememberScroll();library.RadioCountry=countries[Math.Max(0,country.SelectedIndex)].Item2;library.RadioLanguage=langs[Math.Max(0,language.SelectedIndex)].Item2;library.RadioGenre=genres[Math.Max(0,genre.SelectedIndex)].Item2;Persist();w.Close();pendingScrollKey=ScrollKey();_=LoadCatalog(false);},true));
+        }
+        else
+        {
+            s.Children.Add(Label("Искать в выбранных каталогах",15,false,true));
+            var checks=Providers.Names.Where(x=>x!=Radio.Source).Select(x=>new CheckBox{Content=x,Tag=x,IsChecked=library.SearchSources.Contains(x),Foreground=B("Fg"),Margin=new Thickness(0,7,0,3)}).ToArray();
+            foreach(var check in checks)s.Children.Add(check);
+            s.Children.Add(Btn("Применить",()=>{var chosen=checks.Where(x=>x.IsChecked==true).Select(x=>(string)x.Tag).ToList();if(chosen.Count==0)return;library.SearchSources=chosen;Persist();w.Close();_=LoadCatalog(false);},true));
+        }
+        w.Content=new ScrollViewer{Content=s,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};w.ShowDialog();
+    }
+    private async void ImportPlaylist()
+    {
+        var dialog=new Microsoft.Win32.OpenFileDialog{Filter="Плейлисты M3U|*.m3u;*.m3u8"};
+        if(dialog.ShowDialog(this)!=true)return;
+        try{
+            var rows=await Task.Run(()=>PlaylistFiles.Import(dialog.FileName));
+            if(exiting)return;if(rows.Count==0){SetStatus("В плейлисте нет доступных локальных файлов");return;}
+            var name=Path.GetFileNameWithoutExtension(dialog.FileName);var original=name;int n=2;while(library.Playlists.ContainsKey(name))name=original+" ("+n++ +")";
+            library.Playlists[name]=rows;playlistName=name;Persist();SelectSection("Плейлисты");SetStatus("Импортировано: "+rows.Count);
+        }catch(Exception e){SetStatus(SafeError(e));}
+    }
+    private async void ExportPlaylist()
+    {
+        var dialog=new Microsoft.Win32.SaveFileDialog{Filter="Плейлист UTF-8|*.m3u8|Плейлист M3U|*.m3u",DefaultExt=".m3u8",FileName=playlistName.Length>0?playlistName:"Sonora"};
+        if(dialog.ShowDialog(this)!=true)return;
+        try{var rows=Rows().ToArray();var copies=library.Downloads.ToArray();var count=await Task.Run(()=>PlaylistFiles.Export(dialog.FileName,rows,copies));if(!exiting)SetStatus("Экспортировано локальных файлов: "+count+" из "+rows.Length);}catch(Exception e){SetStatus(SafeError(e));}
     }
     private void ImportFiles()
     {
