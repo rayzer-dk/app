@@ -78,24 +78,14 @@ internal object ZaycevPublicAudio {
  }
  fun resolvePlayback(raw:String):HttpUrl{
   val p=recording(raw)?:throw IOException("Зайцев.NET: неверная композиция")
-  val target=freshUrl(p,false)?:throw IOException("Зайцев.NET: воспроизведение не разрешено")
-  val req=Request.Builder().url(target).header("Range","bytes=0-63")
-   .header("Accept","audio/mpeg,application/octet-stream").header("User-Agent","Sonora (Android)").build()
-  return CatalogRedirect.execute(client,req,mediaHosts).use{r->
-   if(!r.isSuccessful)throw CatalogHttp(r.code,AudiusNetwork.retryAfter(r.header("Retry-After")))
-   val b=r.body?:throw IOException("Зайцев.NET: пустой аудиопоток")
-   val head=ByteArray(64);var n=0;val input=b.byteStream()
-   while(n<head.size){val k=input.read(head,n,head.size-n);if(k<=0)break;n+=k}
-   if(!Z3PublishedAudio.mp3Header(r.header("Content-Type").orEmpty(),head.copyOf(n)))throw IOException("Зайцев.NET: нет подтверждённого MP3")
-   media(r.request.url.toString())?:throw IOException("Зайцев.NET: неожиданный аудиосервер")
-  }
+  return freshUrl(p,false)?:throw IOException("Зайцев.NET: воспроизведение не разрешено")
  }
  fun copyDownload(t:Track,out:java.io.OutputStream,checkNetwork:()->Unit):Long{
   val p=page(t)?:throw IOException("Зайцев.NET: неверная композиция")
   checkNetwork()
   val target=freshUrl(p,true)?:throw IOException("Зайцев.NET: скачивание не разрешено")
   val request=Request.Builder().url(target).header("Accept","audio/mpeg,application/octet-stream")
-   .header("User-Agent","Sonora (Android)").build()
+   .header("User-Agent","Sonora (Android)").header("Referer",ROOT+"/").build()
   return CatalogRedirect.execute(client.newBuilder().callTimeout(120,TimeUnit.SECONDS).build(),request,mediaHosts).use{r->
    if(!r.isSuccessful)throw CatalogHttp(r.code,AudiusNetwork.retryAfter(r.header("Retry-After")))
    if(r.code!=200||r.header("Content-Range")!=null)throw IOException("Зайцев.NET: неполный файл")
