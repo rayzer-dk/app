@@ -40,6 +40,7 @@ internal static class SelfTest
             Check(!Providers.Mp3(System.Text.Encoding.UTF8.GetBytes("<html>refused</html>")),"Reject HTML");
             var rows=Providers.Parse("Z3.FM","""<div class="song song-xl"><span class="song-artist">Test artist</span><a class="song-name" href="/song/123">Test song</a><span>3:10</span></div>""",new Uri("https://z3.fm/"));
             Check(rows.Count==1&&rows[0].Title=="Test song"&&rows[0].Page=="https://z3.fm/song/123","Z3 fixture");
+            Check(Artwork.Allowed("https://z3.fm/images/cover.jpg").Length>0&&Artwork.Allowed("https://example.com/cover.jpg")==""&&Artwork.Allowed("https://z3.fm/images/cover.jpg?key=secret")=="","Artwork URL allowlist");
             var uk=Providers.Parse("UKRtone","""<main><div><a href="/123-example/"><span>Test artist</span><span>Test song</span></a><span>3:21</span></div></main>""",new Uri("https://ukrtone.com/ukrainska-muzyka/"));
             Check(uk.Count==1&&uk[0].Artist=="Test artist","UKRtone fixture");
             Check(!Radio.PublicAddress(System.Net.IPAddress.Parse("127.0.0.1"))&&!Radio.PublicAddress(System.Net.IPAddress.Parse("192.168.1.1"))&&!Radio.PublicAddress(System.Net.IPAddress.Parse("::1")),"Radio rejects private IP");
@@ -79,7 +80,7 @@ internal static class SelfTest
             }
             var app=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};
             var window=new MainWindow(smokeTest:true);window.SmokeTestViews();
-            File.WriteAllText(report,"PASS: grant separation, MP3 signature, Z3/UKRtone parsing, LibVLC local WAV playback, equalizer, main/mini window and themes, safe radio and HTTP range seeking."+Environment.NewLine);
+            File.WriteAllText(report,"PASS: grant separation, MP3 signature, Z3/UKRtone parsing, LibVLC local WAV playback, equalizer, main/mini window and themes, safe radio, HTTP range seeking and artwork URL validation."+Environment.NewLine);
             return 0;
         }
         catch(Exception e){File.WriteAllText(report,"FAIL: "+e.GetType().Name+" "+e.Message);return 1;}
