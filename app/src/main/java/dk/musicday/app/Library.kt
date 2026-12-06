@@ -49,6 +49,7 @@ data class Track(
  @Query("DELETE FROM entries WHERE playlist=:name AND trackId=:id") fun remove(name:String,id:String)
  @Query("DELETE FROM entries WHERE playlist=:name") fun clearPlaylist(name:String)
  @Query("DELETE FROM playlists WHERE name=:name") fun deletePlaylist(name:String)
+ @Query("UPDATE tracks SET artwork=:artwork WHERE id=:id AND artwork=:previous") fun updateArtwork(id:String,previous:String,artwork:String)
  @Query("UPDATE tracks SET lastPlayed=:now WHERE id=:id") fun played(id:String,now:Long)
  @Transaction fun remember(t:Track){
   val old=track(t.id);val merged=t.withLibraryState(old)
