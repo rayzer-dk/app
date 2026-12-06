@@ -1055,7 +1055,7 @@ class MainActivity:AppCompatActivity(){
    wide(c,toggle,4)
   }
   policy("Скачивать только через Wi-Fi","wifi_download")
-  policy("Разрешить загрузки в роуминге","roaming_download")
+  wide(c,label("Загрузка через мобильную сеть и в роуминге разрешена. Учитывайте тариф своего оператора.",12,muted),4)
  }
  private fun settings(){
   val(d,c)=dialog("Настройки")
