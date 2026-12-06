@@ -15,7 +15,7 @@ internal static class DownloadTags
         try
         {
             ct.ThrowIfCancellationRequested();
-            using(var original=TagLib.File.Create(path,"taglib/mp3",TagLib.ReadStyle.Average))
+            using(var original=TagLib.File.Create(path))
             {
                 var tag=original.Tag;
                 if((!string.IsNullOrWhiteSpace(tag.Title)||string.IsNullOrWhiteSpace(track.Title))&&
