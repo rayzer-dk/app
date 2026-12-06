@@ -54,13 +54,17 @@ internal object ZaycevPublicAudio {
   val src=b.source();if(src.request(65537L))throw IOException("Зайцев.NET: слишком большой ответ")
   src.readString(type.charset(Charsets.UTF_8)?:Charsets.UTF_8)
  }
- private fun freshUrl(p:HttpUrl,download:Boolean):HttpUrl?{
+ private fun freshKey(p:HttpUrl,download:Boolean):String?{
   val trackId=id(p)
   val payload=JSONObject().put("trackIds",JSONArray().put(trackId)).put("subscription",false)
   val meta=baseRequest((ROOT+"/api/external/track/filezmeta").toHttpUrlOrNull()!!,p)
    .header("Accept","application/json").header("Origin",ROOT)
    .post(payload.toString().toRequestBody("application/json".toMediaType())).build()
-  val key=operationKey(responseText(meta,true),trackId,download)?:return null
+  return operationKey(responseText(meta,true),trackId,download)
+ }
+ internal fun downloadGranted(t:Track):Boolean=page(t)?.let{freshKey(it,true)!=null}==true
+ private fun freshUrl(p:HttpUrl,download:Boolean):HttpUrl?{
+  val key=freshKey(p,download)?:return null
   val endpoint=(ROOT+"/api/external/track/").toHttpUrlOrNull()!!.newBuilder()
    .addPathSegment(if(download)"download" else "play").addPathSegment(key).build()
   val reply=responseText(baseRequest(endpoint,p).header("Accept",if(download)"text/plain" else "application/json").build(),!download)
@@ -73,7 +77,7 @@ internal object ZaycevPublicAudio {
  fun prepare(t:Track):Track?{
   val p=page(t)?:return null
   // Verify a fresh provider-issued play grant before marking the track playable.
-  freshUrl(p,false)?:return null
+  freshKey(p,false)?:return null
   return t.copy(uri=p.toString(),downloadUrl="",license="",licenseUrl="",playbackBasis=BASIS)
  }
  fun resolvePlayback(raw:String):HttpUrl{
