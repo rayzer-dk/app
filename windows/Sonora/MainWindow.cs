@@ -41,6 +41,7 @@ public sealed class MainWindow:Window
     private CancellationTokenSource? catalogCancel,playCancel;
     private bool mini,exiting,updating,repeat,shuffle;
     private Popup? navigationPopup;
+    private Window? settingsWindow;
     private Track? pendingTrack;
     private bool initialCatalogStarted;
     private long resumePosition,lastKnownPosition;
@@ -110,7 +111,7 @@ public sealed class MainWindow:Window
         library.MiniLayoutRevision=1;
         audio=new Playback(test:smokeTest,replayGain:library.ReplayGain){CrossfadeMilliseconds=Math.Clamp(library.CrossfadeMs,0,5000),FadeInMilliseconds=Math.Clamp(library.FadeInMs,0,3000),FadeOutMilliseconds=Math.Clamp(library.FadeOutMs,0,3000)};
         current=library.LastTrack;resumePosition=Math.Max(0,library.LastPosition);if(current!=null){queue=library.LastQueue.ToList();if(!queue.Any(t=>t.Id==current.Id))queue.Insert(0,current);}
-        Title="Sonora v0.2.6";Width=mainWidth;Height=mainHeight;MinWidth=440;MinHeight=390;
+        Title="Sonora v0.2.6";Width=mainWidth;Height=mainHeight;MinWidth=440;MaxWidth=650;MinHeight=390;
         WindowStartupLocation=WindowStartupLocation.CenterScreen;WindowStyle=WindowStyle.None;
         WindowChrome.SetWindowChrome(this,new WindowChrome{CaptionHeight=0,ResizeBorderThickness=new Thickness(6),CornerRadius=new CornerRadius(12),GlassFrameThickness=new Thickness(0)});
         UseLayoutRounding=true;SnapsToDevicePixels=true;Topmost=library.MainTopmost;
@@ -134,8 +135,9 @@ public sealed class MainWindow:Window
         volumeSaveTimer.Tick+=(_,_)=>{volumeSaveTimer.Stop();Persist();};
         downloadUiTimer.Tick+=(_,_)=>{downloadUiTimer.Stop();if(!exiting)RefreshDownloadProgress();};
         miniHoverTimer.Tick+=(_,_)=>{miniHoverTimer.Stop();if(!exiting&&mini&&IsMouseOver&&miniInfo!=null&&Content is FrameworkElement card&&card.ContextMenu?.IsOpen!=true){if(Ancestor<Button>(Mouse.DirectlyOver as DependencyObject)==null){miniInfo.IsOpen=true;UpdateMiniInfo();}}};
-        IsVisibleChanged+=(_,_)=>{if(IsVisible){timer.Start();UpdatePlayer();if(IsLoaded&&!mini&&activeCatalog==null&&!smokeTest&&!initialCatalogStarted){initialCatalogStarted=true;_=LoadCatalog(false);}}else{timer.Stop();if(navigationPopup!=null)navigationPopup.IsOpen=false;miniHoverTimer.Stop();if(miniInfo!=null)miniInfo.IsOpen=false;RefreshSpectrum();}};
+        IsVisibleChanged+=(_,_)=>{if(IsVisible){timer.Start();UpdatePlayer();if(IsLoaded&&!mini&&activeCatalog==null&&!smokeTest&&!initialCatalogStarted){initialCatalogStarted=true;_=LoadCatalog(false);}}else{settingsWindow?.Close();timer.Stop();if(navigationPopup!=null)navigationPopup.IsOpen=false;miniHoverTimer.Stop();if(miniInfo!=null)miniInfo.IsOpen=false;RefreshSpectrum();}};
         if(!smokeTest)Loaded+=async (_,_)=>{if(library.StartMode=="tray")Hide();else if(library.StartMode=="mini"&&!mini)ToggleMini();else{await System.Windows.Threading.Dispatcher.Yield(DispatcherPriority.ApplicationIdle);if(!exiting&&activeCatalog==null&&!initialCatalogStarted){initialCatalogStarted=true;await LoadCatalog(false);}}};
+        LocationChanged+=(_,_)=>PositionSettings();SizeChanged+=(_,_)=>PositionSettings();
         Closing+=(_,e)=>{if(!exiting){e.Cancel=true;if(mini){RememberMiniPosition();Hide();}else Exit();}};
         StateChanged+=(_,_)=>{if(WindowState==WindowState.Minimized){WindowState=WindowState.Normal;if(!mini)ToggleMini();else Hide();}};
         PreviewKeyDown+=(_,e)=>{if(e.Key==Key.MediaPlayPause){TogglePlay();e.Handled=true;return;}if(e.Key==Key.MediaNextTrack){Next(1);e.Handled=true;return;}if(e.Key==Key.MediaPreviousTrack){Next(-1);e.Handled=true;return;}if(e.Key==Key.Space&&Keyboard.FocusedElement is not TextBox&&Keyboard.FocusedElement is not Button&&Keyboard.FocusedElement is not ComboBox){TogglePlay();e.Handled=true;}};
@@ -210,7 +212,7 @@ public sealed class MainWindow:Window
         nowTitle=null;nowArtist=null;nowCover=null;topmostButton=null;
         if(mini)BuildMini();else BuildMain();
         var scale=Math.Clamp(library.UiScale,90,125)/100.0;
-        if(!mini&&Content is FrameworkElement root){root.LayoutTransform=new ScaleTransform(scale,scale);MinWidth=440*scale;MinHeight=390*scale;}
+        if(!mini&&Content is FrameworkElement root){root.LayoutTransform=new ScaleTransform(scale,scale);MinWidth=440*scale;MaxWidth=650*scale;MinHeight=390*scale;}
         UpdatePlayer();RefreshRows();RefreshDownloadProgress();
     }
     private Grid TitleBar(bool compact)
@@ -224,6 +226,7 @@ public sealed class MainWindow:Window
         Add(g,brand,0);
         var buttons=Horizontal();
         buttons.Children.Add(MiniIcon("list","Боковое меню",()=>{if(navigationPopup!=null)navigationPopup.IsOpen=!navigationPopup.IsOpen;}));
+        buttons.Children.Add(MiniIcon("settings","Настройки",SettingsDialog));
         topmostButton=MakeTopmostButton(false);buttons.Children.Add(topmostButton);
         buttons.Children.Add(MiniIcon("minus","Свернуть в мини-плеер",()=>{if(!mini)ToggleMini();else Hide();}));buttons.Children.Add(MiniIcon("x","Закрыть Sonora",Exit));
         Add(g,buttons,0,1);return g;
@@ -391,7 +394,7 @@ public sealed class MainWindow:Window
     {
         catalog.Add(new Track("fixture","Test song","Test artist","Z3.FM","https://z3.fm/song/123"));RefreshRows();
         if(list?.ItemTemplate.LoadContent() is not Grid template)throw new InvalidOperationException("Catalog row template");
-        if(search?.Height!=29||sources?.Height!=29||navigationPopup?.Placement!=PlacementMode.Right)throw new InvalidOperationException("Compact search and external menu");
+        if(search?.Height!=29||sources?.Height!=29||navigationPopup?.Placement!=PlacementMode.Right||MaxWidth>812.5||MinWidth>MaxWidth)throw new InvalidOperationException("Compact search and external menu");
         if(Application.Current.TryFindResource(typeof(ToolTip)) is not Style tooltipStyle||tooltipStyle.Setters.Count<5)throw new InvalidOperationException("Theme tooltip style");
         if(!Descendants<TextBlock>(template).Any(t=>Equals(t.Tag,"artist-search")&&t.HorizontalAlignment==HorizontalAlignment.Left))throw new InvalidOperationException("Artist search hit area");
         if(!RadioCountries().Any(c=>c.Value=="DK")||!RadioCountries().Any(c=>c.Value=="UA")||RadioCountries().Length<100)throw new InvalidOperationException("Country selector");
@@ -419,14 +422,14 @@ public sealed class MainWindow:Window
         {
             if(WindowState==WindowState.Maximized)WindowState=WindowState.Normal;
             mainWidth=Width;mainHeight=Height;mainLeft=Left;mainTop=Top;
-            mini=true;MinWidth=350;MinHeight=34;Width=370;Height=35;Topmost=library.MiniTopmost;ResizeMode=ResizeMode.NoResize;
+            settingsWindow?.Close();mini=true;MinWidth=350;MaxWidth=370;MinHeight=34;Width=370;Height=35;Topmost=library.MiniTopmost;ResizeMode=ResizeMode.NoResize;
             var desktop=new Rect(SystemParameters.VirtualScreenLeft,SystemParameters.VirtualScreenTop,SystemParameters.VirtualScreenWidth,SystemParameters.VirtualScreenHeight);
             if(library.MiniLeft is double x&&library.MiniTop is double y&&double.IsFinite(x)&&double.IsFinite(y)&&desktop.Contains(new Rect(x,y,Width,Height))){Left=x;Top=y;}
         }
         else
         {
-            RememberMiniPosition();mini=false;Topmost=library.MainTopmost;ResizeMode=ResizeMode.CanResize;MinWidth=440;MinHeight=390;
-            Width=Math.Max(mainWidth,MinWidth);Height=Math.Max(mainHeight,MinHeight);Left=mainLeft;Top=mainTop;
+            RememberMiniPosition();mini=false;Topmost=library.MainTopmost;ResizeMode=ResizeMode.CanResize;MinWidth=440;MaxWidth=650*Math.Clamp(library.UiScale,90,125)/100.0;MinHeight=390;
+            Width=Math.Clamp(mainWidth,MinWidth,MaxWidth);Height=Math.Max(mainHeight,MinHeight);Left=mainLeft;Top=mainTop;
         }
         Build();Show();Activate();if(!mini&&activeCatalog==null)_=LoadCatalog(false);
     }
@@ -611,7 +614,7 @@ public sealed class MainWindow:Window
         if(exiting){transitionTimer.Stop();return;}
         if(opening||failureHandled||stoppedForUnavailable||reconnect!=null)return;
         if(!audio.Player.IsPlaying){transitionTimer.Stop();return;}
-        var duration=audio.CrossfadeMilliseconds>0?audio.CrossfadeMilliseconds:audio.FadeOutMilliseconds;
+        var duration=audio.CrossfadeMilliseconds;
         if(duration<=0||current==null||current.Source==Radio.Source||queue.Count==0)return;
         var length=audio.Player.Length;var position=audio.Player.Time;
         // Don't skip short clips, or start early when the duration is unknown.
@@ -754,7 +757,7 @@ public sealed class MainWindow:Window
         if(automatic&&repeat&&current!=null&&!skippedTracks.Contains(current.Id)&&delta>0){Play(current,true,automatic:true);return;}
         var next=QueueNavigation.Next(queue,pendingTrack?.Id??current?.Id,skippedTracks,delta,shuffle);
         if(next==null){StopUnavailableQueue();return;}
-        Play(next,true,automatic:true);
+        Play(next,true,automatic:automatic);
     }
     private static string Time(long ms){var t=TimeSpan.FromMilliseconds(Math.Max(0,ms));return t.TotalHours>=1?t.ToString(@"h\:mm\:ss"):t.ToString(@"m\:ss");}
     private void InitializeMediaControls()
@@ -1094,7 +1097,7 @@ public sealed class MainWindow:Window
         stack.Children.Add(Btn("Найти исполнителя",()=>{w.Close();SearchArtist(track);},true));
         w.Content=new ScrollViewer{Content=stack,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};ShowThemedDialog(w);
     }
-    private void ShowThemedDialog(Window w)
+    private void ShowThemedDialog(Window w,bool sidePanel=false)
     {
         var content=w.Content as UIElement;w.Content=null;
         w.WindowStyle=WindowStyle.None;w.Background=B("Panel");w.Foreground=B("Fg");
@@ -1103,12 +1106,27 @@ public sealed class MainWindow:Window
         var header=new DockPanel{Background=B("Surface"),LastChildFill=true};var close=Btn("×",w.Close,false,"Закрыть");close.Width=32;close.Padding=new Thickness(5);DockPanel.SetDock(close,Dock.Right);header.Children.Add(close);
         var label=Label(w.Title,14,false,true);label.Margin=new Thickness(12,0,0,0);header.Children.Add(label);
         header.MouseLeftButtonDown+=(_,e)=>{if(Ancestor<ButtonBase>(e.OriginalSource as DependencyObject)==null&&e.LeftButton==MouseButtonState.Pressed){try{w.DragMove();}catch(InvalidOperationException){}}};
-        Add(grid,header,0);if(content!=null)Add(grid,content,1);w.Content=new Border{BorderBrush=B("Line"),BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(10),Child=grid};w.ShowDialog();
+        Add(grid,header,0);if(content!=null)Add(grid,content,1);w.Content=new Border{BorderBrush=B("Line"),BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(10),Child=grid};if(sidePanel)w.Show();else w.ShowDialog();
+    }
+    private void PositionSettings()
+    {
+        if(settingsWindow is not Window w||mini||!double.IsFinite(Left)||!double.IsFinite(Top))return;
+        var dpi=VisualTreeHelper.GetDpi(this);
+        var screen=Forms.Screen.FromHandle(new System.Windows.Interop.WindowInteropHelper(this).Handle).WorkingArea;
+        var area=new Rect(screen.Left/dpi.DpiScaleX,screen.Top/dpi.DpiScaleY,screen.Width/dpi.DpiScaleX,screen.Height/dpi.DpiScaleY);
+        w.Height=Math.Min(Math.Max(360,Height),area.Height);
+        var right=Left+Width+6;var left=Left-w.Width-6;
+        w.Left=right+w.Width<=area.Right?right:left>=area.Left?left:Math.Clamp(right,area.Left,Math.Max(area.Left,area.Right-w.Width));
+        w.Top=Math.Clamp(Top,area.Top,Math.Max(area.Top,area.Bottom-w.Height));
     }
     private void SettingsDialog()
     {
-        var w=new Window{Title="Настройки Sonora",Owner=this,Width=480,Height=590,WindowStartupLocation=WindowStartupLocation.CenterOwner,Background=B("Panel"),Foreground=B("Fg"),ResizeMode=ResizeMode.NoResize};
-        var s=new StackPanel{Margin=new Thickness(16)};
+        if(settingsWindow!=null){settingsWindow.Close();return;}
+        if(mini)return;
+        if(navigationPopup!=null)navigationPopup.IsOpen=false;
+        var w=new Window{Title="Настройки Sonora",Owner=this,Width=330,Height=590,ShowInTaskbar=false,WindowStartupLocation=WindowStartupLocation.Manual,Background=B("Panel"),Foreground=B("Fg"),ResizeMode=ResizeMode.NoResize};
+        settingsWindow=w;w.Closed+=(_,_)=>{if(settingsWindow==w)settingsWindow=null;};PositionSettings();
+        var s=new StackPanel{Margin=new Thickness(10)};
         s.Children.Add(Label("Устройство вывода",15,false,true));
         var devices=new List<(string Id,string Name)>{("","По умолчанию Windows")};devices.AddRange(audio.Devices());
         var output=new ComboBox{ItemsSource=devices.Select(x=>x.Name).ToList(),SelectedIndex=Math.Max(0,devices.FindIndex(x=>x.Id==library.OutputDevice)),Margin=new Thickness(0,6,0,12)};s.Children.Add(output);
@@ -1143,7 +1161,7 @@ public sealed class MainWindow:Window
             try{SetStartup(startup.IsChecked==true);}catch(Exception e){SetStatus("Не удалось изменить автозапуск: "+SafeError(e));}
             RememberScroll();Persist();w.Close();SetTheme();Build();if(restart)SetStatus("Настройки звука вступят в силу после перезапуска Sonora");
         },true));
-        w.Content=new ScrollViewer{Content=s,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};ShowThemedDialog(w);
+        w.Content=new ScrollViewer{Content=s,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};ShowThemedDialog(w,sidePanel:true);
     }
     private void EqualizerDialog()
     {
@@ -1217,7 +1235,7 @@ public sealed class MainWindow:Window
     {
         if(exiting)return;Microsoft.Win32.SystemEvents.UserPreferenceChanged-=SystemThemeChanged;
         RememberMiniPosition();if(current!=null){library.LastTrack=current;library.LastQueue=queue.ToList();library.LastPosition=Math.Max(0,audio.Player.Time>0?audio.Player.Time:lastKnownPosition>0?lastKnownPosition:resumePosition);}
-        exiting=true;if(navigationPopup!=null)navigationPopup.IsOpen=false;trayHoverTimer.Stop();CloseTrayPreview();spectrumWindow?.Close();StopSpectrum();timer.Stop();transitionTimer.Stop();miniHoverTimer.Stop();volumeSaveTimer.Stop();downloadUiTimer.Stop();importCancel?.Cancel();reconnect?.Cancel();catalogCancel?.Cancel();playCancel?.Cancel();var downloads=activeDownloads.Values.Select(j=>j.Work).ToArray();CancelDownloads();
+        exiting=true;settingsWindow?.Close();if(navigationPopup!=null)navigationPopup.IsOpen=false;trayHoverTimer.Stop();CloseTrayPreview();spectrumWindow?.Close();StopSpectrum();timer.Stop();transitionTimer.Stop();miniHoverTimer.Stop();volumeSaveTimer.Stop();downloadUiTimer.Stop();importCancel?.Cancel();reconnect?.Cancel();catalogCancel?.Cancel();playCancel?.Cancel();var downloads=activeDownloads.Values.Select(j=>j.Work).ToArray();CancelDownloads();
         var h=new System.Windows.Interop.WindowInteropHelper(this).Handle;foreach(var id in registeredKeys)UnregisterHotKey(h,id);registeredKeys.Clear();hotkeySource?.RemoveHook(HotkeyMessage);
         Persist();try{mediaControls?.Dispose();}catch(System.Runtime.InteropServices.COMException){}mediaControls=null;tray.Visible=false;tray.Dispose();trayIcon?.Dispose();Hide();
         await Task.WhenAll(downloads);
