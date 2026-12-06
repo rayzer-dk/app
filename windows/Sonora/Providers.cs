@@ -15,7 +15,7 @@ using HtmlAgilityPack;
 namespace Sonora;
 public sealed class Providers : IDisposable
 {
-    public static readonly string[] Names={"Z3.FM","Зайцев.NET","UKRtone","Easy Apps RU","Easy Apps UA"};
+    public static readonly string[] Names={"Z3.FM","Зайцев.NET","UKRtone","Easy Apps RU","Easy Apps UA",Radio.Source};
     private const int MaxText=2_000_000;
     private const long MaxFile=64L*1024*1024;
     private readonly HttpClient http=new(new SocketsHttpHandler{AllowAutoRedirect=false,ConnectTimeout=TimeSpan.FromSeconds(10),AutomaticDecompression=DecompressionMethods.None,UseCookies=false}){Timeout=Timeout.InfiniteTimeSpan};
