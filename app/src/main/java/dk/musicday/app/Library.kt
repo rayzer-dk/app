@@ -12,11 +12,12 @@ data class Track(
  val source:String, val artwork:String="", val license:String="", val sourcePage:String="",
  val licenseUrl:String="", val favorite:Boolean=false, val local:Boolean=false,
  val lastPlayed:Long=0, val savedAt:Long=0, @ColumnInfo(defaultValue="''") val downloadUrl:String="", @ColumnInfo(defaultValue="''") val durationLabel:String="",
- @ColumnInfo(defaultValue="''") val playbackBasis:String=""
+ @ColumnInfo(defaultValue="''") val playbackBasis:String="", @ColumnInfo(defaultValue="''") val album:String=""
 ){
  fun media():MediaItem {
   val meta=MediaMetadata.Builder().setTitle(title).setArtist(artist.ifBlank{source}).setIsPlayable(true).setIsBrowsable(false)
-  if(artwork.startsWith("https://"))meta.setArtworkUri(Uri.parse(artwork))
+  if(artwork.startsWith("https://")||(local&&artwork.startsWith("content://dk.musicday.app.provider.audio/covers/")))meta.setArtworkUri(Uri.parse(artwork))
+  if(album.isNotBlank())meta.setAlbumTitle(album)
   return MediaItem.Builder().setMediaId(id).setUri(uri).setMediaMetadata(meta.build()).apply{if(source=="SoundCloud")setMimeType(androidx.media3.common.MimeTypes.APPLICATION_M3U8) else if(!local&&(ZaycevPublicAudio.playable(this@Track)||UkrToneCatalog.playable(this@Track)))setMimeType(androidx.media3.common.MimeTypes.AUDIO_MPEG)}.build()
  }
 }
@@ -98,7 +99,7 @@ internal fun LibraryDao.lookupTracks(ids:List<String>):Map<String,Track> =
 internal fun Track.withLibraryState(old:Track?):Track =
  if(old==null)this else copy(favorite=old.favorite,local=old.local,lastPlayed=old.lastPlayed,savedAt=old.savedAt)
 
-@Database(entities=[Track::class,Playlist::class,Entry::class],version=4,exportSchema=false)
+@Database(entities=[Track::class,Playlist::class,Entry::class],version=5,exportSchema=false)
 abstract class Library:RoomDatabase(){
  abstract fun dao():LibraryDao
  companion object{
@@ -109,6 +110,8 @@ abstract class Library:RoomDatabase(){
     override fun migrate(db:androidx.sqlite.db.SupportSQLiteDatabase){db.execSQL("ALTER TABLE tracks ADD COLUMN durationLabel TEXT NOT NULL DEFAULT ''")}
    },object:androidx.room.migration.Migration(3,4){
     override fun migrate(db:androidx.sqlite.db.SupportSQLiteDatabase){db.execSQL("ALTER TABLE tracks ADD COLUMN playbackBasis TEXT NOT NULL DEFAULT ''")}
+   },object:androidx.room.migration.Migration(4,5){
+    override fun migrate(db:androidx.sqlite.db.SupportSQLiteDatabase){db.execSQL("ALTER TABLE tracks ADD COLUMN album TEXT NOT NULL DEFAULT ''")}
    }).build().also{instance=it}}
  }
 }
