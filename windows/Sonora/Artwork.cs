@@ -26,7 +26,7 @@ internal static class Artwork
     {
         if(string.IsNullOrWhiteSpace(address)||address.Length>2048||!Uri.TryCreate(address,UriKind.Absolute,out var u))return "";
         if(u.Scheme!="https"||u.Port!=443||u.UserInfo.Length!=0||u.Fragment.Length!=0||u.Query.Length!=0)return "";
-        if(u.Host is not ("z3.fm" or "m.z3.fm" or "www.z3.fm" or "zaycev.net" or "www.zaycev.net" or "ru.zaycev.net" or "ukrtone.com" or "www.ukrtone.com" or "static.hitmcdn.com" or "hitmcdn.com" or "labs.easyapps.kz"))return "";
+        if(u.Host is not ("z3.fm" or "m.z3.fm" or "www.z3.fm" or "zaycev.net" or "www.zaycev.net" or "ru.zaycev.net" or "ukrtone.com" or "www.ukrtone.com" or "static.hitmcdn.com" or "hitmcdn.com" or "labs.easyapps.kz" or "muzportal.net" or "cdnimg.zaycev.net"))return "";
         return Path.GetExtension(u.AbsolutePath).ToLowerInvariant() is ".jpg" or ".jpeg" or ".png" or ".webp"?u.AbsoluteUri:"";
     }
     internal static Task<BitmapSource?> Get(string? address)
