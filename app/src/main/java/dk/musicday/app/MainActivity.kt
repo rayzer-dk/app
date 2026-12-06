@@ -521,7 +521,7 @@ class MainActivity:AppCompatActivity(){
    prefs.edit().putString("provider",key).apply();d.dismiss();render()
   }
   wide(c,label("Музыкальные источники",12,muted,true),4)
-  choice(c,"ЗК",if(provider=="easyapps")R.drawable.lucide_check else R.drawable.lucide_music){select("easyapps")}
+  choice(c,"ЗК / Easy Apps",if(provider=="easyapps")R.drawable.lucide_check else R.drawable.lucide_music){select("easyapps")}
   for((key,name) in listOf("z3" to "Z3.FM","zaycev" to "Зайцев.NET","ukrtone" to "UKRtone")){
    choice(c,name,if(key==provider)R.drawable.lucide_check else R.drawable.lucide_music){select(key)}
   }
@@ -829,7 +829,7 @@ class MainActivity:AppCompatActivity(){
   val downloadable=Rules.canSave(t)
   val canCheckDownload=ProviderNetworkAdapter.hasDownloadCheck(this,t)
   if(downloadable||canCheckDownload)choice(c,if(downloadable)"Скачать" else "Проверить скачивание",R.drawable.lucide_download){d.dismiss();requestDownload(t)}
-  else if(!t.local&&t.source!="Радио")wide(c,label(if(t.source=="Зайцев.NET")"Скачивание: нужен доступ от Зайцев.NET" else "Скачивание не предоставлено источником",12,muted),4)
+  else if(!t.local&&t.source!="Радио")choice(c,"Скачивание недоступно",R.drawable.lucide_download){toast(if(t.source=="Зайцев.NET")"Сервер не предоставил файл для скачивания" else "Источник не предоставил разрешённый файл для скачивания")}
   choice(c,"Добавить в плейлист",R.drawable.lucide_list){d.dismiss();pickPlaylist(t)}
   if(tab=="library"&&collection.startsWith("list:")){
    val name=collection.removePrefix("list:")
@@ -1240,6 +1240,6 @@ class MainActivity:AppCompatActivity(){
     attribution?.let{soundCloudLogo(h.attribution,it)}
    }
    h.attribution.visibility=if(attribution==null)View.GONE else View.VISIBLE
-   h.title.text=t.title;h.artist.text=t.artist.ifBlank{t.source}+(if(t.durationLabel.isNotBlank())" · "+t.durationLabel else "")+(if(!playable)if(hasWebsite)" · каталог" else " · поиск записи" else "")+(if(t.license.isNotBlank())" · "+t.license.uppercase() else "");if(h.artKey!=t.artwork){h.artKey=t.artwork;setArt(h.img,t.artwork)};favoriteIcon(h.fav,t.favorite);h.fav.visibility=View.VISIBLE;h.fav.setOnClickListener{favorite(t)};val action=TrackRowAction.forTrack(Rules.canSave(t),ProviderNetworkAdapter.hasDownloadCheck(this@MainActivity,t),t.source=="Easy Apps"||t.source=="Зайцев.NET");h.save.visibility=if(action==TrackRowAction.HIDDEN)View.GONE else View.VISIBLE;h.save.isEnabled=action in setOf(TrackRowAction.DOWNLOAD,TrackRowAction.CHECK_DOWNLOAD);h.save.alpha=if(h.save.isEnabled)1f else 0.5f;icon(h.save,R.drawable.lucide_download);h.save.contentDescription=when(action){TrackRowAction.DOWNLOAD->"Скачать";TrackRowAction.CHECK_DOWNLOAD->"Проверить скачивание";else->"Скачивание недоступно"};h.save.tooltipText=h.save.contentDescription;h.save.setOnClickListener{requestDownload(t)};h.more.setOnClickListener{trackMenu(t)};h.row.setOnClickListener{if(android.animation.ValueAnimator.areAnimatorsEnabled()){h.row.animate().cancel();h.row.alpha=0.85f;h.row.animate().alpha(1f).setDuration(150).start()};play(t)};h.row.setOnLongClickListener{trackMenu(t);true}}
+   h.title.text=t.title;h.artist.text=t.artist.ifBlank{t.source}+(if(t.durationLabel.isNotBlank())" · "+t.durationLabel else "")+(if(!playable)if(hasWebsite)" · каталог" else " · поиск записи" else "")+(if(t.license.isNotBlank())" · "+t.license.uppercase() else "");if(h.artKey!=t.artwork){h.artKey=t.artwork;setArt(h.img,t.artwork)};favoriteIcon(h.fav,t.favorite);h.fav.visibility=View.VISIBLE;h.fav.setOnClickListener{favorite(t)};val action=TrackRowAction.forTrack(Rules.canSave(t),ProviderNetworkAdapter.hasDownloadCheck(this@MainActivity,t),!t.local&&t.source!="Радио");h.save.visibility=if(action==TrackRowAction.HIDDEN)View.GONE else View.VISIBLE;h.save.isEnabled=action in setOf(TrackRowAction.DOWNLOAD,TrackRowAction.CHECK_DOWNLOAD);h.save.alpha=if(h.save.isEnabled)1f else 0.5f;icon(h.save,R.drawable.lucide_download,if(h.save.isEnabled)accent else muted);h.save.contentDescription=when(action){TrackRowAction.DOWNLOAD->"Скачать";TrackRowAction.CHECK_DOWNLOAD->"Проверить скачивание";else->"Скачивание недоступно"};h.save.tooltipText=h.save.contentDescription;h.save.setOnClickListener{requestDownload(t)};h.more.setOnClickListener{trackMenu(t)};h.row.setOnClickListener{if(android.animation.ValueAnimator.areAnimatorsEnabled()){h.row.animate().cancel();h.row.alpha=0.85f;h.row.animate().alpha(1f).setDuration(150).start()};play(t)};h.row.setOnLongClickListener{trackMenu(t);true}}
  }
 }
