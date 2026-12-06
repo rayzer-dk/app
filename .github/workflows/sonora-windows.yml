@@ -1,0 +1,100 @@
+name: Sonora Windows
+on:
+  push:
+    branches: ['sonora/windows']
+    paths:
+      - 'windows/**'
+      - '.github/workflows/sonora-windows.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: sonora-windows-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Validate version
+        shell: pwsh
+        run: |
+          [xml]$project = Get-Content windows/Sonora/Sonora.csproj
+          $version = $project.Project.PropertyGroup.Version
+          if ($version -notmatch '^[0-9]\.[0-9]\.[0-9]$') { throw 'Version must use one digit in each field' }
+          "SONORA_VERSION=$version" | Out-File $env:GITHUB_ENV -Append
+      - name: Create native application icon
+        shell: powershell
+        run: |
+          Add-Type -AssemblyName System.Drawing
+          Add-Type @'
+          using System;
+          using System.Runtime.InteropServices;
+          public static class SonoraIcon { [DllImport("user32.dll")] public static extern bool DestroyIcon(IntPtr h); }
+          '@
+          $bmp = New-Object System.Drawing.Bitmap 64,64
+          $g = [System.Drawing.Graphics]::FromImage($bmp)
+          $g.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
+          $g.Clear([System.Drawing.Color]::Transparent)
+          $brush = New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(120,220,196))
+          $g.FillEllipse($brush,2,2,60,60)
+          $font = New-Object System.Drawing.Font("Segoe UI Symbol",35,[System.Drawing.FontStyle]::Bold)
+          $g.DrawString([string][char]0x266A,$font,[System.Drawing.Brushes]::DarkSlateGray,11,0)
+          $h = $bmp.GetHicon()
+          $icon = [System.Drawing.Icon]::FromHandle($h)
+          $stream = [System.IO.File]::Create("$pwd/windows/Sonora/Sonora.ico")
+          $icon.Save($stream)
+          $stream.Dispose(); $icon.Dispose(); [void][SonoraIcon]::DestroyIcon($h)
+          $font.Dispose(); $brush.Dispose(); $g.Dispose(); $bmp.Dispose()
+      - name: Compile and publish self-contained Windows executable
+        shell: pwsh
+        run: |
+          dotnet restore windows/Sonora/Sonora.csproj
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet publish windows/Sonora/Sonora.csproj -c Release -r win-x64 --self-contained true -p:ApplicationIcon=Sonora.ico -o windows/publish --no-restore
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not (Test-Path windows/publish/Sonora.exe)) { throw 'Executable not found' }
+          if (-not (Get-ChildItem windows/publish -Recurse -Filter libvlc.dll)) { throw 'Native VLC runtime missing' }
+      - name: Verify native local playback and catalog contracts
+        shell: pwsh
+        run: |
+          $report=Join-Path $pwd 'windows/self-test.txt'
+          $process=Start-Process -FilePath "$pwd/windows/publish/Sonora.exe" -ArgumentList @('--self-test', ('"' + $report + '"')) -PassThru
+          if (-not $process.WaitForExit(60000)) { $process.Kill(); throw 'Self-test timed out' }
+          Get-Content $report
+          if ($process.ExitCode -ne 0) { throw 'Self-test failed' }
+      - name: Package portable archive
+        shell: pwsh
+        run: |
+          Copy-Item windows/README.md windows/publish/README.md
+          $name="Sonora_Windows_v$env:SONORA_VERSION"
+          New-Item -ItemType Directory -Force windows/dist | Out-Null
+          Compress-Archive -Path windows/publish/* -DestinationPath "windows/dist/$name.zip"
+          (Get-FileHash "windows/dist/$name.zip" -Algorithm SHA256).Hash + "  $name.zip" | Set-Content windows/dist/SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Sonora_Windows_Portable
+          path: windows/dist/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Sonora_Windows_Test_Report
+          path: windows/self-test.txt
+      - name: Build Windows installer
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          if (-not (Test-Path $iscc)) { throw 'Inno Setup not installed' }
+          & $iscc windows/installer/Sonora.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Sonora_Windows_Setup
+          path: windows/installer/output/*.exe
+          if-no-files-found: error
