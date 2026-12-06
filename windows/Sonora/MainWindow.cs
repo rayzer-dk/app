@@ -360,7 +360,9 @@ public sealed class MainWindow:Window
             current=t;playingFile=QueueNavigation.PreferOffline(t,library.Downloads);
             Interlocked.Exchange(ref lastKnownPosition,resumePosition);UpdatePlayer();UpdateVisibleRows();SetStatus("Подключение · "+playingFile.Source);
             await audio.Start(playingFile,providers,token);token.ThrowIfCancellationRequested();
-            library.LastTrack=t;library.LastPosition=resumePosition;library.Remember(t);if(section=="История"||section=="Очередь")RefreshRows();
+            library.LastTrack=t;library.LastPosition=resumePosition;
+            try{library.Remember(t);}catch(Exception e)when(e is IOException or UnauthorizedAccessException){SetStatus("Не удалось сохранить историю");}
+            if(section=="История"||section=="Очередь")RefreshRows();
         }
         catch(Exception e){if(!token.IsCancellationRequested&&!exiting)failure=e;}
         finally{if(acquired){opening=false;playbackGate.Release();}UpdatePlayer();}
