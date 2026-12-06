@@ -50,7 +50,7 @@ internal object Z3Download {
    network(c,wifiOnly)
    val session=client.newBuilder().cookieJar(PublicSiteSession()).build()
    val dao=Library.of(c).dao()
-   dao.track("download:"+t.id)?.takeIf{it.local}?.let{return android.net.Uri.parse(it.uri)}
+   dao.track("download:"+t.id)?.takeIf{it.local&&readableOffline(c,it)}?.let{return android.net.Uri.parse(it.uri)}
    val selected=if(PublicTrackStream.page(t)!=null)t else t.copy(sourcePage=Z3Catalog.findExactPage(t)?:throw IOException("Не найдена точная композиция"))
    val page=PublicTrackStream.page(selected)?:throw IOException("Не найдена страница композиции")
    val alternate=page.newBuilder().host(if(page.host=="m.z3.fm")"z3.fm" else "m.z3.fm").build()
