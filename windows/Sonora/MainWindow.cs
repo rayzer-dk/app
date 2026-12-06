@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Net.Http;
 using System.Linq;
 using System.Collections.Generic;
 using System.Threading;
@@ -37,8 +38,9 @@ public sealed class MainWindow:Window
     private List<Track> queue=new();
     private Track? current;
     private CancellationTokenSource? catalogCancel,playCancel;
-    private bool mini,exiting,updating,repeat,shuffle,menuOpen;
+    private bool mini,exiting,updating,repeat,shuffle,menuOpen=true;
     private Track? pendingTrack;
+    private bool initialCatalogStarted;
     private long resumePosition,lastKnownPosition;
     private int retries;
     private CancellationTokenSource? reconnect;
@@ -130,8 +132,8 @@ public sealed class MainWindow:Window
         volumeSaveTimer.Tick+=(_,_)=>{volumeSaveTimer.Stop();Persist();};
         downloadUiTimer.Tick+=(_,_)=>{downloadUiTimer.Stop();if(!exiting)RefreshDownloadProgress();};
         miniHoverTimer.Tick+=(_,_)=>{miniHoverTimer.Stop();if(!exiting&&mini&&IsMouseOver&&miniInfo!=null&&Content is FrameworkElement card&&card.ContextMenu?.IsOpen!=true){miniInfo.IsOpen=true;UpdateMiniInfo();}};
-        IsVisibleChanged+=(_,_)=>{if(IsVisible){timer.Start();UpdatePlayer();if(IsLoaded&&!mini&&activeCatalog==null&&!smokeTest)_=LoadCatalog(false);}else{timer.Stop();miniHoverTimer.Stop();if(miniInfo!=null)miniInfo.IsOpen=false;RefreshSpectrum();}};
-        if(!smokeTest)Loaded+=async (_,_)=>{if(library.StartMode=="tray")Hide();else if(library.StartMode=="mini"&&!mini)ToggleMini();else await LoadCatalog(false);};
+        IsVisibleChanged+=(_,_)=>{if(IsVisible){timer.Start();UpdatePlayer();if(IsLoaded&&!mini&&activeCatalog==null&&!smokeTest&&!initialCatalogStarted){initialCatalogStarted=true;_=LoadCatalog(false);}}else{timer.Stop();miniHoverTimer.Stop();if(miniInfo!=null)miniInfo.IsOpen=false;RefreshSpectrum();}};
+        if(!smokeTest)Loaded+=async (_,_)=>{if(library.StartMode=="tray")Hide();else if(library.StartMode=="mini"&&!mini)ToggleMini();else{await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);if(!exiting&&activeCatalog==null&&!initialCatalogStarted){initialCatalogStarted=true;await LoadCatalog(false);}}};
         Closing+=(_,e)=>{if(!exiting){e.Cancel=true;if(mini){RememberMiniPosition();Hide();}else Exit();}};
         StateChanged+=(_,_)=>{if(WindowState==WindowState.Minimized){WindowState=WindowState.Normal;if(!mini)ToggleMini();else Hide();}};
         PreviewKeyDown+=(_,e)=>{if(e.Key==Key.MediaPlayPause){TogglePlay();e.Handled=true;return;}if(e.Key==Key.MediaNextTrack){Next(1);e.Handled=true;return;}if(e.Key==Key.MediaPreviousTrack){Next(-1);e.Handled=true;return;}if(e.Key==Key.Space&&Keyboard.FocusedElement is not TextBox&&Keyboard.FocusedElement is not Button&&Keyboard.FocusedElement is not ComboBox){TogglePlay();e.Handled=true;}};
@@ -246,10 +248,13 @@ public sealed class MainWindow:Window
         {
             var filters=new Grid{Margin=new Thickness(0,0,0,6)};filters.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(160)});filters.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star)});filters.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});
             sources=new ComboBox{ItemsSource=section=="Радио"?new[]{Radio.Source}:new[]{Providers.AllSources}.Concat(Providers.Names.Where(x=>x!=Radio.Source)).ToArray(),SelectedItem=source,FontSize=14,Padding=new Thickness(8),Margin=new Thickness(0,0,8,0)};
-            sources.SelectionChanged+=async (_,_)=>{if(sources.SelectedItem is string s&&s!=source){RememberScroll();source=s;query="";if(search!=null)search.Text="";pendingScrollKey=ScrollKey();await LoadCatalog(false);}};
+            if(section=="Радио"){
+                var countries=RadioCountries();sources.ItemsSource=countries.Select(x=>x.Label).ToArray();sources.SelectedIndex=Math.Max(0,Array.FindIndex(countries,x=>x.Value==library.RadioCountry));sources.ToolTip="Страна радиостанции";
+                sources.SelectionChanged+=async (_,_)=>{if(sources.SelectedIndex<0)return;RememberScroll();library.RadioCountry=countries[sources.SelectedIndex].Value;Persist();pendingScrollKey=ScrollKey();await LoadCatalog(false);};
+            }else sources.SelectionChanged+=async (_,_)=>{if(sources.SelectedItem is string s&&s!=source){RememberScroll();source=s;query="";if(search!=null)search.Text="";pendingScrollKey=ScrollKey();await LoadCatalog(false);}};
             search=new TextBox{Text=query,ToolTip="Поиск по названию и исполнителю"};
             search.KeyDown+=async (_,e)=>{if(e.Key==Key.Enter){RememberScroll();query=search.Text;pendingScrollKey=ScrollKey();await LoadCatalog(false);}};
-            var searchBox=new DockPanel{LastChildFill=true};var clearSearch=MiniIcon("x","Сбросить поиск",()=>{RememberScroll();query="";if(search!=null)search.Text="";pendingScrollKey=ScrollKey();_=LoadCatalog(false);});DockPanel.SetDock(clearSearch,Dock.Right);searchBox.Children.Add(clearSearch);searchBox.Children.Add(search);Add(filters,sources,0);Add(filters,searchBox,0,1);Add(filters,Btn("Найти",()=>{RememberScroll();query=search?.Text??"";pendingScrollKey=ScrollKey();_ =LoadCatalog(false);},true),0,2);filters.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});Add(filters,Btn(section=="Радио"?"Страны / фильтры":"Фильтры",CatalogFilters),0,3);Add(content,filters,1);
+            var searchBox=new DockPanel{LastChildFill=true};var clearSearch=MiniIcon("x","Сбросить поиск и фильтры",()=>{RememberScroll();query="";if(search!=null)search.Text="";if(section=="Радио"){library.RadioCountry=library.RadioLanguage=library.RadioGenre="";Persist();Build();}pendingScrollKey=ScrollKey();_=LoadCatalog(false);});DockPanel.SetDock(clearSearch,Dock.Right);searchBox.Children.Add(clearSearch);searchBox.Children.Add(search);Add(filters,sources,0);Add(filters,searchBox,0,1);Add(filters,Btn("Найти",()=>{RememberScroll();query=search?.Text??"";pendingScrollKey=ScrollKey();_ =LoadCatalog(false);},true),0,2);filters.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});Add(filters,Btn(section=="Радио"?"Страны / фильтры":"Фильтры",CatalogFilters),0,3);Add(content,filters,1);
         }
         if(section=="Загрузки")
         {
@@ -871,6 +876,12 @@ public sealed class MainWindow:Window
         foreach(var job in activeDownloads.Values.ToArray())job.Cancel.Cancel();
         RefreshDownloadProgress();UpdateVisibleRows();UpdatePlayer();SetStatus("Загрузки отменены");
     }
+    private static (string Label,string Value)[] RadioCountries()
+    {
+        var common=new[]{("Все страны",""),("Украина","UA"),("Дания","DK"),("Германия","DE"),("Польша","PL"),("Великобритания","GB"),("США","US"),("Россия","RU"),("Франция","FR"),("Швеция","SE")};
+        var extra=System.Globalization.CultureInfo.GetCultures(System.Globalization.CultureTypes.SpecificCultures).Select(c=>new System.Globalization.RegionInfo(c.Name)).Where(r=>r.TwoLetterISORegionName.Length==2).GroupBy(r=>r.TwoLetterISORegionName).Select(g=>g.First()).Where(r=>!common.Any(c=>c.Item2==r.TwoLetterISORegionName)).OrderBy(r=>r.DisplayName).Select(r=>(r.DisplayName,r.TwoLetterISORegionName));
+        return common.Concat(extra).ToArray();
+    }
     private void CatalogFilters()
     {
         if(section!="Радио"&&source!=Providers.AllSources){SetStatus("Выберите «Общий поиск» для настройки источников");return;}
@@ -878,12 +889,12 @@ public sealed class MainWindow:Window
         var s=new StackPanel{Margin=new Thickness(14)};
         if(section=="Радио")
         {
-            var countries=new[]{("Все страны",""),("Украина","UA"),("Дания","DK"),("Германия","DE"),("Польша","PL"),("Великобритания","GB"),("США","US"),("Россия","RU"),("Франция","FR"),("Швеция","SE")};
+            var countries=RadioCountries();
             var langs=new[]{("Все языки",""),("Украинский","ukrainian"),("Русский","russian"),("Английский","english"),("Датский","danish"),("Немецкий","german"),("Польский","polish")};
             var genres=new[]{("Все жанры",""),("Поп","pop"),("Рок","rock"),("Джаз","jazz"),("Классика","classical"),("Электронная","electronic"),("Новости","news"),("Ретро","oldies")};
             ComboBox Choice(string title,(string Label,string Value)[] items,string value){s.Children.Add(Label(title,14,false,true));var box=new ComboBox{ItemsSource=items.Select(x=>x.Label).ToArray(),SelectedIndex=Math.Max(0,Array.FindIndex(items,x=>x.Value==value)),Margin=new Thickness(0,5,0,12)};s.Children.Add(box);return box;}
             var country=Choice("Страна",countries,library.RadioCountry);var language=Choice("Язык",langs,library.RadioLanguage);var genre=Choice("Жанр",genres,library.RadioGenre);
-            s.Children.Add(Btn("Применить",()=>{RememberScroll();library.RadioCountry=countries[Math.Max(0,country.SelectedIndex)].Item2;library.RadioLanguage=langs[Math.Max(0,language.SelectedIndex)].Item2;library.RadioGenre=genres[Math.Max(0,genre.SelectedIndex)].Item2;Persist();w.Close();pendingScrollKey=ScrollKey();_=LoadCatalog(false);},true));
+            s.Children.Add(Btn("Применить",()=>{RememberScroll();library.RadioCountry=countries[Math.Max(0,country.SelectedIndex)].Item2;library.RadioLanguage=langs[Math.Max(0,language.SelectedIndex)].Item2;library.RadioGenre=genres[Math.Max(0,genre.SelectedIndex)].Item2;Persist();w.Close();pendingScrollKey=ScrollKey();Build();_=LoadCatalog(false);},true));
         }
         else
         {
