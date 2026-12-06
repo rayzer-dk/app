@@ -56,6 +56,8 @@ internal static class SelfTest
             var muzHtml="""<div class="mzk-track-hero" data-id="123" data-base-title="Fixture" data-base-artist="Artist" data-audio-320="/uploads/music/fixture.mp3"><button class="mzk-track-play play-btn" data-id="123" aria-label="Слушать">Слушать</button></div>""";
             Check(Providers.MuzportalStream(muz,muzHtml,new Uri(muz.Page))?.AbsolutePath=="/uploads/music/fixture.mp3","Exact Muzportal playback");
             Check(Providers.MuzportalStream(muz,muzHtml.Replace("data-id=\"123\"","data-id=\"999\""),new Uri(muz.Page))==null&&!Providers.SupportsDownload(muz.Source),"Muzportal rejects mismatched recording and ungranted downloads");
+            var muzCatalog=Providers.Parse("Музпортал","""<div><a href="/ru/123-fixture.html">Fixture</a><span>Artist</span><span>3:21</span></div>""",new Uri("https://muzportal.net/ru/novinki/"));
+            Check(muzCatalog.Count==1&&muzCatalog[0].Artist=="Artist"&&muzCatalog[0].Title=="Fixture","Muzportal plain text catalog");
             Check(Providers.Mp3(new byte[]{255,251,144,0}),"MP3 header");
             Check(!Providers.Mp3(System.Text.Encoding.UTF8.GetBytes("<html>refused</html>")),"Reject HTML");
             var rows=Providers.Parse("Z3.FM","""<div class="song song-xl"><span class="song-artist">Test artist</span><a class="song-name" href="/song/123">Test song</a><span>3:10</span></div>""",new Uri("https://z3.fm/"));
@@ -96,6 +98,15 @@ internal static class SelfTest
                 Four("RIFF");w.Write(36+data);Four("WAVE");Four("fmt ");w.Write(16);w.Write((short)1);w.Write((short)1);w.Write(rate);w.Write(rate*2);w.Write((short)2);w.Write((short)16);Four("data");w.Write(data);
                 for(int i=0;i<samples;i++)w.Write((short)(Math.Sin(i*2*Math.PI*440/rate)*1000));
             }
+            var playlist=wave+".m3u8";
+            try{
+                var local=new Track("fixture-local","Fixture","Artist","Локальный файл","",LocalFile:wave);
+                Check(PlaylistFiles.Export(playlist,new[]{local,available},Array.Empty<Track>())==1,"M3U export omits nonlocal sources");
+                File.AppendAllLines(playlist,new[]{"https://example.invalid/audio.mp3",Path.GetFileName(wave),wave+".missing"});
+                var imported=PlaylistFiles.Import(playlist);
+                Check(imported.Count==1&&imported[0].LocalFile==wave,"M3U relative and absolute deduplication");
+                Check(PlaylistFiles.Export(playlist,new[]{available},new[]{local with{Id=available.Id}})==1,"M3U export saved copy");
+            }finally{if(File.Exists(playlist))File.Delete(playlist);}
             using(var providers=new Providers())
             using(var engine=new Playback(test:true))
             {
@@ -116,7 +127,7 @@ internal static class SelfTest
             }
             var app=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};
             var window=new MainWindow(smokeTest:true);window.SmokeTestViews();
-            File.WriteAllText(report,"PASS: grant separation, MP3 signature, Z3/UKRtone parsing, LibVLC local WAV playback, equalizer, main/mini window and themes, safe radio, HTTP range seeking, artwork URL validation, missing-track skip, offline fallback, all-unavailable stop and interrupted-stream detection."+Environment.NewLine);
+            File.WriteAllText(report,"PASS: grant separation, MP3 signature, Z3/UKRtone parsing, LibVLC local WAV playback, equalizer, main/mini window and themes, safe radio, HTTP range seeking, artwork URL validation, missing-track skip, offline fallback, all-unavailable stop interrupted-stream detection, Muzportal catalog and local M3U/M3U8 import/export."+Environment.NewLine);
             return 0;
         }
         catch(Exception e){File.WriteAllText(report,"FAIL: "+e.GetType().Name+" "+e.Message);return 1;}
