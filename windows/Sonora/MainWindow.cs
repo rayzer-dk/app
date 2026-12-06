@@ -340,7 +340,7 @@ public sealed class MainWindow:Window
     {
         if(exiting)return;
         if(!recovering){reconnect?.Cancel();retries=0;if(current?.Id!=t.Id)resumePosition=0;}
-        playCancel?.Cancel();var cts=new CancellationTokenSource();playCancel=cts;
+        var previous=playCancel;previous?.Cancel();var cts=new CancellationTokenSource();playCancel=cts;
         if(!preserveQueue){queue=Rows().ToList();if(!queue.Any(x=>x.Id==t.Id))queue.Insert(0,t);}
         var acquired=false;
         try
@@ -352,7 +352,7 @@ public sealed class MainWindow:Window
         }
         catch(OperationCanceledException){if(!cts.IsCancellationRequested&&!exiting)SetStatus("Истекло время ожидания аудио");}
         catch(Exception e){if(!cts.IsCancellationRequested&&!exiting)SetStatus("Ошибка воспроизведения: "+SafeError(e));}
-        finally{if(acquired){opening=false;playbackGate.Release();}if(playCancel!=cts)cts.Dispose();UpdatePlayer();}
+        finally{if(acquired){opening=false;previous?.Dispose();playbackGate.Release();}if(playCancel!=cts)cts.Dispose();UpdatePlayer();}
     }
     private async void Recover()
     {
@@ -374,6 +374,7 @@ public sealed class MainWindow:Window
     private void Next(int delta)
     {
         if(exiting||queue.Count==0)return;
+        resumePosition=0;
         if(repeat&&current!=null&&delta>0){Play(current,true);return;}
         var index=queue.FindIndex(t=>t.Id==current?.Id);
         var next=shuffle&&queue.Count>1?(Math.Max(index,0)+Random.Shared.Next(1,queue.Count))%queue.Count:(index+delta+queue.Count)%queue.Count;
@@ -445,9 +446,19 @@ public sealed class MainWindow:Window
         var s=new StackPanel{Margin=new Thickness(12)};var c=new ComboBox{IsEditable=true,ItemsSource=library.Playlists.Keys.ToList(),Text="Мой плейлист",Margin=new Thickness(0,0,0,8)};s.Children.Add(c);
         s.Children.Add(Btn("Добавить",()=>{var name=c.Text.Trim();if(name.Length==0)return;if(!library.Playlists.TryGetValue(name,out var rows))library.Playlists[name]=rows=new();if(!rows.Any(x=>x.Id==t.Id))rows.Add(t);Persist();RefreshRows();w.Close();SetStatus("Добавлено в "+name);},true));w.Content=s;w.ShowDialog();
     }
+    private static bool StartupEnabled()
+    {
+        try{using var key=Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run");return key?.GetValue("SonoraDesktop") is string value&&value=="\""+Environment.ProcessPath+"\"";}catch{return false;}
+    }
+    private static void SetStartup(bool enabled)
+    {
+        using var key=Microsoft.Win32.Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run",true);
+        if(enabled){var exe=Environment.ProcessPath??throw new IOException("Не найден файл Sonora");key.SetValue("SonoraDesktop","\""+exe+"\"");}
+        else key.DeleteValue("SonoraDesktop",false);
+    }
     private void SettingsDialog()
     {
-        var w=new Window{Title="Настройки Sonora",Owner=this,Width=480,Height=440,WindowStartupLocation=WindowStartupLocation.CenterOwner,Background=B("Panel"),Foreground=B("Fg"),ResizeMode=ResizeMode.NoResize};
+        var w=new Window{Title="Настройки Sonora",Owner=this,Width=480,Height=500,WindowStartupLocation=WindowStartupLocation.CenterOwner,Background=B("Panel"),Foreground=B("Fg"),ResizeMode=ResizeMode.NoResize};
         var s=new StackPanel{Margin=new Thickness(16)};
         s.Children.Add(Label("Устройство вывода",15,false,true));
         var devices=new List<(string Id,string Name)>{("","По умолчанию Windows")};devices.AddRange(audio.Devices());
@@ -459,6 +470,7 @@ public sealed class MainWindow:Window
         s.Children.Add(Label("При запуске",15,false,true));
         var mode=new ComboBox{ItemsSource=new[]{"Главное окно","В трей","Мини-плеер"},SelectedIndex=library.StartMode=="tray"?1:library.StartMode=="mini"?2:0,Margin=new Thickness(0,6,0,12)};s.Children.Add(mode);
         var compact=new CheckBox{Content="Компактные строки каталога",Foreground=B("Fg"),IsChecked=library.CompactRows,Margin=new Thickness(0,4,0,10)};s.Children.Add(compact);
+        var startup=new CheckBox{Content="Запускать вместе с Windows",Foreground=B("Fg"),IsChecked=StartupEnabled(),Margin=new Thickness(0,4,0,10)};s.Children.Add(startup);
         s.Children.Add(Btn("Сохранить",()=>{
             var nextDevice=devices[Math.Max(0,output.SelectedIndex)].Id;
             var nextGain=new[]{"track","album","none"}[Math.Max(0,gain.SelectedIndex)];
@@ -466,6 +478,7 @@ public sealed class MainWindow:Window
             library.OutputDevice=nextDevice;library.ReplayGain=nextGain;library.SystemTheme=theme.SelectedIndex==0;library.Light=theme.SelectedIndex==1;
             library.StartMode=new[]{"window","tray","mini"}[Math.Max(0,mode.SelectedIndex)];library.CompactRows=compact.IsChecked==true;
             if(nextDevice.Length>0)audio.SetDevice(nextDevice);
+            try{SetStartup(startup.IsChecked==true);}catch(Exception e){SetStatus("Не удалось изменить автозапуск: "+SafeError(e));}
             RememberScroll();Persist();w.Close();SetTheme();Build();if(restart)SetStatus("Настройки звука вступят в силу после перезапуска Sonora");
         },true));
         w.Content=s;w.ShowDialog();
@@ -538,8 +551,15 @@ public sealed class MainWindow:Window
     private void ChangeVolume(int delta){library.Volume=Math.Clamp(library.Volume+delta,0,100);audio.Player.Volume=library.Volume;if(volume!=null)volume.Value=library.Volume;Persist();}
     [System.Runtime.InteropServices.DllImport("user32.dll")]private static extern bool RegisterHotKey(IntPtr hwnd,int id,uint modifiers,uint key);
     [System.Runtime.InteropServices.DllImport("user32.dll")]private static extern bool UnregisterHotKey(IntPtr hwnd,int id);
-    private void Exit()
+    private async void Exit()
     {
-        if(exiting)return;Microsoft.Win32.SystemEvents.UserPreferenceChanged-=SystemThemeChanged;RememberMiniPosition();if(current!=null){library.LastTrack=current;library.LastPosition=Math.Max(0,audio.Player.Time>0?audio.Player.Time:lastKnownPosition>0?lastKnownPosition:resumePosition);}reconnect?.Cancel();exiting=true;var h=new System.Windows.Interop.WindowInteropHelper(this).Handle;foreach(var id in registeredKeys)UnregisterHotKey(h,id);registeredKeys.Clear();hotkeySource?.RemoveHook(HotkeyMessage);timer.Stop();catalogCancel?.Cancel();playCancel?.Cancel();downloadCancel?.Cancel();Persist();tray.Visible=false;tray.Dispose();trayIcon?.Dispose();audio.Dispose();providers.Dispose();Close();Application.Current.Shutdown();
+        if(exiting)return;Microsoft.Win32.SystemEvents.UserPreferenceChanged-=SystemThemeChanged;
+        RememberMiniPosition();if(current!=null){library.LastTrack=current;library.LastPosition=Math.Max(0,audio.Player.Time>0?audio.Player.Time:lastKnownPosition>0?lastKnownPosition:resumePosition);}
+        exiting=true;timer.Stop();reconnect?.Cancel();catalogCancel?.Cancel();playCancel?.Cancel();downloadCancel?.Cancel();
+        var h=new System.Windows.Interop.WindowInteropHelper(this).Handle;foreach(var id in registeredKeys)UnregisterHotKey(h,id);registeredKeys.Clear();hotkeySource?.RemoveHook(HotkeyMessage);
+        Persist();tray.Visible=false;tray.Dispose();trayIcon?.Dispose();Hide();
+        await playbackGate.WaitAsync();
+        try{audio.Dispose();playCancel?.Dispose();providers.Dispose();}
+        finally{playbackGate.Release();Close();Application.Current.Shutdown();}
     }
 }
