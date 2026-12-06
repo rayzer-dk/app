@@ -140,7 +140,20 @@ internal static class SelfTest
                 engine.Start(next!,providers,CancellationToken.None).GetAwaiter().GetResult();
                 var until=DateTime.UtcNow.AddSeconds(12);bool played=false;
                 while(DateTime.UtcNow<until){if(engine.Player.Time>=500){played=true;break;}Thread.Sleep(50);}
-                engine.Stop();Check(played,"Native WAV playback after skipping missing file");
+                Check(played,"Native WAV playback after skipping missing file");
+                Check(Playback.Mix(0)==(0.0,1.0)&&Playback.Mix(1)==(1.0,0.0)&&Playback.Mix(.5)==(.5,.5),"Smooth bounded mix curve");
+                engine.CrossfadeMilliseconds=800;
+                engine.Start(goodLocal,providers,CancellationToken.None).GetAwaiter().GetResult();
+                var startDeadline=DateTime.UtcNow.AddSeconds(5);
+                while(engine.Player.Time<300&&DateTime.UtcNow<startDeadline)Thread.Sleep(30);
+                var originalPlayer=engine.Player;
+                var switched=System.Threading.Tasks.Task.Run(()=>engine.Start(goodLocal with{Id="second-local"},providers,CancellationToken.None));
+                var observed=false;var overlapDeadline=DateTime.UtcNow.AddSeconds(8);
+                while(!switched.IsCompleted&&DateTime.UtcNow<overlapDeadline){observed|=engine.Overlapping;Thread.Sleep(20);}
+                switched.GetAwaiter().GetResult();
+                Check(observed&&!ReferenceEquals(originalPlayer,engine.Player),"Two live decoder slots overlap");
+                Check(!engine.Overlapping&&!originalPlayer.IsPlaying&&engine.Player.IsPlaying,"Outgoing stream released after crossfade");
+                engine.Stop();
             }
             var app=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};
             var pipeName="SonoraTest-"+Guid.NewGuid().ToString("N");
@@ -165,7 +178,7 @@ internal static class SelfTest
             }finally{if(File.Exists(mp3))File.Delete(mp3);}
             LucideGlyph.ValidateAll();
             var window=new MainWindow(smokeTest:true);window.SmokeTestViews();
-            File.WriteAllText(report,"PASS: grant separation, MP3 signature, Z3/UKRtone parsing, LibVLC local WAV playback, equalizer, main/mini window and themes, safe radio, HTTP range seeking, artwork URL validation, missing-track skip, offline fallback, all-unavailable stop interrupted-stream detection, Muzportal catalog, local M3U/M3U8 import/export, Lucide vectors, compact row templates and recursive local audio import and same-user Explorer IPC, ID3 Unicode round-trip and preservation."+Environment.NewLine);
+            File.WriteAllText(report,"PASS: grant separation, MP3 signature, Z3/UKRtone parsing, LibVLC local WAV playback, equalizer, main/mini window and themes, safe radio, HTTP range seeking, artwork URL validation, missing-track skip, offline fallback, all-unavailable stop interrupted-stream detection, Muzportal catalog, local M3U/M3U8 import/export, Lucide vectors, compact row templates and recursive local audio import and same-user Explorer IPC, ID3 Unicode round-trip, preservation and actual two-player overlap with local WAV."+Environment.NewLine);
             return 0;
         }
         catch(Exception e){File.WriteAllText(report,"FAIL: "+e.GetType().Name+" "+e.Message);return 1;}
