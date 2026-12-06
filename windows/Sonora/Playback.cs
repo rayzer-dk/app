@@ -1,5 +1,7 @@
 using System;
 using System.IO;
+using System.Collections.Generic;
+using System.Linq;
 using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
@@ -14,7 +16,14 @@ public sealed class Playback : IDisposable
     private StreamMediaInput? input;
     private HttpResponseMessage? response;
     private CancellationTokenSource? active;
-    public Playback(bool test=false){vlc=new LibVLC(test?new[]{"--no-video","--network-caching=900","--aout=dummy"}:new[]{"--no-video","--network-caching=900"});Player=new MediaPlayer(vlc);}
+    public Playback(bool test=false,string replayGain="track")
+    {
+        var options=new List<string>{"--no-video","--network-caching=900","--audio-replay-gain-mode="+(replayGain is "album" or "none"?replayGain:"track"),"--audio-replay-gain-default=0","--audio-replay-gain-peak-protection"};
+        if(test)options.Add("--aout=dummy");
+        vlc=new LibVLC(options.ToArray());Player=new MediaPlayer(vlc);
+    }
+    public (string Id,string Name)[] Devices()=>Player.AudioOutputDeviceEnum.Where(d=>!string.IsNullOrEmpty(d.DeviceIdentifier)).Select(d=>(d.DeviceIdentifier,d.Description??d.DeviceIdentifier)).ToArray();
+    public void SetDevice(string id)=>Player.SetOutputDevice(id);
     public bool ApplyEqualizer(float[] bands,float preamp)
     {
         using var equalizer=new Equalizer();
