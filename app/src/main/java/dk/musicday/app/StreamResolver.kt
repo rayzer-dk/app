@@ -20,10 +20,10 @@ internal object StreamResolver{
   }
  },object:StreamProvider{
   override fun accepts(uri:Uri)=UkrToneCatalog.playRoute(uri.toString())!=null
-  override fun resolve(context:Context,spec:DataSpec)=spec.withUri(Uri.parse(UkrToneCatalog.resolvePlayback(spec.uri.toString()).toString()))
+  override fun resolve(context:Context,spec:DataSpec)=spec.withRequestHeaders(spec.httpRequestHeaders+mapOf("Referer" to "https://ukrtone.com/"))
  },object:StreamProvider{
   override fun accepts(uri:Uri)=ZaycevPublicAudio.recording(uri.toString())!=null
-  override fun resolve(context:Context,spec:DataSpec)=spec.withUri(Uri.parse(ZaycevPublicAudio.resolvePlayback(spec.uri.toString()).toString()))
+  override fun resolve(context:Context,spec:DataSpec)=spec.withUri(Uri.parse(ZaycevPublicAudio.resolvePlayback(spec.uri.toString()).toString())).withRequestHeaders(spec.httpRequestHeaders+mapOf("Referer" to "https://zaycev.net/"))
  },object:StreamProvider{
   override fun accepts(uri:Uri)=SoundCloudProvider.isStreamEndpoint(uri.toString())
   override fun resolve(context:Context,spec:DataSpec)=spec.withUri(Uri.parse(SoundCloudProvider.resolve(context,spec.uri.toString())))
