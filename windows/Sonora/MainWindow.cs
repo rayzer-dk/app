@@ -60,6 +60,8 @@ public sealed class MainWindow:Window
     private Slider? seek,volume;
     private Button? playButton,heart,downloadButton;
     private System.Windows.Shapes.Path? miniPlayGlyph,miniHeartGlyph;
+    private bool? miniPlaying;
+    private int mutedVolume=50;
     private ProgressBar? downloadProgress;
     private Drawing.Icon? trayIcon;
     private System.Windows.Interop.HwndSource? hotkeySource;
@@ -124,7 +126,7 @@ public sealed class MainWindow:Window
     private void Add(Grid g,UIElement child,int row,int col=0){Grid.SetRow(child,row);Grid.SetColumn(child,col);g.Children.Add(child);}
     private void Build()
     {
-        miniPlayGlyph=null;miniHeartGlyph=null;
+        miniPlayGlyph=null;miniHeartGlyph=null;miniPlaying=null;
         list=null;sources=null;search=null;downloadProgress=null;
         if(mini)BuildMini();else BuildMain();
         UpdatePlayer();RefreshRows();
@@ -258,7 +260,7 @@ public sealed class MainWindow:Window
         heart=MiniIcon("M12 20S3 14.5 3 8.5C3 3.5 9 2 12 7C15 2 21 3.5 21 8.5C21 14.5 12 20 12 20Z","Избранное",()=>{if(current!=null)Favorite(current);});
         miniHeartGlyph=(System.Windows.Shapes.Path)heart.Content;actions.Children.Add(heart);
         downloadButton=MiniIcon("M12 3V16 M7 11L12 16L17 11 M4 17V21H20V17","Скачать",()=>{if(current!=null)Download(current);});actions.Children.Add(downloadButton);
-        actions.Children.Add(MiniIcon("M3 9H7L12 5V19L7 15H3Z M16 9Q19 12 16 15","Громкость",()=>ChangeVolume(library.Volume>0?-library.Volume:50)));
+        actions.Children.Add(MiniIcon("M3 9H7L12 5V19L7 15H3Z M16 9Q19 12 16 15","Отключить / восстановить звук",()=>{if(library.Volume>0){mutedVolume=library.Volume;ChangeVolume(-library.Volume);}else ChangeVolume(mutedVolume);}));
         Add(bottom,actions,0,2);Add(root,bottom,1);
         volume=null;statusText=null;
         downloadProgress=new ProgressBar{Minimum=0,Maximum=100,Height=2,Margin=new Thickness(3,1,3,0),Foreground=B("Accent"),Visibility=downloadCancel!=null?Visibility.Visible:Visibility.Collapsed};Add(root,downloadProgress,2);
@@ -332,7 +334,7 @@ public sealed class MainWindow:Window
             foreach(var b in Descendants<Button>(row))
             {
                 if(Equals(b.Tag,"favorite")){var selected=favorites.Contains(t.Id);b.Content=selected?"♥":"♡";b.Foreground=B(selected?"Accent":"Fg");}
-                if(Equals(b.Tag,"download"))b.IsEnabled=!t.Local&&t.Source!=Radio.Source&&!pendingIds.Contains(t.Id);
+                if(Equals(b.Tag,"download"))b.IsEnabled=!t.Local&&Providers.SupportsDownload(t.Source)&&!pendingIds.Contains(t.Id);
             }
         }
     }
@@ -342,7 +344,7 @@ public sealed class MainWindow:Window
         void Item(string title,Action run,bool enabled=true){var item=new MenuItem{Header=title,IsEnabled=enabled};item.Click+=(_,_)=>run();menu.Items.Add(item);}
         Item("Воспроизвести",()=>Play(t));
         Item(library.IsFavorite(t)?"Убрать из избранного":"В избранное",()=>Favorite(t));
-        Item("Скачать",()=>Download(t),!t.Local&&t.Source!=Radio.Source);
+        Item("Скачать",()=>Download(t),!t.Local&&Providers.SupportsDownload(t.Source));
         Item("Играть следующей",()=>{queue.RemoveAll(x=>x.Id==t.Id);var index=queue.FindIndex(x=>x.Id==current?.Id);queue.Insert(Math.Min(queue.Count,index+1),t);if(section=="Очередь")RefreshRows();SetStatus("Добавлено в очередь");},t.Id!=current?.Id);
         Item("Добавить в плейлист",()=>{if(list!=null)list.SelectedItem=t;AddPlaylist();});
         if(t.Local&&File.Exists(t.LocalFile))Item("Показать в папке",()=>{try{System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe"){UseShellExecute=true,Arguments="/select,\""+t.LocalFile+"\""});}catch(Exception e){SetStatus(SafeError(e));}});
@@ -515,9 +517,9 @@ public sealed class MainWindow:Window
         if(nowCover!=null&&nowCover.Address!=(current?.ArtworkUrl??""))nowCover.Address=current?.ArtworkUrl??"";
         if(nowTitle!=null)nowTitle.Text=current?.Title??"Ничего не играет";
         if(nowArtist!=null)nowArtist.Text=(mini?current?.Artist:current?.Subtitle)??"Выберите композицию";
-        if(miniPlayGlyph!=null)miniPlayGlyph.Data=Geometry.Parse(audio.Player.IsPlaying?"M8 5V19 M16 5V19":"M8 5L19 12L8 19Z");else if(playButton!=null)playButton.Content=audio.Player.IsPlaying?"Ⅱ":"▶";
+        if(miniPlayGlyph!=null){var playing=audio.Player.IsPlaying;if(miniPlaying!=playing){miniPlayGlyph.Data=Geometry.Parse(playing?"M8 5V19 M16 5V19":"M8 5L19 12L8 19Z");miniPlaying=playing;}}else if(playButton!=null)playButton.Content=audio.Player.IsPlaying?"Ⅱ":"▶";
         if(heart!=null){var favorite=current!=null&&library.IsFavorite(current);if(miniHeartGlyph!=null){miniHeartGlyph.Fill=favorite?B("Accent"):Brushes.Transparent;miniHeartGlyph.Stroke=B(favorite?"Accent":"Fg");}else heart.Content=favorite?"♥":"♡";heart.IsEnabled=current!=null;heart.Foreground=B(favorite?"Accent":"Fg");}
-        if(downloadButton!=null)downloadButton.IsEnabled=current!=null&&!current.Local&&current.Source!=Radio.Source&&!pendingIds.Contains(current.Id);
+        if(downloadButton!=null)downloadButton.IsEnabled=current!=null&&!current.Local&&Providers.SupportsDownload(current.Source)&&!pendingIds.Contains(current.Id);
         if(seek!=null){updating=true;seek.IsEnabled=audio.Player.IsSeekable;if(!seek.IsMouseCaptureWithin)seek.Value=Math.Clamp((double)audio.Player.Position*1000,0,1000);updating=false;}
         if(time!=null)time.Text=current?.Source==Radio.Source?"Эфир":mini?Time(audio.Player.Time):Time(audio.Player.Time)+" / "+Time(audio.Player.Length);
         var title=current==null?"Sonora":("Sonora · "+current.Title)[..Math.Min(63,("Sonora · "+current.Title).Length)];if(trayTitle!=title){tray.Text=title;trayTitle=title;}
@@ -526,7 +528,7 @@ public sealed class MainWindow:Window
     private void Download(Track t)
     {
         if(exiting||t.Local)return;
-        if(t.Source==Radio.Source){SetStatus("Радио — прямой эфир, скачивание недоступно");return;}
+        if(!Providers.SupportsDownload(t.Source)){SetStatus("Источник не предоставляет скачивание");return;}
         if(library.Downloads.Any(x=>x.Id==t.Id&&File.Exists(x.LocalFile))){SetStatus("Композиция уже скачана");return;}
         if(!pendingIds.Add(t.Id)){SetStatus("Композиция уже в очереди загрузок");return;}
         pendingDownloads.Enqueue(t);UpdateVisibleRows();
