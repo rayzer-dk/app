@@ -223,7 +223,7 @@ class PlaybackService:MediaLibraryService(){
    val network=scheme=="https"||scheme=="http"
    val transient=network&&PlaybackRecovery.temporary(code,
     error.errorCode in setOf(PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT)
-     ||chain.any{it is java.net.SocketTimeoutException||it is java.net.SocketException||it is java.net.UnknownHostException})
+     ||chain.any{it is java.io.InterruptedIOException||it is java.net.SocketException||it is java.net.UnknownHostException})
    fun continueAfterCheck(replacement:MediaItem?){
     if(!active())return
     if(replacement!=null&&replacement.localConfiguration?.uri!=item.localConfiguration?.uri){
@@ -293,7 +293,14 @@ class PlaybackService:MediaLibraryService(){
      if(delay!=null&&error.responseCode in setOf(502,503,504)&&uri.path.orEmpty().matches(Regex("/v1/tracks/[A-Za-z0-9_-]+/stream")))alternateStreams[uri.path.orEmpty()]=android.os.SystemClock.elapsedRealtime()+60_000L
      return delay?:C.TIME_UNSET
     }
-    // Recovery is owned by the queue, not multiplied by individual loader retries.
+    // A native media read can recover in place without dropping the current buffer.
+    // Keep at most one loader retry; queue recovery remains bounded separately.
+    val host=uri.host.orEmpty()
+    val native=EasyAppsCatalog.mediaHost(host)||UkrToneCatalog.playRoute(uri.toString())!=null||ZaycevPublicAudio.media(uri.toString())!=null
+    val causes=generateSequence<Throwable>(info.exception){it.cause}.toList()
+    val transient=PlaybackRecovery.temporary(error?.responseCode,causes.any{it is java.io.InterruptedIOException||it is java.net.SocketException||it is java.net.UnknownHostException})
+    val retryAfter=error?.headerFields?.entries?.firstOrNull{it.key.equals("Retry-After",ignoreCase=true)}?.value?.firstOrNull()?.let(AudiusNetwork::retryAfter)
+    if(native&&info.errorCount==1&&transient&&(retryAfter?:0L)<=1000L)return maxOf(500L,retryAfter?:0L)
     return C.TIME_UNSET
    }
   }
