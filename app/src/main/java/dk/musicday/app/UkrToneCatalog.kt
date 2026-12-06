@@ -17,7 +17,14 @@ internal object UkrToneCatalog {
   .callTimeout(12,TimeUnit.SECONDS).followRedirects(false).followSslRedirects(false).build()
  private fun safe(s:String):HttpUrl?=s.toHttpUrlOrNull()?.takeIf{it.isHttps&&it.host in hosts&&it.port==443&&it.username.isEmpty()&&it.password.isEmpty()&&it.fragment==null}
  fun trackPage(s:String):HttpUrl?=safe(s)?.takeIf{it.querySize==0&&it.encodedPath.matches(Regex("/[0-9]+-[^/]+/?"))}
- private fun audio(s:String):HttpUrl?=safe(s)?.takeIf{it.querySize==0&&Rules.archiveAudioName(it.encodedPath)}
+ // Browser trace confirmed that the public UKRtone player receives MP3
+ // from dlapi.ukrtone.com. Keep the page host policy separate from media.
+ // Only accept literal URLs offered by the exact recording's public controls.
+ private fun audio(s:String):HttpUrl?=s.toHttpUrlOrNull()?.takeIf{
+  it.isHttps&&it.host in (hosts+setOf("dlapi.ukrtone.com"))&&it.port==443&&
+   it.username.isEmpty()&&it.password.isEmpty()&&it.fragment==null&&it.querySize==0&&
+   Rules.archiveAudioName(it.encodedPath)&&s.length<=4096
+ }
  private fun download(s:String):HttpUrl?=audio(s)?:safe(s)?.takeIf{it.encodedPath=="/index.php"&&it.querySize==2&&it.queryParameterNames==setOf("do","id")&&it.queryParameter("do")=="download"&&it.queryParameter("id")?.matches(Regex("[0-9]{1,12}"))==true}
  fun playable(t:Track)=t.source=="UKRtone"&&t.playbackBasis==BASIS&&trackPage(t.sourcePage)!=null&&audio(t.uri)!=null
  fun downloadable(t:Track)=t.source=="UKRtone"&&t.playbackBasis==BASIS&&trackPage(t.sourcePage)!=null&&download(t.downloadUrl)!=null
