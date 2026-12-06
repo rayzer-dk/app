@@ -165,6 +165,7 @@ with concurrent.futures.ThreadPoolExecutor(max_workers=3) as executor:
     report.extend(executor.map(metadata_probe,[
         ("pisniua-catalog","https://pisniua.com/novi-pisni",r"/vykonavtsi/[^/]+/[^/]+/[^/]+/?"),
         ("muzportal-catalog","https://muzportal.net/ru/novinki/",r"/ru/[0-9]+-[^/]+\.html"),
-        ("zaycev-catalog","https://zaycev.net/new/index.html",r"/pages/[0-9]+/[0-9]+\.shtml")]))
+        ("zaycev-catalog","https://zaycev.net/new/index.html",r"/pages/[0-9]+/[0-9]+\.shtml"),
+        ("ukrtone-catalog","https://ukrtone.com/ukrainska-muzyka/",r"/[0-9]+-[^/]+/?")]))
 pathlib.Path("source-report.json").write_text(json.dumps(report,indent=2,ensure_ascii=False),encoding="utf-8")
 print(json.dumps(report[-3:],indent=2))
