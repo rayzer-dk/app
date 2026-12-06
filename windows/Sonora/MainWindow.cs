@@ -70,18 +70,22 @@ public sealed class MainWindow:Window
     private ProgressBar? downloadProgress;
     private Drawing.Icon? trayIcon;
     private MediaControls? mediaControls;
+    private ResourceDictionary? themeControls;
+    private Point dragOrigin;
+    private bool draggingWindow;
+    private Button? topmostButton;
     private System.Windows.Interop.HwndSource? hotkeySource;
     private readonly List<int> registeredKeys=new();
     public MainWindow(bool smokeTest=false)
     {
         audio=new Playback(test:smokeTest,replayGain:library.ReplayGain);
         current=library.LastTrack;resumePosition=Math.Max(0,library.LastPosition);if(current!=null){queue=library.LastQueue.ToList();if(!queue.Any(t=>t.Id==current.Id))queue.Insert(0,current);}
-        Title="Sonora v0.2.1";Width=mainWidth;Height=mainHeight;MinWidth=720;MinHeight=450;
+        Title="Sonora v0.2.2";Width=mainWidth;Height=mainHeight;MinWidth=720;MinHeight=450;
         WindowStartupLocation=WindowStartupLocation.CenterScreen;WindowStyle=WindowStyle.None;
         WindowChrome.SetWindowChrome(this,new WindowChrome{CaptionHeight=0,ResizeBorderThickness=new Thickness(6),CornerRadius=new CornerRadius(12),GlassFrameThickness=new Thickness(0)});
-        UseLayoutRounding=true;SnapsToDevicePixels=true;
+        UseLayoutRounding=true;SnapsToDevicePixels=true;Topmost=library.MainTopmost;
         FontFamily=new FontFamily("Segoe UI");FontSize=14;
-        SetTheme();Build();AllowDrop=true;PreviewDragOver+=LocalDragOver;PreviewDrop+=LocalDrop;if(!smokeTest){CreateTray();Microsoft.Win32.SystemEvents.UserPreferenceChanged+=SystemThemeChanged;}audio.Player.Volume=library.Volume;
+        SetTheme();Build();PreviewMouseLeftButtonDown+=WindowDragStart;PreviewMouseMove+=WindowDragMove;PreviewMouseLeftButtonUp+=(_,_)=>draggingWindow=false;AllowDrop=true;PreviewDragOver+=LocalDragOver;PreviewDrop+=LocalDrop;if(!smokeTest){CreateTray();Microsoft.Win32.SystemEvents.UserPreferenceChanged+=SystemThemeChanged;}audio.Player.Volume=library.Volume;
         audio.ApplyEqualizer(library.EqualizerBands,library.EqualizerPreamp);
         SourceInitialized+=(_,_)=>{ConfigureHotkeys();if(!smokeTest)InitializeMediaControls();if(!smokeTest&&library.OutputDevice.Length>0&&audio.Devices().Any(d=>d.Id==library.OutputDevice))audio.SetDevice(library.OutputDevice);};
         audio.Player.EndReached+=(_,_)=>{var attempt=playCancel;Dispatcher.BeginInvoke(new Action(()=>{if(!exiting&&!opening&&playCancel==attempt&&audio.Player.State==LibVLCSharp.Shared.VLCState.Ended)PlaybackEnded();}));};
@@ -112,6 +116,10 @@ public sealed class MainWindow:Window
         var light=library.SystemTheme?ReadSystemLight():library.Light;
         foreach(var (key,value) in new[]{("Bg",light?"#F2F5F7":"#101C26"),("Panel",light?"#FFFFFF":"#172936"),("Surface",light?"#E8EFF2":"#203746"),("Hover",light?"#DAE6E9":"#294A55"),("Fg",light?"#192D37":"#EBF4F7"),("Muted",light?"#506A76":"#A2BBC6"),("Accent",light?"#087E72":"#78DCC4"),("Line",light?"#D6E1E6":"#324A57"),("AccentInk",light?"#FFFFFF":"#102C29")})Resources[key]=Color(value);
         themeLight=light;Background=B("Bg");Foreground=B("Fg");
+        var app=Application.Current.Resources;
+        foreach(var key in new[]{"Bg","Panel","Surface","Hover","Fg","Muted","Accent","Line","AccentInk"})app[key]=Resources[key];
+        app[SystemColors.WindowBrushKey]=B("Panel");app[SystemColors.WindowTextBrushKey]=B("Fg");app[SystemColors.ControlBrushKey]=B("Surface");app[SystemColors.ControlTextBrushKey]=B("Fg");app[SystemColors.HighlightBrushKey]=B("Hover");app[SystemColors.HighlightTextBrushKey]=B("Fg");
+        if(themeControls==null){themeControls=ThemeControls.Create();app.MergedDictionaries.Add(themeControls);}
         var button=new Style(typeof(Button));
         button.Setters.Add(new Setter(Control.PaddingProperty,new Thickness(12,7,12,7)));
         button.Setters.Add(new Setter(Control.BackgroundProperty,B("Surface")));
@@ -119,10 +127,10 @@ public sealed class MainWindow:Window
         button.Setters.Add(new Setter(Control.BorderThicknessProperty,new Thickness(0)));
         button.Setters.Add(new Setter(Control.CursorProperty,Cursors.Hand));
         button.Setters.Add(new Setter(Control.FontSizeProperty,13d));
-        button.Setters.Add(new Setter(Control.TemplateProperty,(ControlTemplate)XamlReader.Parse(@"<ControlTemplate xmlns=""http://schemas.microsoft.com/winfx/2006/xaml/presentation"" xmlns:x=""http://schemas.microsoft.com/winfx/2006/xaml"" TargetType=""Button""><Border x:Name=""surface"" Background=""{TemplateBinding Background}"" CornerRadius=""8"" Padding=""{TemplateBinding Padding}""><ContentPresenter HorizontalAlignment=""Center"" VerticalAlignment=""Center""/></Border><ControlTemplate.Triggers><Trigger Property=""IsMouseOver"" Value=""True""><Setter TargetName=""surface"" Property=""Opacity"" Value="".8""/></Trigger><Trigger Property=""IsEnabled"" Value=""False""><Setter TargetName=""surface"" Property=""Opacity"" Value="".4""/></Trigger></ControlTemplate.Triggers></ControlTemplate>")));
-        Resources[typeof(Button)]=button;
-        var tb=new Style(typeof(TextBlock));tb.Setters.Add(new Setter(TextBlock.ForegroundProperty,B("Fg")));tb.Setters.Add(new Setter(TextBlock.TextTrimmingProperty,TextTrimming.CharacterEllipsis));Resources[typeof(TextBlock)]=tb;
-        var box=new Style(typeof(TextBox));box.Setters.Add(new Setter(Control.BackgroundProperty,B("Panel")));box.Setters.Add(new Setter(Control.ForegroundProperty,B("Fg")));box.Setters.Add(new Setter(Control.BorderBrushProperty,B("Line")));box.Setters.Add(new Setter(Control.PaddingProperty,new Thickness(10,8,10,8)));box.Setters.Add(new Setter(TextBox.CaretBrushProperty,B("Fg")));Resources[typeof(TextBox)]=box;
+        button.Setters.Add(new Setter(Control.TemplateProperty,(ControlTemplate)XamlReader.Parse(@"<ControlTemplate xmlns=""http://schemas.microsoft.com/winfx/2006/xaml/presentation"" xmlns:x=""http://schemas.microsoft.com/winfx/2006/xaml"" TargetType=""Button""><Border x:Name=""surface"" Background=""{TemplateBinding Background}"" CornerRadius=""8"" Padding=""{TemplateBinding Padding}""><ContentPresenter HorizontalAlignment=""{TemplateBinding HorizontalContentAlignment}"" VerticalAlignment=""Center""/></Border><ControlTemplate.Triggers><Trigger Property=""IsMouseOver"" Value=""True""><Setter TargetName=""surface"" Property=""Opacity"" Value="".8""/></Trigger><Trigger Property=""IsEnabled"" Value=""False""><Setter TargetName=""surface"" Property=""Opacity"" Value="".4""/></Trigger></ControlTemplate.Triggers></ControlTemplate>")));
+        button.Setters.Add(new Setter(Control.HorizontalContentAlignmentProperty,HorizontalAlignment.Center));Resources[typeof(Button)]=button;app[typeof(Button)]=button;
+        var tb=new Style(typeof(TextBlock));tb.Setters.Add(new Setter(TextBlock.ForegroundProperty,B("Fg")));tb.Setters.Add(new Setter(TextBlock.TextTrimmingProperty,TextTrimming.CharacterEllipsis));Resources[typeof(TextBlock)]=tb;app[typeof(TextBlock)]=tb;
+
     }
     private TextBlock Label(string text,double size=14,bool muted=false,bool bold=false)=>new(){Text=text,FontSize=size,Foreground=B(muted?"Muted":"Fg"),FontWeight=bold?FontWeights.SemiBold:FontWeights.Normal,VerticalAlignment=VerticalAlignment.Center};
     private static (string Icon,string Text) ButtonIcon(string label,string? tooltip)
@@ -166,16 +174,16 @@ public sealed class MainWindow:Window
     }
     private Grid TitleBar(bool compact)
     {
-        var g=new Grid{Margin=new Thickness(6,0,6,4)};
+        var g=new Grid{Margin=new Thickness(6,0,6,4),Background=Brushes.Transparent,Tag="window-drag"};
         g.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star)});g.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});
         var brand=Horizontal();var logo=new Border{Width=32,Height=32,CornerRadius=new CornerRadius(10),Background=B("Accent"),Child=new LucideGlyph{Icon="music",Width=22,Height=22,Foreground=B("AccentInk"),HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center}};
         brand.Children.Add(logo);var text=Label(compact?"Sonora":"Sonora",compact?16:21,false,true);text.Margin=new Thickness(10,0,0,0);brand.Children.Add(text);
-        if(!compact){var version=Label("v0.2.1",11,true);version.Margin=new Thickness(12,3,0,0);brand.Children.Add(version);}
-        brand.MouseLeftButtonDown+=(_,e)=>{if(e.ClickCount==2&&!mini)WindowState=WindowState==WindowState.Maximized?WindowState.Normal:WindowState.Maximized;else if(e.LeftButton==MouseButtonState.Pressed){DragMove();if(mini)RememberMiniPosition();}};
+        if(!compact){var version=Label("v0.2.2",11,true);version.Margin=new Thickness(12,3,0,0);brand.Children.Add(version);}
+
         Add(g,brand,0);
         var buttons=Horizontal();
         buttons.Children.Add(Btn(compact?"↗":"▱",ToggleMini,false,compact?"Основное окно":"Мини-плеер"));
-        if(compact)buttons.Children.Add(Btn(Topmost?"◆":"◇",()=>{Topmost=!Topmost;library.MiniTopmost=Topmost;Persist();Build();},false,"Поверх других окон"));
+        topmostButton=MakeTopmostButton(false);buttons.Children.Add(topmostButton);
         buttons.Children.Add(Btn("—",()=>{RememberMiniPosition();Hide();},false,"Свернуть в трей"));buttons.Children.Add(Btn("×",()=>{RememberMiniPosition();Hide();},false,"Скрыть в трей"));
         Add(g,buttons,0,1);return g;
     }
@@ -184,15 +192,15 @@ public sealed class MainWindow:Window
         var root=new Grid{Margin=new Thickness(14)};
         root.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});root.RowDefinitions.Add(new RowDefinition{Height=new GridLength(1,GridUnitType.Star)});root.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
         Add(root,TitleBar(false),0);
-        var body=new Grid{Margin=new Thickness(0,8,0,12)};body.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(190)});body.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star)});
+        var body=new Grid{Margin=new Thickness(0,8,0,12)};body.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(208)});body.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star)});
         var nav=new StackPanel();var h=Label("МЕДИАТЕКА",11,true,true);h.Margin=new Thickness(8,3,0,9);nav.Children.Add(h);
         foreach(var item in new[]{("music","Каталог"),("radio","Радио"),("heart","Избранное"),("radio","Избранное радио"),("folder-open","Моя музыка"),("download","Загрузки"),("clock","История"),("list","Очередь"),("list-music","Плейлисты")})
         {
-            var name=item.Item2;var b=Btn(name,()=>SelectSection(name),name==section);b.Content=IconLabel(item.Item1,name);b.HorizontalContentAlignment=HorizontalAlignment.Left;b.Margin=new Thickness(0,3,0,3);nav.Children.Add(b);
+            var name=item.Item2;var b=Btn(name,()=>SelectSection(name),name==section);b.Content=IconLabel(item.Item1,name);b.HorizontalContentAlignment=HorizontalAlignment.Left;b.Padding=new Thickness(9,6,9,6);b.Margin=new Thickness(0,2,0,2);nav.Children.Add(b);
         }
         nav.Children.Add(new Separator{Margin=new Thickness(0,12,0,12)});
         nav.Children.Add(Btn("+  Добавить файлы",ImportFiles));nav.Children.Add(Btn("Добавить папку",ImportFolder));nav.Children.Add(Btn("Папка загрузок",ChooseFolder));nav.Children.Add(Btn("Настройки",SettingsDialog));nav.Children.Add(Btn("Эквалайзер",EqualizerDialog));nav.Children.Add(Btn("Горячие клавиши",HotkeysDialog));nav.Children.Add(Btn("Мини-плеер",ToggleMini));nav.Children.Add(Btn("Выход",Exit));
-        Add(body,Card(new ScrollViewer{Content=nav,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled}),0);
+        Add(body,Card(new ScrollViewer{Content=nav,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled},12,8),0);
         var content=new Grid{Margin=new Thickness(12,0,0,0)};
         content.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});content.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});content.RowDefinitions.Add(new RowDefinition{Height=new GridLength(1,GridUnitType.Star)});content.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
         var top=new Grid{Margin=new Thickness(0,0,0,10)};top.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star)});top.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});
@@ -216,8 +224,8 @@ public sealed class MainWindow:Window
         list=new ListBox{Background=B("Panel"),Foreground=B("Fg"),BorderThickness=new Thickness(0),Padding=new Thickness(3),HorizontalContentAlignment=HorizontalAlignment.Stretch,SelectionMode=SelectionMode.Single};
         list.SetValue(ScrollViewer.HorizontalScrollBarVisibilityProperty,ScrollBarVisibility.Disabled);
         list.SetValue(VirtualizingPanel.IsVirtualizingProperty,true);list.SetValue(VirtualizingPanel.VirtualizationModeProperty,VirtualizationMode.Recycling);
-        list.ItemTemplate=(DataTemplate)XamlReader.Parse(@"<DataTemplate xmlns=""http://schemas.microsoft.com/winfx/2006/xaml/presentation"" xmlns:local=""clr-namespace:Sonora;assembly=Sonora""><Grid Margin=""4,3"" Height=""55""><Grid.ColumnDefinitions><ColumnDefinition Width=""48""/><ColumnDefinition Width=""*""/><ColumnDefinition Width=""Auto""/><ColumnDefinition Width=""Auto""/></Grid.ColumnDefinitions><Border Background=""{DynamicResource Surface}"" CornerRadius=""9"" Width=""40"" Height=""40"" HorizontalAlignment=""Left""><local:CoverView Address=""{Binding ArtworkUrl}""/></Border><StackPanel Grid.Column=""1"" VerticalAlignment=""Center""><TextBlock Text=""{Binding Title}"" FontSize=""15"" FontWeight=""SemiBold"" TextTrimming=""CharacterEllipsis""/><TextBlock Text=""{Binding Subtitle}"" Foreground=""{DynamicResource Muted}"" FontSize=""12"" TextTrimming=""CharacterEllipsis""/></StackPanel><Button Grid.Column=""2"" Tag=""favorite"" CommandParameter=""{Binding}"" Margin=""4"" ToolTip=""Избранное""><local:LucideGlyph Icon=""heart"" Width=""17"" Height=""17""/></Button><Button Grid.Column=""3"" Tag=""download"" CommandParameter=""{Binding}"" Margin=""4"" ToolTip=""Скачать""><local:LucideGlyph Icon=""download"" Width=""17"" Height=""17""/></Button></Grid></DataTemplate>");
-        if(library.CompactRows){var compactTemplate=@"<DataTemplate xmlns=""http://schemas.microsoft.com/winfx/2006/xaml/presentation"" xmlns:local=""clr-namespace:Sonora;assembly=Sonora""><Grid Margin=""4,1"" Height=""37""><Grid.ColumnDefinitions><ColumnDefinition Width=""36""/><ColumnDefinition Width=""*""/><ColumnDefinition Width=""Auto""/><ColumnDefinition Width=""Auto""/></Grid.ColumnDefinitions><local:CoverView Width=""28"" Height=""28"" HorizontalAlignment=""Left"" Address=""{Binding ArtworkUrl}""/><StackPanel Grid.Column=""1"" VerticalAlignment=""Center""><TextBlock Text=""{Binding Title}"" FontSize=""13"" TextTrimming=""CharacterEllipsis""/><TextBlock Text=""{Binding Subtitle}"" Foreground=""{DynamicResource Muted}"" FontSize=""10"" TextTrimming=""CharacterEllipsis""/></StackPanel><Button Grid.Column=""2"" Tag=""favorite"" CommandParameter=""{Binding}"" Margin=""2"" Padding=""7,2""><local:LucideGlyph Icon=""heart"" Width=""15"" Height=""15""/></Button><Button Grid.Column=""3"" Tag=""download"" CommandParameter=""{Binding}"" Margin=""2"" Padding=""7,2""><local:LucideGlyph Icon=""download"" Width=""15"" Height=""15""/></Button></Grid></DataTemplate>";list.ItemTemplate=(DataTemplate)XamlReader.Parse(compactTemplate);}
+        list.ItemTemplate=(DataTemplate)XamlReader.Parse(@"<DataTemplate xmlns=""http://schemas.microsoft.com/winfx/2006/xaml/presentation"" xmlns:local=""clr-namespace:Sonora;assembly=Sonora""><Grid Margin=""4,3"" Height=""55""><Grid.ColumnDefinitions><ColumnDefinition Width=""48""/><ColumnDefinition Width=""*""/><ColumnDefinition Width=""Auto""/><ColumnDefinition Width=""Auto""/></Grid.ColumnDefinitions><Border Background=""{DynamicResource Surface}"" CornerRadius=""9"" Width=""40"" Height=""40"" HorizontalAlignment=""Left""><local:CoverView Cursor=""Hand"" ToolTip=""Информация о композиции"" Address=""{Binding ArtworkUrl}""/></Border><StackPanel Grid.Column=""1"" VerticalAlignment=""Center""><TextBlock Text=""{Binding Title}"" FontSize=""15"" FontWeight=""SemiBold"" TextTrimming=""CharacterEllipsis""/><TextBlock Text=""{Binding Subtitle}"" Tag=""artist-search"" Cursor=""Hand"" ToolTip=""Найти композиции исполнителя"" Foreground=""{DynamicResource Muted}"" FontSize=""12"" TextTrimming=""CharacterEllipsis""/></StackPanel><Button Grid.Column=""2"" Tag=""favorite"" CommandParameter=""{Binding}"" Margin=""4"" ToolTip=""Избранное""><local:LucideGlyph Icon=""heart"" Width=""17"" Height=""17""/></Button><Button Grid.Column=""3"" Tag=""download"" CommandParameter=""{Binding}"" Margin=""4"" ToolTip=""Скачать""><local:LucideGlyph Icon=""download"" Width=""17"" Height=""17""/></Button></Grid></DataTemplate>");
+        if(library.CompactRows){var compactTemplate=@"<DataTemplate xmlns=""http://schemas.microsoft.com/winfx/2006/xaml/presentation"" xmlns:local=""clr-namespace:Sonora;assembly=Sonora""><Grid Margin=""4,1"" Height=""37""><Grid.ColumnDefinitions><ColumnDefinition Width=""36""/><ColumnDefinition Width=""*""/><ColumnDefinition Width=""Auto""/><ColumnDefinition Width=""Auto""/></Grid.ColumnDefinitions><local:CoverView Cursor=""Hand"" ToolTip=""Информация о композиции"" Width=""28"" Height=""28"" HorizontalAlignment=""Left"" Address=""{Binding ArtworkUrl}""/><StackPanel Grid.Column=""1"" VerticalAlignment=""Center""><TextBlock Text=""{Binding Title}"" FontSize=""13"" TextTrimming=""CharacterEllipsis""/><TextBlock Text=""{Binding Subtitle}"" Tag=""artist-search"" Cursor=""Hand"" ToolTip=""Найти композиции исполнителя"" Foreground=""{DynamicResource Muted}"" FontSize=""10"" TextTrimming=""CharacterEllipsis""/></StackPanel><Button Grid.Column=""2"" Tag=""favorite"" CommandParameter=""{Binding}"" Margin=""2"" Padding=""7,2""><local:LucideGlyph Icon=""heart"" Width=""15"" Height=""15""/></Button><Button Grid.Column=""3"" Tag=""download"" CommandParameter=""{Binding}"" Margin=""2"" Padding=""7,2""><local:LucideGlyph Icon=""download"" Width=""15"" Height=""15""/></Button></Grid></DataTemplate>";list.ItemTemplate=(DataTemplate)XamlReader.Parse(compactTemplate);}
         var itemStyle=new Style(typeof(ListBoxItem));itemStyle.Setters.Add(new Setter(Control.HorizontalContentAlignmentProperty,HorizontalAlignment.Stretch));itemStyle.Setters.Add(new Setter(Control.PaddingProperty,new Thickness(0)));itemStyle.Setters.Add(new Setter(Control.ForegroundProperty,B("Fg")));
         itemStyle.Setters.Add(new Setter(Control.TemplateProperty,(ControlTemplate)XamlReader.Parse(@"<ControlTemplate xmlns=""http://schemas.microsoft.com/winfx/2006/xaml/presentation"" xmlns:x=""http://schemas.microsoft.com/winfx/2006/xaml"" TargetType=""ListBoxItem""><Border x:Name=""row"" Background=""Transparent"" CornerRadius=""9"" BorderBrush=""Transparent"" BorderThickness=""1""><ContentPresenter/></Border><ControlTemplate.Triggers><Trigger Property=""Tag"" Value=""playing""><Setter TargetName=""row"" Property=""Background"" Value=""{DynamicResource Hover}""/><Setter TargetName=""row"" Property=""BorderBrush"" Value=""{DynamicResource Accent}""/></Trigger><Trigger Property=""IsMouseOver"" Value=""True""><Setter TargetName=""row"" Property=""Background"" Value=""{DynamicResource Surface}""/></Trigger><Trigger Property=""IsSelected"" Value=""True""><Setter TargetName=""row"" Property=""Background"" Value=""{DynamicResource Hover}""/><Setter TargetName=""row"" Property=""BorderBrush"" Value=""{DynamicResource Accent}""/></Trigger></ControlTemplate.Triggers></ControlTemplate>")));
         list.ItemContainerStyle=itemStyle;
@@ -226,7 +234,8 @@ public sealed class MainWindow:Window
         owner.AddHandler(ScrollViewer.ScrollChangedEvent,new ScrollChangedEventHandler((_,e)=>{if(list!=owner||exiting)return;UpdateVisibleRows();if(e.VerticalChange>0&&e.ExtentHeight>e.ViewportHeight&&e.VerticalOffset+e.ViewportHeight>=e.ExtentHeight-2&&(section is "Каталог" or "Радио")&&catalogCancel==null&&!endOfCatalog&&page<100)_=LoadCatalog(true);}));
         owner.PreviewMouseRightButtonDown+=(_,e)=>{if(Ancestor<ListBoxItem>(e.OriginalSource as DependencyObject)?.DataContext is Track t){owner.SelectedItem=t;owner.ContextMenu=TrackMenu(t);}};
         if(section=="Очередь"){owner.AllowDrop=true;owner.PreviewMouseLeftButtonDown+=(_,e)=>{queueDragStart=e.GetPosition(owner);queueDragTrack=Ancestor<ListBoxItem>(e.OriginalSource as DependencyObject)?.DataContext as Track;if(Ancestor<Button>(e.OriginalSource as DependencyObject)!=null)queueDragTrack=null;};owner.PreviewMouseMove+=(_,e)=>{if(e.LeftButton!=MouseButtonState.Pressed||queueDragTrack==null)return;var p=e.GetPosition(owner);if(Math.Abs(p.X-queueDragStart.X)<SystemParameters.MinimumHorizontalDragDistance&&Math.Abs(p.Y-queueDragStart.Y)<SystemParameters.MinimumVerticalDragDistance)return;var t=queueDragTrack;queueDragTrack=null;DragDrop.DoDragDrop(owner,new DataObject("SonoraQueueId",t.Id),DragDropEffects.Move);};owner.Drop+=(_,e)=>{if(e.Data.GetData("SonoraQueueId") is string id&&Ancestor<ListBoxItem>(e.OriginalSource as DependencyObject)?.DataContext is Track target){var from=queue.FindIndex(t=>t.Id==id);var to=queue.FindIndex(t=>t.Id==target.Id);if(from>=0&&to>=0&&from!=to){var moved=queue[from];queue.RemoveAt(from);queue.Insert(to,moved);RefreshRows();}e.Handled=true;}};}
-        list.MouseDoubleClick+=(_,e)=>{if(Ancestor<Button>(e.OriginalSource as DependencyObject)==null&&Ancestor<ListBoxItem>(e.OriginalSource as DependencyObject)?.DataContext is Track t)Play(t);};
+        list.PreviewMouseLeftButtonUp+=(_,e)=>{var node=e.OriginalSource as DependencyObject;if(Ancestor<ListBoxItem>(node)?.DataContext is not Track track)return;if(Ancestor<CoverView>(node)!=null){e.Handled=true;ShowTrackInfo(track);}else if(Ancestor<TextBlock>(node) is TextBlock label&&Equals(label.Tag,"artist-search")){e.Handled=true;SearchArtist(track);}};
+        list.MouseDoubleClick+=(_,e)=>{if(Ancestor<Button>(e.OriginalSource as DependencyObject)==null&&Ancestor<CoverView>(e.OriginalSource as DependencyObject)==null&&!Equals(Ancestor<TextBlock>(e.OriginalSource as DependencyObject)?.Tag,"artist-search")&&Ancestor<ListBoxItem>(e.OriginalSource as DependencyObject)?.DataContext is Track t)Play(t);};
         list.AddHandler(Button.ClickEvent,new RoutedEventHandler((_,e)=>{if(e.OriginalSource is Button b&&b.CommandParameter is Track t){if(Equals(b.Tag,"favorite"))Favorite(t);if(Equals(b.Tag,"download"))Download(t);e.Handled=true;}}));
         Add(content,Card(list,12,5),2);
         var footer=new Grid{Margin=new Thickness(4,8,4,0)};footer.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star)});footer.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});statusText=Label(status,12,true);Add(footer,statusText,0);
@@ -239,8 +248,8 @@ public sealed class MainWindow:Window
         header.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star)});header.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});
         var mediaDetails=new Grid();mediaDetails.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(compact?42:54)});mediaDetails.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star)});
         nowCover=new CoverView{Width=compact?36:46,Height=compact?36:46,HorizontalAlignment=HorizontalAlignment.Left,VerticalAlignment=VerticalAlignment.Center,Address=current?.ArtworkUrl??""};Add(mediaDetails,nowCover,0);
-        var details=new StackPanel{VerticalAlignment=VerticalAlignment.Center};nowTitle=Label(current?.Title??"Ничего не играет",compact?15:16,false,true);nowArtist=Label(current?.Subtitle??"Выберите композицию",12,true);details.Children.Add(nowTitle);details.Children.Add(nowArtist);Add(mediaDetails,details,0,1);Add(header,mediaDetails,0);
-        var controls=Horizontal();heart=Btn("♡",()=>{if(current!=null)Favorite(current);},false,"Избранное");downloadButton=Btn("↓",()=>{if(current!=null)Download(current);},false,"Скачать");controls.Children.Add(heart);controls.Children.Add(downloadButton);controls.Children.Add(Btn("◀◀",()=>Next(-1),false,"Предыдущая"));playButton=Btn("▶",TogglePlay,true,"Пауза / воспроизведение");miniPlayGlyph=(LucideGlyph)playButton.Content;miniHeartGlyph=(LucideGlyph)heart.Content;playButton.MinWidth=45;controls.Children.Add(playButton);controls.Children.Add(Btn("▶▶",()=>Next(1),false,"Следующая"));if(!compact){controls.Children.Add(Btn(repeat?"↻ вкл":"↻",()=>{repeat=!repeat;Build();},false,"Повтор"));controls.Children.Add(Btn(shuffle?"⇄ вкл":"⇄",()=>{shuffle=!shuffle;Build();},false,"Перемешать"));}
+        var details=new StackPanel{VerticalAlignment=VerticalAlignment.Center};nowTitle=Label(current?.Title??"Ничего не играет",compact?15:16,false,true);nowArtist=Label(current?.Subtitle??"Выберите композицию",12,true);details.Children.Add(nowTitle);details.Children.Add(nowArtist);AttachTrackDetails(nowCover,nowArtist);Add(mediaDetails,details,0,1);Add(header,mediaDetails,0);
+        var controls=Horizontal();heart=Btn("♡",()=>{if(current!=null)Favorite(current);},false,"Избранное");downloadButton=Btn("↓",()=>{if(current!=null)Download(current);},false,"Скачать");controls.Children.Add(heart);controls.Children.Add(downloadButton);controls.Children.Add(Btn("◀◀",()=>Next(-1),false,"Предыдущая"));playButton=Btn("▶",TogglePlay,true,"Пауза / воспроизведение");miniPlayGlyph=(LucideGlyph)playButton.Content;miniHeartGlyph=(LucideGlyph)heart.Content;playButton.MinWidth=45;controls.Children.Add(playButton);controls.Children.Add(Btn("▶▶",()=>Next(1),false,"Следующая"));if(!compact){controls.Children.Add(Btn(repeat?"↻ вкл":"↻",()=>{repeat=!repeat;Build();},false,"Повтор"));controls.Children.Add(Btn(shuffle?"⇄ вкл":"⇄",()=>{shuffle=!shuffle;Build();},false,"Перемешать"));controls.Children.Add(VolumeButton(false));}
         Add(header,controls,0,1);stack.Children.Add(header);
         var progress=new Grid{Margin=new Thickness(0,8,0,0)};
         progress.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star)});progress.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});progress.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(compact?85:125)});
@@ -262,12 +271,12 @@ public sealed class MainWindow:Window
     }
     private void BuildMini()
     {
-        var root=new Grid{Margin=new Thickness(3)};
+        var root=new Grid{Margin=new Thickness(3),Background=Brushes.Transparent};
         root.PreviewMouseWheel+=(_,e)=>{ChangeVolume(e.Delta>0?5:-5);e.Handled=true;};
         root.RowDefinitions.Add(new RowDefinition{Height=new GridLength(46)});
         root.RowDefinitions.Add(new RowDefinition{Height=new GridLength(27)});
         root.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
-        var upper=new Grid();upper.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(46)});
+        var upper=new Grid{Background=Brushes.Transparent,Tag="window-drag"};upper.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(46)});
         upper.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star)});
         upper.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});
         nowCover=new CoverView{Width=38,Height=38,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center,Address=current?.ArtworkUrl??""};
@@ -276,10 +285,10 @@ public sealed class MainWindow:Window
         nowTitle=Label(current?.Title??"Ничего не играет",13,false,true);
         nowArtist=Label(current?.Artist??"Выберите композицию",11,true);details.Children.Add(nowTitle);details.Children.Add(nowArtist);
         details.Background=Brushes.Transparent;
-        details.MouseLeftButtonDown+=(_,e)=>{if(e.ClickCount==2){ToggleMini();return;}if(e.LeftButton==MouseButtonState.Pressed){DragMove();RememberMiniPosition();}};
-        nowCover.MouseLeftButtonDown+=(_,e)=>{if(e.ClickCount==2)ToggleMini();};
+        AttachTrackDetails(nowCover,nowArtist);
         Add(upper,details,0,1);
         var windowButtons=Horizontal();windowButtons.VerticalAlignment=VerticalAlignment.Top;
+        topmostButton=MakeTopmostButton(true);windowButtons.Children.Add(topmostButton);
         windowButtons.Children.Add(MiniIcon("arrow-up-right","Основное окно",ToggleMini,small:true));
         windowButtons.Children.Add(MiniIcon("x","Скрыть в трей",()=>{RememberMiniPosition();Hide();},small:true));
         Add(upper,windowButtons,0,2);Add(root,upper,0);
@@ -298,7 +307,7 @@ public sealed class MainWindow:Window
         heart=MiniIcon("heart","Избранное",()=>{if(current!=null)Favorite(current);});
         miniHeartGlyph=(LucideGlyph)heart.Content;actions.Children.Add(heart);
         downloadButton=MiniIcon("download","Скачать",()=>{if(current!=null)Download(current);});actions.Children.Add(downloadButton);
-        actions.Children.Add(MiniIcon("volume-2","Отключить / восстановить звук",()=>{if(library.Volume>0){mutedVolume=library.Volume;ChangeVolume(-library.Volume);}else ChangeVolume(mutedVolume);}));
+        actions.Children.Add(VolumeButton(true));
         Add(bottom,actions,0,2);Add(root,bottom,1);
         if(library.HideMiniActions){void Reveal(){actions.Visibility=Visibility.Visible;}void Conceal(){if(!root.IsMouseOver&&!actions.IsKeyboardFocusWithin)actions.Visibility=Visibility.Hidden;}
             root.MouseEnter+=(_,_)=>Reveal();root.MouseLeave+=(_,_)=>Conceal();root.GotKeyboardFocus+=(_,_)=>Reveal();root.LostKeyboardFocus+=(_,_)=>Dispatcher.BeginInvoke(new Action(Conceal));root.Loaded+=(_,_)=>{if(!root.IsMouseOver)Conceal();};}
@@ -335,7 +344,7 @@ public sealed class MainWindow:Window
         }
         else
         {
-            RememberMiniPosition();mini=false;Topmost=false;ResizeMode=ResizeMode.CanResize;MinWidth=720;MinHeight=450;
+            RememberMiniPosition();mini=false;Topmost=library.MainTopmost;ResizeMode=ResizeMode.CanResize;MinWidth=720;MinHeight=450;
             Width=Math.Max(mainWidth,MinWidth);Height=Math.Max(mainHeight,MinHeight);Left=mainLeft;Top=mainTop;
         }
         Build();Show();Activate();if(!mini&&activeCatalog==null)_=LoadCatalog(false);
@@ -382,7 +391,7 @@ public sealed class MainWindow:Window
     {
         var menu=new ContextMenu();
         void Item(string title,Action run,bool enabled=true){var item=new MenuItem{Header=title,IsEnabled=enabled};item.Click+=(_,_)=>run();menu.Items.Add(item);}
-        Item("Воспроизвести",()=>Play(t));
+        Item("Воспроизвести",()=>Play(t));Item("Найти исполнителя",()=>SearchArtist(t),!string.IsNullOrWhiteSpace(t.Artist)&&t.Source!=Radio.Source);Item("О композиции",()=>ShowTrackInfo(t));
         Item(library.IsFavorite(t)?"Убрать из избранного":"В избранное",()=>Favorite(t));
         Item("Скачать",()=>Download(t),!t.Local&&Providers.SupportsDownload(t.Source));
         Item("Играть следующей",()=>{queue.RemoveAll(x=>x.Id==t.Id);var index=queue.FindIndex(x=>x.Id==current?.Id);queue.Insert(Math.Min(queue.Count,index+1),t);if(section=="Очередь")RefreshRows();SetStatus("Добавлено в очередь");},t.Id!=current?.Id);
@@ -680,7 +689,7 @@ public sealed class MainWindow:Window
             foreach(var check in checks)s.Children.Add(check);
             s.Children.Add(Btn("Применить",()=>{var chosen=checks.Where(x=>x.IsChecked==true).Select(x=>(string)x.Tag).ToList();if(chosen.Count==0)return;library.SearchSources=chosen;Persist();w.Close();_=LoadCatalog(false);},true));
         }
-        w.Content=new ScrollViewer{Content=s,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};w.ShowDialog();
+        w.Content=new ScrollViewer{Content=s,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};ShowThemedDialog(w);
     }
     private async void ImportPlaylist()
     {
@@ -749,7 +758,7 @@ public sealed class MainWindow:Window
         var t=Selected();if(t==null)return;
         var w=new Window{Title="Добавить в плейлист",Owner=this,Width=340,Height=155,WindowStartupLocation=WindowStartupLocation.CenterOwner,Background=B("Panel"),Foreground=B("Fg"),ResizeMode=ResizeMode.NoResize};
         var s=new StackPanel{Margin=new Thickness(12)};var c=new ComboBox{IsEditable=true,ItemsSource=library.Playlists.Keys.ToList(),Text="Мой плейлист",Margin=new Thickness(0,0,0,8)};s.Children.Add(c);
-        s.Children.Add(Btn("Добавить",()=>{var name=c.Text.Trim();if(name.Length==0)return;if(!library.Playlists.TryGetValue(name,out var rows))library.Playlists[name]=rows=new();if(!rows.Any(x=>x.Id==t.Id))rows.Add(t);Persist();RefreshRows();w.Close();SetStatus("Добавлено в "+name);},true));w.Content=s;w.ShowDialog();
+        s.Children.Add(Btn("Добавить",()=>{var name=c.Text.Trim();if(name.Length==0)return;if(!library.Playlists.TryGetValue(name,out var rows))library.Playlists[name]=rows=new();if(!rows.Any(x=>x.Id==t.Id))rows.Add(t);Persist();RefreshRows();w.Close();SetStatus("Добавлено в "+name);},true));w.Content=s;ShowThemedDialog(w);
     }
     private static bool StartupEnabled()
     {
@@ -760,6 +769,93 @@ public sealed class MainWindow:Window
         using var key=Microsoft.Win32.Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run",true);
         if(enabled){var exe=Environment.ProcessPath??throw new IOException("Не найден файл Sonora");key.SetValue("SonoraDesktop","\""+exe+"\"");}
         else key.DeleteValue("SonoraDesktop",false);
+    }
+    private void WindowDragStart(object sender,MouseButtonEventArgs e)
+    {
+        draggingWindow=false;
+        var node=e.OriginalSource as DependencyObject;
+        if(Ancestor<ButtonBase>(node)!=null||Ancestor<TextBoxBase>(node)!=null||Ancestor<Slider>(node)!=null||Ancestor<CoverView>(node)!=null||Equals(Ancestor<TextBlock>(node)?.Tag,"artist-search"))return;
+        if(Ancestor<Grid>(node) is not Grid)return;
+        for(var n=node;n!=null;n=n is Visual?VisualTreeHelper.GetParent(n):LogicalTreeHelper.GetParent(n))
+        {
+            if(n is FrameworkElement element&&Equals(element.Tag,"window-drag"))
+            {
+                if(e.ClickCount==2&&!mini){WindowState=WindowState==WindowState.Maximized?WindowState.Normal:WindowState.Maximized;e.Handled=true;return;}
+                dragOrigin=e.GetPosition(this);draggingWindow=true;break;
+            }
+        }
+    }
+    private void WindowDragMove(object sender,MouseEventArgs e)
+    {
+        if(!draggingWindow||e.LeftButton!=MouseButtonState.Pressed){draggingWindow=false;return;}
+        var p=e.GetPosition(this);
+        if(Math.Abs(p.X-dragOrigin.X)<SystemParameters.MinimumHorizontalDragDistance&&Math.Abs(p.Y-dragOrigin.Y)<SystemParameters.MinimumVerticalDragDistance)return;
+        draggingWindow=false;
+        try{if(WindowState==WindowState.Maximized)WindowState=WindowState.Normal;DragMove();}catch(InvalidOperationException){}
+        if(mini)RememberMiniPosition();
+        e.Handled=true;
+    }
+    private Button MakeTopmostButton(bool small)
+    {
+        var b=small?MiniIcon("panel-top","Поверх других окон",()=>ToggleTopmost(),small:true):Btn("▱",ToggleTopmost,false,"Поверх других окон");
+        b.Background=Topmost?B("Hover"):Brushes.Transparent;b.Foreground=B(Topmost?"Accent":"Fg");return b;
+    }
+    private void ToggleTopmost()
+    {
+        Topmost=!Topmost;if(mini)library.MiniTopmost=Topmost;else library.MainTopmost=Topmost;
+        if(topmostButton!=null){topmostButton.Background=Topmost?B("Hover"):Brushes.Transparent;topmostButton.Foreground=B(Topmost?"Accent":"Fg");}
+        Persist();
+    }
+    private Button VolumeButton(bool compact)
+    {
+        Button? button=null;
+        button=compact?MiniIcon("volume-2","Громкость",()=>ShowVolume(button!)):Btn("Громкость",()=>ShowVolume(button!),false);
+        if(!compact)button.Content=Glyph("volume-2");
+        return button;
+    }
+    private void ShowVolume(Button anchor)
+    {
+        var stack=new StackPanel{Width=190};
+        var level=Label("Громкость "+library.Volume+"%",14,false,true);stack.Children.Add(level);
+        var slider=new Slider{Minimum=0,Maximum=100,Value=library.Volume,IsMoveToPointEnabled=true,Margin=new Thickness(0,8,0,8)};
+        slider.ValueChanged+=(_,_)=>{library.Volume=(int)slider.Value;audio.Player.Volume=library.Volume;if(volume!=null&&volume.Value!=library.Volume)volume.Value=library.Volume;level.Text="Громкость "+library.Volume+"%";};
+        stack.Children.Add(slider);
+        stack.Children.Add(Btn("Без звука / восстановить",()=>{if(library.Volume>0){mutedVolume=library.Volume;slider.Value=0;}else slider.Value=mutedVolume;}));
+        var popup=new Popup{PlacementTarget=anchor,Placement=PlacementMode.Top,StaysOpen=false,AllowsTransparency=true,Child=Card(stack,10,10)};
+        popup.Closed+=(_,_)=>Persist();popup.IsOpen=true;
+    }
+    private void AttachTrackDetails(CoverView cover,TextBlock artist)
+    {
+        cover.Cursor=Cursors.Hand;cover.ToolTip="Информация о композиции";cover.MouseLeftButtonUp+=(_,e)=>{if(current!=null){e.Handled=true;ShowTrackInfo(current);}};
+        artist.Tag="artist-search";artist.Cursor=Cursors.Hand;artist.ToolTip="Найти исполнителя";artist.MouseLeftButtonUp+=(_,e)=>{if(current!=null){e.Handled=true;SearchArtist(current);}};
+    }
+    private void SearchArtist(Track track)
+    {
+        if(string.IsNullOrWhiteSpace(track.Artist)||track.Source==Radio.Source)return;
+        RememberScroll();
+        if(mini)ToggleMini();
+        section="Каталог";source=Providers.Names.Contains(track.Source)?track.Source:Providers.AllSources;query=track.Artist.Trim();pendingScrollKey=ScrollKey();Build();_=LoadCatalog(false);
+    }
+    private void ShowTrackInfo(Track track)
+    {
+        var w=new Window{Title="О композиции",Owner=this,Width=410,Height=480,WindowStartupLocation=WindowStartupLocation.CenterOwner,Background=B("Panel"),Foreground=B("Fg"),ResizeMode=ResizeMode.NoResize};
+        var stack=new StackPanel{Margin=new Thickness(16)};
+        stack.Children.Add(new CoverView{Address=track.ArtworkUrl,Width=220,Height=220,HorizontalAlignment=HorizontalAlignment.Center});
+        var title=Label(track.Title,20,false,true);title.TextWrapping=TextWrapping.Wrap;title.Margin=new Thickness(0,12,0,5);stack.Children.Add(title);
+        foreach(var value in new[]{track.Artist,track.Album,track.Source,track.Duration}.Where(x=>!string.IsNullOrWhiteSpace(x))){var t=Label(value,13,true);t.TextWrapping=TextWrapping.Wrap;stack.Children.Add(t);}
+        stack.Children.Add(Btn("Найти исполнителя",()=>{w.Close();SearchArtist(track);},true));
+        w.Content=new ScrollViewer{Content=stack,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};ShowThemedDialog(w);
+    }
+    private void ShowThemedDialog(Window w)
+    {
+        var content=w.Content as UIElement;w.Content=null;
+        w.WindowStyle=WindowStyle.None;w.Background=B("Panel");w.Foreground=B("Fg");
+        WindowChrome.SetWindowChrome(w,new WindowChrome{CaptionHeight=0,ResizeBorderThickness=new Thickness(0),CornerRadius=new CornerRadius(10),GlassFrameThickness=new Thickness(0)});
+        var grid=new Grid();grid.RowDefinitions.Add(new RowDefinition{Height=new GridLength(38)});grid.RowDefinitions.Add(new RowDefinition{Height=new GridLength(1,GridUnitType.Star)});
+        var header=new DockPanel{Background=B("Surface"),LastChildFill=true};var close=Btn("×",w.Close,false,"Закрыть");close.Width=32;close.Padding=new Thickness(5);DockPanel.SetDock(close,Dock.Right);header.Children.Add(close);
+        var label=Label(w.Title,14,false,true);label.Margin=new Thickness(12,0,0,0);header.Children.Add(label);
+        header.MouseLeftButtonDown+=(_,e)=>{if(Ancestor<ButtonBase>(e.OriginalSource as DependencyObject)==null&&e.LeftButton==MouseButtonState.Pressed){try{w.DragMove();}catch(InvalidOperationException){}}};
+        Add(grid,header,0);if(content!=null)Add(grid,content,1);w.Content=new Border{BorderBrush=B("Line"),BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(10),Child=grid};w.ShowDialog();
     }
     private void SettingsDialog()
     {
@@ -790,7 +886,7 @@ public sealed class MainWindow:Window
             try{SetStartup(startup.IsChecked==true);}catch(Exception e){SetStatus("Не удалось изменить автозапуск: "+SafeError(e));}
             RememberScroll();Persist();w.Close();SetTheme();Build();if(restart)SetStatus("Настройки звука вступят в силу после перезапуска Sonora");
         },true));
-        w.Content=new ScrollViewer{Content=s,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};w.ShowDialog();
+        w.Content=new ScrollViewer{Content=s,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};ShowThemedDialog(w);
     }
     private void EqualizerDialog()
     {
@@ -825,7 +921,7 @@ public sealed class MainWindow:Window
         profiles.Children.Add(Btn("Сохранить",()=>{var name=profile.Text.Trim();if(name.Length==0||name.Length>60)return;library.EqualizerProfiles[name]=new EqualizerProfile(sliders.Take(10).Select(x=>(float)x.Value).ToArray(),(float)sliders[10].Value);profile.ItemsSource=library.EqualizerProfiles.Keys.ToList();profile.Text=name;Persist();}));
         profiles.Children.Add(Btn("Удалить",()=>{library.EqualizerProfiles.Remove(profile.Text.Trim());profile.ItemsSource=library.EqualizerProfiles.Keys.ToList();Persist();}));
         profiles.Children.Add(Btn("Готово",()=>{Persist();w.Close();},true));root.Children.Add(profiles);
-        w.Closed+=(_,_)=>Persist();w.Content=root;w.ShowDialog();
+        w.Closed+=(_,_)=>Persist();w.Content=root;ShowThemedDialog(w);
     }
     private void HotkeysDialog()
     {
@@ -837,7 +933,7 @@ public sealed class MainWindow:Window
         s.Children.Add(Label("Ctrl + Alt + ↑ / ↓ — громкость"));
         var check=new CheckBox{Content="Разрешить глобальные клавиши",IsChecked=library.GlobalHotkeys,Foreground=B("Fg"),Margin=new Thickness(0,12,0,8)};
         check.Click+=(_,_)=>{library.GlobalHotkeys=check.IsChecked==true;ConfigureHotkeys();Persist();};
-        s.Children.Add(check);s.Children.Add(Btn("Готово",w.Close,true));w.Content=s;w.ShowDialog();
+        s.Children.Add(check);s.Children.Add(Btn("Готово",w.Close,true));w.Content=s;ShowThemedDialog(w);
     }
     private void ConfigureHotkeys()
     {
