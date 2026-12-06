@@ -155,10 +155,18 @@ Rnnyp58XRStJ
         }
         throw new IOException("Слишком много перенаправлений");
     }
+    internal static Uri Z3CatalogAddress(string query,int page=1)
+    {
+        if(page is <1 or >100)throw new ArgumentOutOfRangeException(nameof(page));
+        query=query.Trim();if(query.Length>120)query=query[..120];
+        return new Uri((query.Length==0?"https://z3.fm/?sort=views":"https://z3.fm/mp3/search?keywords="+Uri.EscapeDataString(query))+(page>1?"&page="+page:""));
+    }
     private async Task<(string,Uri)> GetText(string source,Uri uri,CancellationToken ct,HttpMethod? method=null,string? body=null,Uri? referer=null)
     {
         using var limit=CancellationTokenSource.CreateLinkedTokenSource(ct);limit.CancelAfter(TimeSpan.FromSeconds(source.StartsWith("Easy Apps",StringComparison.Ordinal)?25:15));
         using var res=await Send(source,uri,false,limit.Token,method,body,referer);
+        if(source=="Z3.FM"&&res.Content.Headers.ContentType?.MediaType?.Contains("html",StringComparison.OrdinalIgnoreCase)!=true)
+            throw new IOException("Z3.FM: сервер не предоставил HTML");
         using var input=await res.Content.ReadAsStreamAsync(limit.Token);
         using var mem=new MemoryStream();var buf=new byte[16384];
         while(true){int n=await input.ReadAsync(buf,limit.Token);if(n==0)break;if(mem.Length+n>MaxText)throw new IOException("Слишком большой ответ");mem.Write(buf,0,n);}
@@ -242,7 +250,7 @@ Rnnyp58XRStJ
         }
         var url=source switch
         {
-            "Z3.FM"=>(query.Length==0?"https://z3.fm/?sort=views":"https://z3.fm/mp3/search?keywords="+Uri.EscapeDataString(query))+(page>1?"&page="+page:""),
+            "Z3.FM"=>Z3CatalogAddress(query,page).AbsoluteUri,
             "Зайцев.NET"=>$"https://zaycev.net/popular/index.html?page={page}",
             "UKRtone"=>"https://ukrtone.com/ukrainska-muzyka/"+(page==1?"":$"page/{page}/"),
             "Музпортал"=>"https://muzportal.net/ru/novinki/"+(page==1?"":$"page/{page}/"),
@@ -256,7 +264,7 @@ Rnnyp58XRStJ
         {
             var alternate=new UriBuilder(actual){Host=actual.Host=="m.z3.fm"?"z3.fm":"m.z3.fm"}.Uri;
             var (mobile,mobileUrl)=await GetText(source,alternate,ct);
-            parsed=Parse(source,mobile,mobileUrl);
+            parsed=Parse(source,mobile,mobileUrl);html=mobile;
         }
         if(parsed.Count==0&&source=="Z3.FM"&&!html.Contains("не найдено",StringComparison.OrdinalIgnoreCase)&&!html.Contains("нет результатов",StringComparison.OrdinalIgnoreCase))throw new IOException("Z3.FM: каталог не распознан");
         if(parsed.Count==0&&source=="UKRtone")throw new IOException("UKRtone: не распознаны карточки каталога");
@@ -272,6 +280,15 @@ Rnnyp58XRStJ
         return doc;
     }
     private static bool Matches(Track t,string q)=>q.Split(' ',StringSplitOptions.RemoveEmptyEntries).All(x=>(t.Title+" "+t.Artist+" "+t.Album).Contains(x,StringComparison.CurrentCultureIgnoreCase));
+    internal static List<Track> ImportZ3Metadata(string html)
+    {
+        if(html.Length>MaxText)throw new IOException("Слишком большой HTML");
+        // Import only public song metadata from a user-saved page. The file
+        // is never rendered or executed and contains no playback grants.
+        return Parse("Z3.FM",html,new Uri("https://z3.fm/"))
+            .Where(t=>Uri.TryCreate(t.Page,UriKind.Absolute,out var page)&&IsPage("Z3.FM",page))
+            .Where(t=>t.Title.Length<=300&&t.Artist.Length<=300).Take(200).ToList();
+    }
     private static string Z3Label(HtmlNode n)
     {
         foreach(var value in new[]{Text(n),Attr(n,"title"),Attr(n,"aria-label"),Attr(n,"data-title"),Attr(n,"data-name"),Attr(n.SelectSingleNode(".//img[@alt]")??n,"alt")}){
@@ -308,6 +325,22 @@ Rnnyp58XRStJ
                 if(artist.Length==0||title.Length==0||artist==title)continue;
                 title=Z3CleanTitle(title,artist);
                 yield return new Track("Z3.FM:"+page.AbsolutePath.TrimEnd('/'),title,artist,"Z3.FM",page.AbsoluteUri,Regex.Match(Text(row),@"\b\d{1,3}:[0-5]\d\b").Value,ArtworkUrl:RowArtwork(row,actual));break;
+            }
+        }
+    }
+    private static IEnumerable<Track> Z3ArtworkRows(HtmlNode root,Uri actual)
+    {
+        foreach(var img in Nodes(root,"//img[@alt]").Take(1000)){
+            var pair=Attr(img,"alt").Split(" — ",2,StringSplitOptions.None);
+            if(pair.Length!=2)continue;
+            var artist=Clean(pair[0]);var title=Clean(pair[1]);
+            if(artist.Length==0||title.Length==0||artist==title||artist.Length>300||title.Length>300)continue;
+            foreach(var row in img.Ancestors().Take(7)){
+                var text=Text(row);if(!Visible(row)||text.Length>1000||!text.Contains(artist,StringComparison.OrdinalIgnoreCase)||!text.Contains(title,StringComparison.OrdinalIgnoreCase))continue;
+                var times=Regex.Matches(text,@"\b\d{1,3}:[0-5]\d\b");if(times.Count!=1)continue;
+                var pages=Nodes(row,".//a[@href]").Select(a=>Link(actual,Attr(a,"href"),"Z3.FM")).OfType<Uri>().Where(u=>IsPage("Z3.FM",u)).GroupBy(u=>u.AbsolutePath.TrimEnd('/')).Select(g=>g.First()).ToArray();
+                if(pages.Length!=1)continue;
+                var page=pages[0];yield return new Track("Z3.FM:"+page.AbsolutePath.TrimEnd('/'),Z3CleanTitle(title,artist),artist,"Z3.FM",page.AbsoluteUri,times[0].Value,ArtworkUrl:RowArtwork(row,actual));break;
             }
         }
     }
@@ -363,7 +396,7 @@ Rnnyp58XRStJ
                 if(p!=null&&title.Length>0&&artist.Length>0)results.Add(new Track(source+":"+p.AbsolutePath.TrimEnd('/'),Z3CleanTitle(title,artist),artist,source,p.AbsoluteUri,Regex.Match(Text(row),@"\b\d{1,3}:[0-5]\d\b").Value,ArtworkUrl:RowArtwork(row,actual)));
             }
         }
-        if(source=="Z3.FM")return results.Concat(Z3PublicRows(doc.DocumentNode,actual)).GroupBy(t=>t.Id).Select(g=>g.OrderByDescending(t=>t.ArtworkUrl.Length>0).First()).Take(200).ToList();
+        if(source=="Z3.FM")return results.Concat(Z3PublicRows(doc.DocumentNode,actual)).Concat(Z3ArtworkRows(doc.DocumentNode,actual)).GroupBy(t=>t.Id).Select(g=>g.OrderByDescending(t=>t.ArtworkUrl.Length>0).First()).Take(200).ToList();
         foreach(var a in Nodes(doc.DocumentNode,"//a[@href]").Take(5000))
         {
             var p=Link(actual,Attr(a,"href"),source);if(p==null||!IsPage(source,p))continue;
