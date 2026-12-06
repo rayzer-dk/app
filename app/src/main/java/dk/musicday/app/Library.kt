@@ -120,6 +120,7 @@ object Rules{
  fun canSave(t:Track)=https(t.sourcePage)&&when(t.source){
   "Easy Apps"->EasyAppsCatalog.downloadable(t)
   "UKRtone"->UkrToneCatalog.downloadable(t)
+  "Audius"->AudiusDownload.canSave(t)
   "Jamendo"->https(t.downloadUrl)
   "Openverse","Wikimedia Commons"->licensed(t.license)&&https(t.uri)
   "Z3.FM","Зайцев.NET"->ProviderNetworkAdapter.canDownload(t)||(archiveLicense(t.licenseUrl)==t.license&&licensed(t.license)&&https(t.uri)&&archiveAudioName(t.uri)&&PublicTrackStream.supports(t)&&WebPlaybackRoute.key(t.source)?.let{WebPlaybackRoute.trusted(t.uri,it)!=null}==true)
