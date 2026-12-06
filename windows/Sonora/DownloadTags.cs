@@ -32,12 +32,12 @@ internal static class DownloadTags
                 if(string.IsNullOrWhiteSpace(tag.Album)&&!string.IsNullOrWhiteSpace(track.Album))tag.Album=track.Album;
                 if(tag.Pictures.Length==0&&Artwork.Allowed(track.ArtworkUrl).Length>0)
                 {
-                    var image=await Artwork.Get(track.ArtworkUrl).WaitAsync(ct).ConfigureAwait(false);
+                    var image=await Artwork.Get(track.ArtworkUrl,320).WaitAsync(ct).ConfigureAwait(false);
                     if(image!=null)
                     {
                         using var data=new MemoryStream();
-                        var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(image));encoder.Save(data);
-                        if(data.Length<=128_000)tag.Pictures=new TagLib.IPicture[]{new TagLib.Picture(new TagLib.ByteVector(data.ToArray())){MimeType="image/png",Type=TagLib.PictureType.FrontCover,Description="Обложка"}};
+                        var encoder=new JpegBitmapEncoder{QualityLevel=85};encoder.Frames.Add(BitmapFrame.Create(image));encoder.Save(data);
+                        if(data.Length<=256_000)tag.Pictures=new TagLib.IPicture[]{new TagLib.Picture(new TagLib.ByteVector(data.ToArray())){MimeType="image/jpeg",Type=TagLib.PictureType.FrontCover,Description="Обложка"}};
                     }
                 }
                 ct.ThrowIfCancellationRequested();file.Save();
