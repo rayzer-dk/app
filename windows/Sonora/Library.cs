@@ -19,6 +19,7 @@ public sealed class Library
     public List<Track> History {get;set;} = new();
     public Dictionary<string,List<Track>> Playlists {get;set;} = new();
     public int Volume {get;set;} = 75;
+    public int ParallelDownloads {get;set;}=2;
     public bool Light {get;set;}
     public bool SystemTheme {get;set;}=true;
     public bool CompactRows {get;set;}
