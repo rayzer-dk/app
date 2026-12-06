@@ -19,6 +19,7 @@ internal static class Artwork
 {
     private static readonly HttpClient Http=new(new SocketsHttpHandler{AllowAutoRedirect=false,UseCookies=false,ConnectTimeout=TimeSpan.FromSeconds(5)}){Timeout=TimeSpan.FromSeconds(12)};
     private static readonly SemaphoreSlim Slots=new(3,3);
+    private static readonly SemaphoreSlim TagSlots=new(2,2);
     private static readonly object Gate=new();
     private static readonly Dictionary<string,(BitmapSource? Image,DateTime At)> Cache=new();
     private static readonly Dictionary<string,Task<BitmapSource?>> Pending=new();
@@ -46,6 +47,27 @@ internal static class Artwork
             return task;
         }
     }
+    internal static async Task<BitmapSource?> ForTag(string? address,CancellationToken ct)
+    {
+        var url=Allowed(address);if(url.Length==0)return null;
+        BitmapSource? smaller=null;Task<BitmapSource?>? pending=null;
+        lock(Gate){
+            foreach(var size in new[]{500,320,96}){
+                if(Cache.TryGetValue(url+"|"+size,out var hit)&&hit.Image!=null){if(size==500)return hit.Image;smaller??=hit.Image;}
+                if(Pending.TryGetValue(url+"|"+size,out var work))pending??=work;
+            }
+        }
+        // Tag work has its own small queue; it must not be dropped because
+        // visible rows are loading thumbnails. If the large image is unavailable,
+        // preserve the already verified smaller image rather than losing the cover.
+        using var limit=CancellationTokenSource.CreateLinkedTokenSource(ct);limit.CancelAfter(TimeSpan.FromSeconds(15));
+        try{
+            var full=await Fetch(url,500,TagSlots,limit.Token).ConfigureAwait(false);
+            if(full!=null)return full;
+            if(smaller==null&&pending!=null)smaller=await pending.WaitAsync(limit.Token).ConfigureAwait(false);
+        }catch(OperationCanceledException)when(!ct.IsCancellationRequested){}
+        ct.ThrowIfCancellationRequested();return smaller;
+    }
     internal static async Task<BitmapSource?> Local(string? path,int size)
     {
         if(string.IsNullOrWhiteSpace(path))return null;
@@ -67,25 +89,41 @@ internal static class Artwork
         }).ConfigureAwait(false);}
         finally{Slots.Release();}
     }
-    private static async Task<BitmapSource?> Fetch(string url,int size)
+    private static async Task<BitmapSource?> Fetch(string url,int size,SemaphoreSlim? gate=null,CancellationToken ct=default)
     {
-        await Slots.WaitAsync().ConfigureAwait(false);
+        gate??=Slots;await gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(10));
-            using var response=await (url.StartsWith("radio-logo:",StringComparison.Ordinal)?Radio.OpenLogo(url[11..],timeout.Token):Http.GetAsync(url,HttpCompletionOption.ResponseHeadersRead,timeout.Token)).ConfigureAwait(false);
-            if(!response.IsSuccessStatusCode||response.Content.Headers.ContentLength is >1_000_000)return null;
+            using var timeout=CancellationTokenSource.CreateLinkedTokenSource(ct);timeout.CancelAfter(TimeSpan.FromSeconds(10));
+            using var response=await (url.StartsWith("radio-logo:",StringComparison.Ordinal)?Radio.OpenLogo(url[11..],timeout.Token):OpenImage(url,timeout.Token)).ConfigureAwait(false);
+            if(!response.IsSuccessStatusCode||response.Content.Headers.ContentLength is >4_000_000)return null;
             if(response.Content.Headers.ContentType?.MediaType is not ("image/jpeg" or "image/png" or "image/webp" or "image/x-icon" or "image/vnd.microsoft.icon" or "image/gif"))return null;
             using var input=await response.Content.ReadAsStreamAsync(timeout.Token).ConfigureAwait(false);
             using var mem=new MemoryStream();var buf=new byte[16384];
-            while(true){var n=await input.ReadAsync(buf,timeout.Token).ConfigureAwait(false);if(n==0)break;if(mem.Length+n>1_000_000)return null;mem.Write(buf,0,n);}
+            while(true){var n=await input.ReadAsync(buf,timeout.Token).ConfigureAwait(false);if(n==0)break;if(mem.Length+n>4_000_000)return null;mem.Write(buf,0,n);}
             mem.Position=0;var decoder=BitmapDecoder.Create(mem,BitmapCreateOptions.DelayCreation,BitmapCacheOption.None);
             var frame=decoder.Frames[0];if(frame.PixelWidth<=0||frame.PixelHeight<=0||frame.PixelWidth>4096||frame.PixelHeight>4096)return null;
             mem.Position=0;
             var bitmap=new BitmapImage();bitmap.BeginInit();bitmap.CacheOption=BitmapCacheOption.OnLoad;if(frame.PixelWidth>=frame.PixelHeight)bitmap.DecodePixelWidth=size;else bitmap.DecodePixelHeight=size;bitmap.StreamSource=mem;bitmap.EndInit();bitmap.Freeze();return bitmap;
         }
         catch(Exception e)when(e is IOException or HttpRequestException or OperationCanceledException or NotSupportedException or ArgumentException or FormatException or InvalidOperationException or System.Runtime.InteropServices.COMException){return null;}
-        finally{Slots.Release();}
+        finally{gate.Release();}
+    }
+    private static async Task<HttpResponseMessage> OpenImage(string url,CancellationToken ct)
+    {
+        var seen=new HashSet<string>();
+        for(int i=0;i<4;i++){
+            if(!seen.Add(url)||Allowed(url).Length==0)throw new IOException("Недопустимый адрес обложки");
+            using var request=new HttpRequestMessage(HttpMethod.Get,url);
+            request.Headers.Accept.ParseAdd("image/jpeg, image/png, image/webp, image/*");
+            request.Headers.UserAgent.ParseAdd("SonoraDesktop");
+            var response=await Http.SendAsync(request,HttpCompletionOption.ResponseHeadersRead,ct).ConfigureAwait(false);
+            if((int)response.StatusCode is not (301 or 302 or 303 or 307 or 308))return response;
+            var target=response.Headers.Location;response.Dispose();
+            if(target==null)throw new IOException("Нет адреса обложки");
+            url=(target.IsAbsoluteUri?target:new Uri(new Uri(url),target)).AbsoluteUri;
+        }
+        throw new IOException("Слишком много перенаправлений обложки");
     }
 }
 public sealed class CoverView:Grid
