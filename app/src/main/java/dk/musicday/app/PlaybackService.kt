@@ -298,10 +298,9 @@ class PlaybackService:MediaLibraryService(){
     val host=uri.host.orEmpty()
     val native=EasyAppsCatalog.mediaHost(host)||UkrToneCatalog.playRoute(uri.toString())!=null||ZaycevPublicAudio.media(uri.toString())!=null
     val causes=generateSequence<Throwable>(info.exception){it.cause}.toList()
-    val transient=PlaybackRecovery.temporary(error?.responseCode,causes.any{it is java.io.InterruptedIOException||it is java.net.SocketException||it is java.net.UnknownHostException})
+    val networkError=causes.any{it is java.io.InterruptedIOException||it is java.net.SocketException||it is java.net.UnknownHostException}
     val retryAfter=error?.headerFields?.entries?.firstOrNull{it.key.equals("Retry-After",ignoreCase=true)}?.value?.firstOrNull()?.let(AudiusNetwork::retryAfter)
-    if(native&&info.errorCount==1&&transient&&(retryAfter?:0L)<=1000L)return maxOf(500L,retryAfter?:0L)
-    return C.TIME_UNSET
+    return PlaybackRecovery.nativeReadDelay(native,info.errorCount,error?.responseCode,networkError,retryAfter)?:C.TIME_UNSET
    }
   }
   player=ExoPlayer.Builder(this,renderers).setMediaSourceFactory(androidx.media3.exoplayer.source.DefaultMediaSourceFactory(resolver).setLoadErrorHandlingPolicy(errorPolicy)).build()
