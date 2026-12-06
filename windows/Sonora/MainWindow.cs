@@ -42,6 +42,7 @@ public sealed class MainWindow:Window
     private volatile bool opening;
     private bool failureHandled,stoppedForUnavailable;
     private Track? playingFile;
+    private CancellationTokenSource? rememberedAttempt;
     private readonly HashSet<string> skippedTracks=new();
     private bool themeLight;
     private Point queueDragStart;
@@ -77,7 +78,7 @@ public sealed class MainWindow:Window
         audio.Player.EndReached+=(_,_)=>{var attempt=playCancel;Dispatcher.BeginInvoke(new Action(()=>{if(!exiting&&!opening&&playCancel==attempt&&audio.Player.State==LibVLCSharp.Shared.VLCState.Ended)PlaybackEnded();}));};
         audio.Player.EncounteredError+=(_,_)=>{var attempt=playCancel;Dispatcher.BeginInvoke(new Action(()=>{if(!exiting&&!opening&&playCancel==attempt&&audio.Player.State==LibVLCSharp.Shared.VLCState.Error)HandleFailure(null,true);}));};
         audio.Player.TimeChanged+=(_,e)=>{if(!opening&&e.Time>=0)Interlocked.Exchange(ref lastKnownPosition,e.Time);};
-        audio.Player.Playing+=(_,_)=>Dispatcher.BeginInvoke(new Action(()=>{if(!exiting){SetStatus("Воспроизведение");if(resumePosition>0&&audio.Player.IsSeekable){audio.Player.Time=resumePosition;resumePosition=0;}UpdatePlayer();}}));
+        audio.Player.Playing+=(_,_)=>{var attempt=playCancel;Dispatcher.BeginInvoke(new Action(()=>{if(playCancel==attempt&&audio.Player.State==LibVLCSharp.Shared.VLCState.Playing)PlaybackStarted(attempt);}));};
         timer.Tick+=(_,_)=>UpdatePlayer();timer.Start();
         IsVisibleChanged+=(_,_)=>{if(IsVisible){timer.Start();UpdatePlayer();if(IsLoaded&&!mini&&activeCatalog==null&&!smokeTest)_=LoadCatalog(false);}else timer.Stop();};
         if(!smokeTest)Loaded+=async (_,_)=>{if(library.StartMode=="tray")Hide();else if(library.StartMode=="mini"&&!mini)ToggleMini();else await LoadCatalog(false);};
@@ -148,7 +149,7 @@ public sealed class MainWindow:Window
         Add(root,TitleBar(false),0);
         var body=new Grid{Margin=new Thickness(0,8,0,12)};body.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(190)});body.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star)});
         var nav=new StackPanel();var h=Label("МЕДИАТЕКА",11,true,true);h.Margin=new Thickness(8,3,0,9);nav.Children.Add(h);
-        foreach(var item in new[]{("♫","Каталог"),("◉","Радио"),("♡","Избранное"),("↓","Загрузки"),("◷","История"),("≡","Очередь"),("▤","Плейлисты")})
+        foreach(var item in new[]{("♫","Каталог"),("◉","Радио"),("♡","Избранное"),("◉","Избранное радио"),("↓","Загрузки"),("◷","История"),("≡","Очередь"),("▤","Плейлисты")})
         {
             var name=item.Item2;var b=Btn(item.Item1+"   "+name,()=>SelectSection(name),name==section);b.HorizontalContentAlignment=HorizontalAlignment.Left;b.Margin=new Thickness(0,3,0,3);nav.Children.Add(b);
         }
@@ -263,7 +264,7 @@ public sealed class MainWindow:Window
     [System.Runtime.InteropServices.DllImport("user32.dll")]private static extern bool DestroyIcon(IntPtr hIcon);
     private void SelectSection(string name){RememberScroll();var wasRadio=source==Radio.Source;section=name;if(name=="Радио"){source=Radio.Source;query="";Build();if(!wasRadio)_=LoadCatalog(false);}else if(name=="Каталог"&&wasRadio){source="Z3.FM";query="";Build();_=LoadCatalog(false);}else Build();}
     private Track? Selected()=>list?.SelectedItem as Track??current;
-    private List<Track> Rows()=>section switch{"Избранное"=>library.Favorites,"Загрузки"=>library.Downloads,"История"=>library.History,"Очередь"=>queue,"Плейлисты"=>library.Playlists.Values.SelectMany(x=>x).DistinctBy(x=>x.Id).ToList(),_=>catalog};
+    private List<Track> Rows()=>section switch{"Избранное"=>library.Favorites.Where(t=>t.Source!=Radio.Source).ToList(),"Избранное радио"=>library.Favorites.Where(t=>t.Source==Radio.Source).ToList(),"Загрузки"=>library.Downloads,"История"=>library.History,"Очередь"=>queue,"Плейлисты"=>library.Playlists.Values.SelectMany(x=>x).DistinctBy(x=>x.Id).ToList(),_=>catalog};
     private static T? Ancestor<T>(DependencyObject? node) where T:DependencyObject
     {
         while(node!=null){if(node is T match)return match;node=node is System.Windows.Media.Visual or System.Windows.Media.Media3D.Visual3D?VisualTreeHelper.GetParent(node):LogicalTreeHelper.GetParent(node);}return null;
@@ -360,9 +361,7 @@ public sealed class MainWindow:Window
             current=t;playingFile=QueueNavigation.PreferOffline(t,library.Downloads);
             Interlocked.Exchange(ref lastKnownPosition,resumePosition);UpdatePlayer();UpdateVisibleRows();SetStatus("Подключение · "+playingFile.Source);
             await audio.Start(playingFile,providers,token);token.ThrowIfCancellationRequested();
-            library.LastTrack=t;library.LastPosition=resumePosition;
-            try{library.Remember(t);}catch(Exception e)when(e is IOException or UnauthorizedAccessException){SetStatus("Не удалось сохранить историю");}
-            if(section=="История"||section=="Очередь")RefreshRows();
+            if(audio.Player.State==LibVLCSharp.Shared.VLCState.Playing)PlaybackStarted(cts);
         }
         catch(Exception e){if(!token.IsCancellationRequested&&!exiting)failure=e;}
         finally{if(acquired){opening=false;playbackGate.Release();}UpdatePlayer();}
@@ -371,6 +370,19 @@ public sealed class MainWindow:Window
         if(audio.Player.State==LibVLCSharp.Shared.VLCState.Error){HandleFailure(null,true);return;}
         if(audio.Player.State==LibVLCSharp.Shared.VLCState.Ended){PlaybackEnded();return;}
         _=WatchStart(cts,token);
+    }
+    private void PlaybackStarted(CancellationTokenSource? attempt)
+    {
+        if(exiting||failureHandled||stoppedForUnavailable||attempt==null||attempt!=playCancel||current==null)return;
+        SetStatus("Воспроизведение");
+        if(resumePosition>0&&audio.Player.IsSeekable){audio.Player.Time=resumePosition;resumePosition=0;}
+        if(rememberedAttempt!=attempt)
+        {
+            rememberedAttempt=attempt;library.LastTrack=current;library.LastPosition=Math.Max(0,audio.Player.Time);
+            try{library.Remember(current);}catch(Exception e)when(e is IOException or UnauthorizedAccessException){SetStatus("Не удалось сохранить историю");}
+            if(section=="История"||section=="Очередь")RefreshRows();
+        }
+        UpdatePlayer();
     }
     private async Task WatchStart(CancellationTokenSource attempt,CancellationToken token)
     {
@@ -462,7 +474,7 @@ public sealed class MainWindow:Window
         if(time!=null)time.Text=current?.Source==Radio.Source?"LIVE":Time(audio.Player.Time)+" / "+Time(audio.Player.Length);
         var title=current==null?"Sonora":("Sonora · "+current.Title)[..Math.Min(63,("Sonora · "+current.Title).Length)];if(trayTitle!=title){tray.Text=title;trayTitle=title;}
     }
-    private void Favorite(Track t){try{library.Toggle(t);if(section=="Избранное")RefreshRows();UpdatePlayer();UpdateVisibleRows();SetStatus(library.IsFavorite(t)?"Добавлено в избранное":"Удалено из избранного");}catch(Exception e){SetStatus(SafeError(e));}}
+    private void Favorite(Track t){try{library.Toggle(t);if(section is "Избранное" or "Избранное радио")RefreshRows();UpdatePlayer();UpdateVisibleRows();SetStatus(library.IsFavorite(t)?"Добавлено в избранное":"Удалено из избранного");}catch(Exception e){SetStatus(SafeError(e));}}
     private void Download(Track t)
     {
         if(exiting||t.Local)return;
