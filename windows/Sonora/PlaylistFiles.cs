@@ -7,8 +7,7 @@ using System.Collections.Generic;
 namespace Sonora;
 internal static class PlaylistFiles
 {
-    private static readonly HashSet<string> Extensions=new(StringComparer.OrdinalIgnoreCase){".mp3",".flac",".ogg",".opus",".wav",".m4a",".aac",".wma",".mp4"};
-    internal static bool LocalAudio(string path)=>Path.IsPathFullyQualified(path)&&!path.StartsWith(@"\\",StringComparison.Ordinal)&&!path.StartsWith("//",StringComparison.Ordinal)&&Extensions.Contains(Path.GetExtension(path));
+    internal static bool LocalAudio(string path)=>Path.IsPathFullyQualified(path)&&!path.StartsWith(@"\\",StringComparison.Ordinal)&&!path.StartsWith("//",StringComparison.Ordinal)&&LocalMusic.Supported(path);
     internal static List<Track> Import(string path)
     {
         if(new FileInfo(path).Length>4_000_000)throw new IOException("Слишком большой плейлист");
