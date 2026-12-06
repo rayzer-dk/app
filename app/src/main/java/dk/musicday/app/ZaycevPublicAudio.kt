@@ -89,7 +89,7 @@ internal object ZaycevPublicAudio {
   val target=freshUrl(p,true)?:throw IOException("Зайцев.NET: скачивание не разрешено")
   val request=Request.Builder().url(target).header("Accept","audio/mpeg,application/octet-stream")
    .header("User-Agent","Sonora (Android)").header("Referer",ROOT+"/").build()
-  return PublicProviderMedia.client.newBuilder().callTimeout(120,TimeUnit.SECONDS).build().newCall(request).execute().use{r->
+  return PublicProviderMedia.downloadClient.newBuilder().callTimeout(120,TimeUnit.SECONDS).build().newCall(request).execute().use{r->
    if(!r.isSuccessful)throw CatalogHttp(r.code,AudiusNetwork.retryAfter(r.header("Retry-After")))
    if(r.code!=200||r.header("Content-Range")!=null)throw IOException("Зайцев.NET: неполный файл")
    val b=r.body?:throw IOException("Зайцев.NET: пустой файл")
