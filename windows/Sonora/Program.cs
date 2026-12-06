@@ -15,12 +15,15 @@ public static class Program
         if(args.Length>0&&args[0]=="--live-test")return LiveTest.Run(args.Length>1?args[1]:Path.Combine(AppContext.BaseDirectory,"live-test.txt")).GetAwaiter().GetResult();
         if(args.Length>0&&args[0]=="--self-test")return SelfTest.Run(args.Length>1?args[1]:Path.Combine(AppContext.BaseDirectory,"self-test.txt"));
         using var mutex=new Mutex(true,"Local\\SonoraDesktop-v1",out bool first);
-        if(!first){MessageBox.Show("Sonora уже запущена. Откройте её из системного трея.","Sonora");return 0;}
+        if(!first){if(!OpenRequests.Send(args).GetAwaiter().GetResult())MessageBox.Show("Не удалось передать файлы запущенной Sonora.","Sonora");return 0;}
         try
         {
             Core.Initialize();
             var app=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};
-            app.Run(new MainWindow());return 0;
+            var window=new MainWindow();
+            using var requests=new OpenRequests(paths=>app.Dispatcher.BeginInvoke(new Action(()=>window.OpenFromExplorer(paths))));
+            if(args.Length>0)window.Loaded+=(_,_)=>window.OpenFromExplorer(args);
+            app.Run(window);return 0;
         }
         catch(Exception e)
         {
@@ -140,9 +143,16 @@ internal static class SelfTest
                 engine.Stop();Check(played,"Native WAV playback after skipping missing file");
             }
             var app=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};
+            var pipeName="SonoraTest-"+Guid.NewGuid().ToString("N");
+            var received=new System.Threading.Tasks.TaskCompletionSource<string[]>(System.Threading.Tasks.TaskCreationOptions.RunContinuationsAsynchronously);
+            using(var requests=new OpenRequests(paths=>received.TrySetResult(paths),pipeName))
+            {
+                Check(OpenRequests.Send(new[]{wave},pipeName).GetAwaiter().GetResult(),"Same-user Explorer IPC");
+                Check(received.Task.Wait(TimeSpan.FromSeconds(5))&&received.Task.Result.SequenceEqual(new[]{wave}),"Exact local path received");
+            }
             LucideGlyph.ValidateAll();
             var window=new MainWindow(smokeTest:true);window.SmokeTestViews();
-            File.WriteAllText(report,"PASS: grant separation, MP3 signature, Z3/UKRtone parsing, LibVLC local WAV playback, equalizer, main/mini window and themes, safe radio, HTTP range seeking, artwork URL validation, missing-track skip, offline fallback, all-unavailable stop interrupted-stream detection, Muzportal catalog, local M3U/M3U8 import/export, Lucide vectors, compact row templates and recursive local audio import."+Environment.NewLine);
+            File.WriteAllText(report,"PASS: grant separation, MP3 signature, Z3/UKRtone parsing, LibVLC local WAV playback, equalizer, main/mini window and themes, safe radio, HTTP range seeking, artwork URL validation, missing-track skip, offline fallback, all-unavailable stop interrupted-stream detection, Muzportal catalog, local M3U/M3U8 import/export, Lucide vectors, compact row templates and recursive local audio import and same-user Explorer IPC."+Environment.NewLine);
             return 0;
         }
         catch(Exception e){File.WriteAllText(report,"FAIL: "+e.GetType().Name+" "+e.Message);return 1;}
