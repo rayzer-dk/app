@@ -10,6 +10,7 @@ public sealed record Track(string Id,string Title,string Artist,string Source,st
     public bool Local => !string.IsNullOrEmpty(LocalFile);
     public string Subtitle => string.Join(" · ", new[]{Artist, Source, Duration}.Where(x=>!string.IsNullOrWhiteSpace(x)));
 }
+public sealed record EqualizerProfile(float[] Bands,float Preamp);
 public sealed class Library
 {
     public List<Track> Favorites {get;set;} = new();
@@ -18,6 +19,14 @@ public sealed class Library
     public Dictionary<string,List<Track>> Playlists {get;set;} = new();
     public int Volume {get;set;} = 75;
     public bool Light {get;set;}
+    public bool SystemTheme {get;set;}=true;
+    public bool CompactRows {get;set;}
+    public string ReplayGain {get;set;}="track";
+    public string OutputDevice {get;set;}="";
+    public Dictionary<string,EqualizerProfile> EqualizerProfiles {get;set;}=new();
+    public Track? LastTrack {get;set;}
+    public long LastPosition {get;set;}
+    public string StartMode {get;set;}="window";
     public float[] EqualizerBands {get;set;}=new float[10];
     public float EqualizerPreamp {get;set;}
     public bool GlobalHotkeys {get;set;}=true;
