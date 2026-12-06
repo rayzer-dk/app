@@ -29,7 +29,7 @@ class EasyAppsLiveTest {
   // Probe through the real adapter before opening the UI, so its initial
   // background refresh cannot occupy the catalog lock or set a cooldown first.
   val rows=try {
-   LiveNetworkRetry.dns{Catalog.search(c,"music","","all",provider,true,language=language)}.rows
+   LiveNetworkRetry.dns{Catalog.search(c,"music","","all",provider,true,language=language)}.also{assertFalse("Cached catalog is not a live check",it.notice.contains("сохранённый каталог"))}.rows
   } catch(e:java.io.IOException){
    diagnoseCatalogConnection(language)
    throw e
