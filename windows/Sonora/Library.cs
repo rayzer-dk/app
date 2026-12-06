@@ -24,6 +24,8 @@ public sealed class Library
     public bool Light {get;set;}
     public bool SystemTheme {get;set;}=true;
     public bool CompactRows {get;set;}
+    public int UiScale {get;set;}=100;
+    public bool HideMiniActions {get;set;}=true;
     public List<string> SearchSources {get;set;}=new(){"Z3.FM","Зайцев.NET","UKRtone","Easy Apps RU","Easy Apps UA","Музпортал"};
     public string RadioCountry {get;set;}="";
     public string RadioLanguage {get;set;}="";
