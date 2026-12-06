@@ -31,8 +31,8 @@ internal object UkrToneDownload {
     if(t.source=="Зайцев.NET")ZaycevPublicAudio.copyDownload(t,out){network(c,wifiOnly)}
     else UkrToneCatalog.copyDownload(t,out){network(c,wifiOnly)}
    }
-   val bytes=try{transfer()}catch(e:java.io.InterruptedIOException){
-    if(t.source!="Зайцев.NET"||Thread.currentThread().isInterrupted)throw e
+   val bytes=try{transfer()}catch(e:IOException){
+    if(t.source!="Зайцев.NET"||Thread.currentThread().isInterrupted||!DownloadRetry.temporary(e))throw e
     // Restart from byte zero with a fresh download grant; never append a partial file.
     output.delete();network(c,wifiOnly);Thread.sleep(1000L);transfer()
    }
