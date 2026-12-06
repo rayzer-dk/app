@@ -6,7 +6,7 @@ using System.Windows.Media;
 
 namespace Sonora;
 // Original Lucide 0.456.0 SVG geometry, converted to WPF drawing paths.
-// See LUCIDE-LICENSE.txt.
+// See THIRD-PARTY-LUCIDE.txt.
 public sealed class LucideGlyph : FrameworkElement
 {
     private static readonly Dictionary<string,string[]> Paths=new()
