@@ -113,7 +113,7 @@ public sealed class MainWindow:Window
         library.MiniLayoutRevision=1;
         audio=new Playback(test:smokeTest,replayGain:library.ReplayGain){CrossfadeMilliseconds=Math.Clamp(library.CrossfadeMs,0,5000),FadeInMilliseconds=Math.Clamp(library.FadeInMs,0,3000),FadeOutMilliseconds=Math.Clamp(library.FadeOutMs,0,3000)};
         current=library.LastTrack;resumePosition=Math.Max(0,library.LastPosition);if(current!=null){queue=library.LastQueue.ToList();if(!queue.Any(t=>t.Id==current.Id))queue.Insert(0,current);}
-        Title="Sonora v0.2.6";Width=mainWidth;Height=mainHeight;MinWidth=440;MaxWidth=650;MinHeight=390;
+        Title="Sonora v0.2.7";Width=mainWidth;Height=mainHeight;MinWidth=440;MaxWidth=650;MinHeight=390;
         WindowStartupLocation=WindowStartupLocation.CenterScreen;WindowStyle=WindowStyle.None;
         WindowChrome.SetWindowChrome(this,new WindowChrome{CaptionHeight=0,ResizeBorderThickness=new Thickness(6),CornerRadius=new CornerRadius(12),GlassFrameThickness=new Thickness(0)});
         UseLayoutRounding=true;SnapsToDevicePixels=true;Topmost=library.MainTopmost;
@@ -223,7 +223,7 @@ public sealed class MainWindow:Window
         g.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star)});g.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});
         var brand=Horizontal();var logo=new Border{Width=26,Height=26,CornerRadius=new CornerRadius(7),Background=B("Accent"),Child=new LucideGlyph{Icon="music",Width=22,Height=22,Foreground=B("AccentInk"),HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center}};
         brand.Children.Add(logo);var text=Label(compact?"Sonora":"Sonora",compact?14:17,false,true);text.Margin=new Thickness(10,0,0,0);brand.Children.Add(text);
-        if(!compact){var version=Label("v0.2.6",11,true);version.Margin=new Thickness(12,3,0,0);brand.Children.Add(version);}
+        if(!compact){var version=Label("v0.2.7",11,true);version.Margin=new Thickness(12,3,0,0);brand.Children.Add(version);}
 
         Add(g,brand,0);
         var buttons=Horizontal();
