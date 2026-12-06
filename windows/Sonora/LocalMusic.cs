@@ -21,13 +21,13 @@ internal static class LocalMusic
             try{
                 if(string.IsNullOrWhiteSpace(raw)||raw.StartsWith(@"\\")||raw.Contains("://"))continue;
                 var path=Path.GetFullPath(raw);
-                if(File.Exists(path)){if(Supported(path)&&seen.Add(path))result.Add(path);continue;}
+                if(File.Exists(path)){if((File.GetAttributes(path)&FileAttributes.ReparsePoint)==0&&Supported(path)&&seen.Add(path))result.Add(path);continue;}
                 if(!Directory.Exists(path)||!directories.Add(path)||(File.GetAttributes(path)&FileAttributes.ReparsePoint)!=0)continue;
-                foreach(var file in Directory.EnumerateFiles(path,"*",options).OrderBy(x=>x,StringComparer.CurrentCultureIgnoreCase))
+                foreach(var file in Directory.EnumerateFiles(path,"*",options).Take(20000).OrderBy(x=>x,StringComparer.CurrentCultureIgnoreCase))
                 {
                     ct.ThrowIfCancellationRequested();if(result.Count>=10000)break;if(Supported(file)&&seen.Add(file))result.Add(file);
                 }
-                foreach(var folder in Directory.EnumerateDirectories(path,"*",options).OrderByDescending(x=>x,StringComparer.CurrentCultureIgnoreCase)){if(pending.Count>=20000)break;pending.Push(folder);}
+                foreach(var folder in Directory.EnumerateDirectories(path,"*",options).Take(20000).OrderByDescending(x=>x,StringComparer.CurrentCultureIgnoreCase)){if(pending.Count>=20000)break;pending.Push(folder);}
             }catch(Exception e)when(e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException){}
         }
         return result;
