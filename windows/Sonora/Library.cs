@@ -1,0 +1,58 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Collections.Generic;
+using System.Text.Json;
+
+namespace Sonora;
+public sealed record Track(string Id,string Title,string Artist,string Source,string Page,string Duration="",string LocalFile="")
+{
+    public bool Local => !string.IsNullOrEmpty(LocalFile);
+    public string Subtitle => string.Join(" · ", new[]{Artist, Source, Duration}.Where(x=>!string.IsNullOrWhiteSpace(x)));
+}
+public sealed class Library
+{
+    public List<Track> Favorites {get;set;} = new();
+    public List<Track> Downloads {get;set;} = new();
+    public List<Track> History {get;set;} = new();
+    public Dictionary<string,List<Track>> Playlists {get;set;} = new();
+    public int Volume {get;set;} = 75;
+    public bool Light {get;set;}
+    public bool MiniTopmost {get;set;} = true;
+    public string DownloadFolder {get;set;} = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyMusic),"Sonora");
+    public static string DataFolder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Sonora");
+    private static string FilePath => Path.Combine(DataFolder,"library.json");
+    public static Library Load()
+    {
+        if(!File.Exists(FilePath)) return new();
+        try { return JsonSerializer.Deserialize<Library>(File.ReadAllText(FilePath)) ?? new(); }
+        catch(JsonException) { return new(); }
+        catch(IOException) { return new(); }
+    }
+    public void Save()
+    {
+        Directory.CreateDirectory(DataFolder);
+        var tmp=FilePath+".tmp";
+        File.WriteAllText(tmp,JsonSerializer.Serialize(this,new JsonSerializerOptions{WriteIndented=true}));
+        File.Move(tmp,FilePath,true);
+    }
+    public bool IsFavorite(Track t)=>Favorites.Any(x=>x.Id==t.Id);
+    public void Toggle(Track t)
+    {
+        if(IsFavorite(t)) Favorites.RemoveAll(x=>x.Id==t.Id); else Favorites.Insert(0,t);
+        Save();
+    }
+    public void Remember(Track t)
+    {
+        History.RemoveAll(x=>x.Id==t.Id); History.Insert(0,t);
+        if(History.Count>200)History.RemoveRange(200,History.Count-200);
+        Save();
+    }
+    public void AddLocal(string path, Track? original=null)
+    {
+        path=Path.GetFullPath(path);
+        if(Downloads.Any(t=>t.LocalFile.Equals(path,StringComparison.OrdinalIgnoreCase)))return;
+        Downloads.Insert(0,new Track(original?.Id??"local:"+path, original?.Title??Path.GetFileNameWithoutExtension(path), original?.Artist??"", "Локальный файл", "",original?.Duration??"",path));
+        Save();
+    }
+}
