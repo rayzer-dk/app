@@ -46,6 +46,7 @@ internal object ZaycevPublicAudio {
   .header("User-Agent","Sonora (Android)").header("Referer",p.toString())
  // The download grant endpoint may take longer than the play endpoint.
  private val downloadApiClient=client.newBuilder().readTimeout(35,TimeUnit.SECONDS).callTimeout(45,TimeUnit.SECONDS).build()
+ private val fileClient by lazy{PublicProviderMedia.downloadClient.newBuilder().readTimeout(30,TimeUnit.SECONDS).callTimeout(180,TimeUnit.SECONDS).build()}
  private fun responseText(req:Request,json:Boolean,download:Boolean=false):String=(if(download)downloadApiClient else client).newCall(req).execute().use{r->
   if(!r.isSuccessful)throw CatalogHttp(r.code,AudiusNetwork.retryAfter(r.header("Retry-After")))
   val b=r.body?:throw IOException("Зайцев.NET: пустой ответ")
@@ -91,7 +92,7 @@ internal object ZaycevPublicAudio {
   val target=freshUrl(p,true)?:throw IOException("Зайцев.NET: скачивание не разрешено")
   val request=Request.Builder().url(target).header("Accept","audio/mpeg,application/octet-stream")
    .header("User-Agent","Sonora (Android)").header("Referer",ROOT+"/").build()
-  return PublicProviderMedia.downloadClient.newBuilder().callTimeout(120,TimeUnit.SECONDS).build().newCall(request).execute().use{r->
+  return fileClient.newCall(request).execute().use{r->
    if(!r.isSuccessful)throw CatalogHttp(r.code,AudiusNetwork.retryAfter(r.header("Retry-After")))
    if(r.code!=200||r.header("Content-Range")!=null)throw IOException("Зайцев.NET: неполный файл")
    val b=r.body?:throw IOException("Зайцев.NET: пустой файл")
