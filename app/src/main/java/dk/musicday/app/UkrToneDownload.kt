@@ -15,9 +15,6 @@ internal object UkrToneDownload {
   val cm=c.getSystemService(ConnectivityManager::class.java)
   val caps=cm.getNetworkCapabilities(cm.activeNetwork)?:throw IOException("Нет соединения с интернетом")
   if(wifiOnly&&!caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI))throw IOException("Загрузка разрешена только через Wi-Fi")
-  @Suppress("DEPRECATION")
-  val roaming=if(android.os.Build.VERSION.SDK_INT>=28)!caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_ROAMING) else cm.activeNetworkInfo?.isRoaming==true
-  if(roaming&&!c.getSharedPreferences("ui",Context.MODE_PRIVATE).getBoolean("roaming_download",false))throw IOException("Загрузка в роуминге отключена")
  }
  fun save(c:Context,t:Track,wifiOnly:Boolean):android.net.Uri{
   require(t.source in setOf("UKRtone","Зайцев.NET")&&!t.local)
