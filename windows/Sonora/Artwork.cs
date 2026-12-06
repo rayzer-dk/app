@@ -20,6 +20,8 @@ internal static class Artwork
     private static readonly HttpClient Http=new(new SocketsHttpHandler{AllowAutoRedirect=false,UseCookies=false,ConnectTimeout=TimeSpan.FromSeconds(5)}){Timeout=TimeSpan.FromSeconds(12)};
     private static readonly SemaphoreSlim Slots=new(3,3);
     private static readonly SemaphoreSlim TagSlots=new(2,2);
+    private static readonly SemaphoreSlim LocalSlots=new(2,2);
+    private static readonly Dictionary<string,(BitmapSource? Image,DateTime At)> LocalCache=new();
     private static readonly object Gate=new();
     private static readonly Dictionary<string,(BitmapSource? Image,DateTime At)> Cache=new();
     private static readonly Dictionary<string,Task<BitmapSource?>> Pending=new();
@@ -68,13 +70,17 @@ internal static class Artwork
         }catch(OperationCanceledException)when(!ct.IsCancellationRequested){}
         ct.ThrowIfCancellationRequested();return smaller;
     }
-    internal static async Task<BitmapSource?> Local(string? path,int size)
+    internal static async Task<BitmapSource?> Local(string? path,int size,CancellationToken ct=default)
     {
         if(string.IsNullOrWhiteSpace(path))return null;
-        await Slots.WaitAsync().ConfigureAwait(false);
+        await LocalSlots.WaitAsync(ct).ConfigureAwait(false);
         try{return await Task.Run(()=>{
             try{
-                if(!File.Exists(path))return null;
+                ct.ThrowIfCancellationRequested();
+                var info=new FileInfo(path);if(!info.Exists)return null;
+                var key=info.FullName+"|"+info.LastWriteTimeUtc.Ticks+"|"+info.Length+"|"+size;
+                lock(Gate){if(LocalCache.TryGetValue(key,out var hit))return hit.Image;}
+                BitmapSource? ReadPicture(){
                 using var file=TagLib.File.Create(path);
                 var pictures=file.Tag.Pictures;
                 var picture=pictures.FirstOrDefault(x=>x.Type==TagLib.PictureType.FrontCover)??pictures.FirstOrDefault();
@@ -84,10 +90,11 @@ internal static class Artwork
                 if(frame.PixelWidth<=0||frame.PixelHeight<=0||frame.PixelWidth>4096||frame.PixelHeight>4096)return null;
                 data.Position=0;var bitmap=new BitmapImage();bitmap.BeginInit();bitmap.CacheOption=BitmapCacheOption.OnLoad;
                 if(frame.PixelWidth>=frame.PixelHeight)bitmap.DecodePixelWidth=size;else bitmap.DecodePixelHeight=size;
-                bitmap.StreamSource=data;bitmap.EndInit();bitmap.Freeze();return bitmap;
+                bitmap.StreamSource=data;bitmap.EndInit();bitmap.Freeze();return bitmap;}
+                var result=ReadPicture();ct.ThrowIfCancellationRequested();lock(Gate){LocalCache[key]=(result,DateTime.UtcNow);while(LocalCache.Count>96)LocalCache.Remove(LocalCache.MinBy(x=>x.Value.At).Key);}return result;
             }catch(Exception e)when(e is IOException or UnauthorizedAccessException or TagLib.CorruptFileException or TagLib.UnsupportedFormatException or ArgumentException or NotSupportedException or InvalidOperationException or FormatException or System.Runtime.InteropServices.COMException){return null;}
-        }).ConfigureAwait(false);}
-        finally{Slots.Release();}
+        },ct).ConfigureAwait(false);}
+        finally{LocalSlots.Release();}
     }
     private static async Task<BitmapSource?> Fetch(string url,int size,SemaphoreSlim? gate=null,CancellationToken ct=default)
     {
@@ -135,6 +142,8 @@ public sealed class CoverView:Grid
     private readonly Image image=new(){Stretch=Stretch.UniformToFill,Visibility=Visibility.Collapsed};
     private readonly LucideGlyph placeholder=new(){Icon="music",Width=22,Height=22,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
     private int generation;
+    private CancellationTokenSource? refreshCancellation;
+    private bool refreshQueued;
     public CoverView()
     {
         ClipToBounds=true;
@@ -143,15 +152,29 @@ public sealed class CoverView:Grid
         SetResourceReference(BackgroundProperty,"Surface");
         Children.Add(placeholder);Children.Add(image);
         Loaded+=(_,_)=>Refresh();
-        Unloaded+=(_,_)=>{generation++;image.Source=null;image.Visibility=Visibility.Collapsed;placeholder.Visibility=Visibility.Visible;};
+        Unloaded+=(_,_)=>{generation++;refreshCancellation?.Cancel();image.Source=null;image.Visibility=Visibility.Collapsed;placeholder.Visibility=Visibility.Visible;};
     }
-    private async void Refresh()
+    private void Refresh()
     {
-        var stamp=++generation;image.Source=null;image.Visibility=Visibility.Collapsed;placeholder.Visibility=Visibility.Visible;
-        if(!IsLoaded)return;
-        BitmapSource? bitmap;
-        try{var size=Width>100?320:96;bitmap=await Artwork.Local(LocalFile,size);if(bitmap==null)bitmap=await Artwork.Get(Address,size);}catch(Exception){return;}
-        if(stamp!=generation||!IsLoaded||bitmap==null)return;
-        image.Source=bitmap;image.Visibility=Visibility.Visible;placeholder.Visibility=Visibility.Collapsed;
+        generation++;refreshCancellation?.Cancel();
+        image.Source=null;image.Visibility=Visibility.Collapsed;placeholder.Visibility=Visibility.Visible;
+        if(!IsLoaded||refreshQueued)return;
+        refreshQueued=true;
+        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background,new Action(()=>{
+            refreshQueued=false;if(IsLoaded)_=LoadCover();
+        }));
+    }
+    private async Task LoadCover()
+    {
+        var stamp=generation;var cts=new CancellationTokenSource();refreshCancellation=cts;
+        try{
+            var size=Width>100?320:96;
+            var bitmap=await Artwork.Local(LocalFile,size,cts.Token);
+            if(bitmap==null)bitmap=await Artwork.Get(Address,size).WaitAsync(cts.Token);
+            if(stamp!=generation||!IsLoaded||bitmap==null||cts.IsCancellationRequested)return;
+            image.Source=bitmap;image.Visibility=Visibility.Visible;placeholder.Visibility=Visibility.Collapsed;
+        }catch(OperationCanceledException){}
+        catch(Exception e)when(e is IOException or HttpRequestException or InvalidOperationException or ArgumentException or NotSupportedException){System.Diagnostics.Debug.WriteLine("Cover: "+e.GetType().Name);}
+        finally{if(refreshCancellation==cts)refreshCancellation=null;cts.Dispose();}
     }
 }
