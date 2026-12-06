@@ -175,6 +175,15 @@ internal static class SelfTest
                     Check(file.Tag.Title==metadata.Title&&file.Tag.Performers.Contains(metadata.Artist)&&file.Tag.Album==metadata.Album,"ID3 Unicode round trip");
                 Check(DownloadTags.Apply(mp3,metadata with{Title="Do not overwrite"},CancellationToken.None).GetAwaiter().GetResult(),"Existing metadata retained");
                 using(var file=TagLib.File.Create(mp3))Check(file.Tag.Title==metadata.Title,"Existing title preserved");
+                // Store a deterministic local cover, then read the file without any URL.
+                var pixels=new byte[]{20,140,200,255,40,120,190,255,60,100,180,255,80,80,170,255};
+                var image=System.Windows.Media.Imaging.BitmapSource.Create(2,2,96,96,System.Windows.Media.PixelFormats.Bgra32,null,pixels,8);
+                var encoder=new System.Windows.Media.Imaging.PngBitmapEncoder();encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(image));
+                using var coverBytes=new MemoryStream();encoder.Save(coverBytes);
+                using(var file=TagLib.File.Create(mp3)){file.Tag.Pictures=new TagLib.IPicture[]{new TagLib.Picture(new TagLib.ByteVector(coverBytes.ToArray())){MimeType="image/png",Type=TagLib.PictureType.FrontCover}};file.Save();}
+                Check(Artwork.Local(mp3,96).GetAwaiter().GetResult()!=null,"Read embedded cover offline");
+                Check(DownloadTags.Apply(mp3,metadata,CancellationToken.None).GetAwaiter().GetResult(),"Preserve existing cover");
+                using(var file=TagLib.File.Create(mp3))Check(file.Tag.Pictures.Length==1,"Cover preserved");
             }finally{if(File.Exists(mp3))File.Delete(mp3);}
             var fft=new SpectrumAnalysis();var pcm=new short[4096];
             for(int i=0;i<2048;i++)pcm[i*2]=pcm[i*2+1]=(short)(16000*Math.Sin(2*Math.PI*1000*i/44100));
@@ -184,7 +193,7 @@ internal static class SelfTest
             Array.Clear(pcm);fft.Add(pcm,pcm.Length);Check(fft.Result.All(x=>x==0),"Silent PCM spectrum");
             LucideGlyph.ValidateAll();
             var window=new MainWindow(smokeTest:true);window.SmokeTestViews();
-            File.WriteAllText(report,"PASS: grant separation, MP3 signature, Z3/UKRtone parsing, LibVLC local WAV playback, equalizer, main/mini window and themes, safe radio, HTTP range seeking, artwork URL validation, missing-track skip, offline fallback, all-unavailable stop interrupted-stream detection, Muzportal catalog, local M3U/M3U8 import/export, Lucide vectors, compact row templates and recursive local audio import and same-user Explorer IPC, ID3 Unicode round-trip, preservation and actual two-player overlap with local WAV."+Environment.NewLine);
+            File.WriteAllText(report,"PASS: grant separation, MP3 signature, Z3/UKRtone parsing, LibVLC local WAV playback, equalizer, main/mini window and themes, safe radio, HTTP range seeking, artwork URL validation, missing-track skip, offline fallback, all-unavailable stop interrupted-stream detection, Muzportal catalog, local M3U/M3U8 import/export, Lucide vectors, compact row templates and recursive local audio import and same-user Explorer IPC, ID3 Unicode round-trip, preservation, embedded offline artwork, PCM FFT and actual two-player overlap with local WAV."+Environment.NewLine);
             return 0;
         }
         catch(Exception e){File.WriteAllText(report,"FAIL: "+e.GetType().Name+" "+e.Message);return 1;}
