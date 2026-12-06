@@ -81,6 +81,21 @@ public sealed class Library
         }
         LocalTracks.InsertRange(0,added);if(added.Count>0)Save();return selected;
     }
+    public List<Track> AddLocalBatch(IEnumerable<string> paths)
+    {
+        var existing=Downloads.Where(t=>t.Local).GroupBy(t=>t.LocalFile,StringComparer.OrdinalIgnoreCase).ToDictionary(g=>g.Key,g=>g.First(),StringComparer.OrdinalIgnoreCase);
+        var selected=new List<Track>();var additions=new List<Track>();
+        foreach(var path in paths.Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            if(!existing.TryGetValue(path,out var track))
+            {
+                track=new Track("local:"+path,Path.GetFileNameWithoutExtension(path),"","Локальный файл","",LocalFile:path);
+                existing[path]=track;additions.Add(track);
+            }
+            selected.Add(track);
+        }
+        Downloads.InsertRange(0,additions);return selected;
+    }
     public void AddLocal(string path, Track? original=null)
     {
         path=Path.GetFullPath(path);
