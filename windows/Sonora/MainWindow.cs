@@ -69,24 +69,29 @@ public sealed class MainWindow:Window
     private int mutedVolume=50;
     private ProgressBar? downloadProgress;
     private Drawing.Icon? trayIcon;
+    private MediaControls? mediaControls;
     private System.Windows.Interop.HwndSource? hotkeySource;
     private readonly List<int> registeredKeys=new();
     public MainWindow(bool smokeTest=false)
     {
         audio=new Playback(test:smokeTest,replayGain:library.ReplayGain);
         current=library.LastTrack;resumePosition=Math.Max(0,library.LastPosition);if(current!=null){queue=library.LastQueue.ToList();if(!queue.Any(t=>t.Id==current.Id))queue.Insert(0,current);}
-        Title="Sonora v0.2.0";Width=mainWidth;Height=mainHeight;MinWidth=720;MinHeight=450;
+        Title="Sonora v0.2.1";Width=mainWidth;Height=mainHeight;MinWidth=720;MinHeight=450;
         WindowStartupLocation=WindowStartupLocation.CenterScreen;WindowStyle=WindowStyle.None;
         WindowChrome.SetWindowChrome(this,new WindowChrome{CaptionHeight=0,ResizeBorderThickness=new Thickness(6),CornerRadius=new CornerRadius(12),GlassFrameThickness=new Thickness(0)});
         UseLayoutRounding=true;SnapsToDevicePixels=true;
         FontFamily=new FontFamily("Segoe UI");FontSize=14;
         SetTheme();Build();AllowDrop=true;PreviewDragOver+=LocalDragOver;PreviewDrop+=LocalDrop;if(!smokeTest){CreateTray();Microsoft.Win32.SystemEvents.UserPreferenceChanged+=SystemThemeChanged;}audio.Player.Volume=library.Volume;
         audio.ApplyEqualizer(library.EqualizerBands,library.EqualizerPreamp);
-        SourceInitialized+=(_,_)=>{ConfigureHotkeys();if(!smokeTest&&library.OutputDevice.Length>0&&audio.Devices().Any(d=>d.Id==library.OutputDevice))audio.SetDevice(library.OutputDevice);};
+        SourceInitialized+=(_,_)=>{ConfigureHotkeys();if(!smokeTest)InitializeMediaControls();if(!smokeTest&&library.OutputDevice.Length>0&&audio.Devices().Any(d=>d.Id==library.OutputDevice))audio.SetDevice(library.OutputDevice);};
         audio.Player.EndReached+=(_,_)=>{var attempt=playCancel;Dispatcher.BeginInvoke(new Action(()=>{if(!exiting&&!opening&&playCancel==attempt&&audio.Player.State==LibVLCSharp.Shared.VLCState.Ended)PlaybackEnded();}));};
         audio.Player.EncounteredError+=(_,_)=>{var attempt=playCancel;Dispatcher.BeginInvoke(new Action(()=>{if(!exiting&&!opening&&playCancel==attempt&&audio.Player.State==LibVLCSharp.Shared.VLCState.Error)HandleFailure(null,true);}));};
         audio.Player.TimeChanged+=(_,e)=>{if(!opening&&e.Time>=0)Interlocked.Exchange(ref lastKnownPosition,e.Time);};
         audio.Player.Playing+=(_,_)=>{var attempt=playCancel;Dispatcher.BeginInvoke(new Action(()=>{if(playCancel==attempt&&audio.Player.State==LibVLCSharp.Shared.VLCState.Playing)PlaybackStarted(attempt);}));};
+        audio.Player.Paused+=(_,_)=>Dispatcher.BeginInvoke(new Action(UpdateMediaControls));
+        audio.Player.Stopped+=(_,_)=>Dispatcher.BeginInvoke(new Action(UpdateMediaControls));
+        audio.Player.EndReached+=(_,_)=>Dispatcher.BeginInvoke(new Action(UpdateMediaControls));
+        audio.Player.EncounteredError+=(_,_)=>Dispatcher.BeginInvoke(new Action(UpdateMediaControls));
         timer.Tick+=(_,_)=>UpdatePlayer();timer.Start();
         IsVisibleChanged+=(_,_)=>{if(IsVisible){timer.Start();UpdatePlayer();if(IsLoaded&&!mini&&activeCatalog==null&&!smokeTest)_=LoadCatalog(false);}else timer.Stop();};
         if(!smokeTest)Loaded+=async (_,_)=>{if(library.StartMode=="tray")Hide();else if(library.StartMode=="mini"&&!mini)ToggleMini();else await LoadCatalog(false);};
@@ -165,7 +170,7 @@ public sealed class MainWindow:Window
         g.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star)});g.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});
         var brand=Horizontal();var logo=new Border{Width=32,Height=32,CornerRadius=new CornerRadius(10),Background=B("Accent"),Child=new LucideGlyph{Icon="music",Width=22,Height=22,Foreground=B("AccentInk"),HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center}};
         brand.Children.Add(logo);var text=Label(compact?"Sonora":"Sonora",compact?16:21,false,true);text.Margin=new Thickness(10,0,0,0);brand.Children.Add(text);
-        if(!compact){var version=Label("v0.2.0",11,true);version.Margin=new Thickness(12,3,0,0);brand.Children.Add(version);}
+        if(!compact){var version=Label("v0.2.1",11,true);version.Margin=new Thickness(12,3,0,0);brand.Children.Add(version);}
         brand.MouseLeftButtonDown+=(_,e)=>{if(e.ClickCount==2&&!mini)WindowState=WindowState==WindowState.Maximized?WindowState.Normal:WindowState.Maximized;else if(e.LeftButton==MouseButtonState.Pressed){DragMove();if(mini)RememberMiniPosition();}};
         Add(g,brand,0);
         var buttons=Horizontal();
@@ -549,9 +554,53 @@ public sealed class MainWindow:Window
         Play(next,true,automatic:true);
     }
     private static string Time(long ms){var t=TimeSpan.FromMilliseconds(Math.Max(0,ms));return t.TotalHours>=1?t.ToString(@"h\:mm\:ss"):t.ToString(@"m\:ss");}
+    private void InitializeMediaControls()
+    {
+        try
+        {
+            mediaControls=new MediaControls(new System.Windows.Interop.WindowInteropHelper(this).Handle,button=>Dispatcher.BeginInvoke(new Action(()=>{
+                if(exiting)return;
+                switch(button)
+                {
+                    case Windows.Media.SystemMediaTransportControlsButton.Play:if(!audio.Player.IsPlaying&&!opening)TogglePlay();break;
+                    case Windows.Media.SystemMediaTransportControlsButton.Pause:if(audio.Player.IsPlaying)audio.Player.Pause();break;
+                    case Windows.Media.SystemMediaTransportControlsButton.Next:Next(1);break;
+                    case Windows.Media.SystemMediaTransportControlsButton.Previous:Next(-1);break;
+                    case Windows.Media.SystemMediaTransportControlsButton.Stop:StopFromSystem();break;
+                }
+            })));
+            UpdateMediaControls();
+        }
+        catch(Exception e)when(e is System.Runtime.InteropServices.COMException or InvalidOperationException or NotSupportedException or ArgumentException)
+        {SetStatus("Системное управление недоступно");}
+    }
+    private async void StopFromSystem()
+    {
+        if(exiting)return;reconnect?.Cancel();reconnect=null;var attempt=playCancel;attempt?.Cancel();
+        resumePosition=0;
+        await playbackGate.WaitAsync();
+        try{if(!exiting&&playCancel==attempt){audio.Stop();SetStatus("Воспроизведение остановлено");UpdatePlayer();}}
+        finally{playbackGate.Release();}
+    }
+    private void UpdateMediaControls()
+    {
+        if(exiting||mediaControls==null)return;
+        var state=audio.Player.State;
+        var status=state switch
+        {
+            LibVLCSharp.Shared.VLCState.Playing=>Windows.Media.MediaPlaybackStatus.Playing,
+            LibVLCSharp.Shared.VLCState.Paused=>Windows.Media.MediaPlaybackStatus.Paused,
+            LibVLCSharp.Shared.VLCState.Opening or LibVLCSharp.Shared.VLCState.Buffering=>Windows.Media.MediaPlaybackStatus.Changing,
+            _=>Windows.Media.MediaPlaybackStatus.Stopped
+        };
+        try{mediaControls.Update(current,status);}
+        catch(Exception e)when(e is System.Runtime.InteropServices.COMException or InvalidOperationException or ArgumentException)
+        {try{mediaControls.Dispose();}catch(System.Runtime.InteropServices.COMException){}mediaControls=null;}
+    }
     private void UpdatePlayer()
     {
         if(exiting)return;
+        UpdateMediaControls();
         if(!opening&&audio.Player.IsPlaying&&audio.Player.Time>=0)Interlocked.Exchange(ref lastKnownPosition,audio.Player.Time);
         if(nowCover!=null&&nowCover.Address!=(current?.ArtworkUrl??""))nowCover.Address=current?.ArtworkUrl??"";
         if(nowTitle!=null)nowTitle.Text=current?.Title??"Ничего не играет";
@@ -817,7 +866,7 @@ public sealed class MainWindow:Window
         RememberMiniPosition();if(current!=null){library.LastTrack=current;library.LastQueue=queue.ToList();library.LastPosition=Math.Max(0,audio.Player.Time>0?audio.Player.Time:lastKnownPosition>0?lastKnownPosition:resumePosition);}
         exiting=true;timer.Stop();importCancel?.Cancel();reconnect?.Cancel();catalogCancel?.Cancel();playCancel?.Cancel();var downloads=activeDownloads.Values.Select(j=>j.Work).ToArray();CancelDownloads();
         var h=new System.Windows.Interop.WindowInteropHelper(this).Handle;foreach(var id in registeredKeys)UnregisterHotKey(h,id);registeredKeys.Clear();hotkeySource?.RemoveHook(HotkeyMessage);
-        Persist();tray.Visible=false;tray.Dispose();trayIcon?.Dispose();Hide();
+        Persist();try{mediaControls?.Dispose();}catch(System.Runtime.InteropServices.COMException){}mediaControls=null;tray.Visible=false;tray.Dispose();trayIcon?.Dispose();Hide();
         await Task.WhenAll(downloads);
         await playbackGate.WaitAsync();
         try{audio.Dispose();playCancel?.Dispose();providers.Dispose();}
