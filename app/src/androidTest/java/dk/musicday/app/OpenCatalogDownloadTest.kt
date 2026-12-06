@@ -27,10 +27,10 @@ class OpenCatalogDownloadTest {
    if(dao.track(LibraryLinks.offlineId(track.id))?.local==true)continue
    var id:Long?=null
    try{
-    id=Downloads.enqueue(c,track,false)
+    val requestId=Downloads.enqueue(c,track,false);id=requestId
     val end=SystemClock.elapsedRealtime()+35_000
     while(SystemClock.elapsedRealtime()<end){
-     val status=dm.query(DownloadManager.Query().setFilterById(id)).use{cur->
+     val status=dm.query(DownloadManager.Query().setFilterById(requestId)).use{cur->
       if(cur.moveToFirst())cur.getInt(cur.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))else DownloadManager.STATUS_FAILED
      }
      if(status==DownloadManager.STATUS_SUCCESSFUL){
