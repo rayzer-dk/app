@@ -190,6 +190,8 @@ public sealed class MainWindow:Window
     }
     internal void SmokeTestViews()
     {
+        catalog.Add(new Track("fixture","Test song","Test artist","Z3.FM","https://z3.fm/song/123"));RefreshRows();
+        if(list?.ItemTemplate.LoadContent() is not Grid)throw new InvalidOperationException("Catalog row template");
         Measure(new Size(1100,720));Arrange(new Rect(0,0,1100,720));UpdateLayout();
         mini=true;Build();Measure(new Size(490,180));Arrange(new Rect(0,0,490,180));UpdateLayout();
         mini=false;Build();var light=library.Light;library.Light=!light;SetTheme();Build();library.Light=light;
