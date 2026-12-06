@@ -20,7 +20,7 @@ public sealed class Playback : IDisposable
     private CancellationTokenSource? active;
     public Playback(bool test=false,string replayGain="track")
     {
-        var options=new List<string>{"--no-video","--network-caching=900","--audio-replay-gain-mode="+(replayGain is "album" or "none"?replayGain:"track"),"--audio-replay-gain-default=0","--audio-replay-gain-peak-protection"};
+        var options=new List<string>{"--no-video","--network-caching=2500","--audio-replay-gain-mode="+(replayGain is "album" or "none"?replayGain:"track"),"--audio-replay-gain-default=0","--audio-replay-gain-peak-protection"};
         if(test)options.Add("--aout=dummy");
         vlc=new LibVLC(options.ToArray());Player=new MediaPlayer(vlc);
     }
@@ -52,7 +52,7 @@ public sealed class Playback : IDisposable
                 networkInput=await RangeMediaStream.Create(response,(offset,ct)=>providers.OpenAudio(track,ct,offset),token,track.Source!=Radio.Source);
                 response=null; // ownership transferred to the stream
                 input=new StreamMediaInput(networkInput);
-                media=new Media(vlc,input,":demux=mpga");
+                media=new Media(vlc,input,":demux=mpga",":network-caching=2500",":live-caching=2500",":file-caching=2500");
             }
             if(!Player.Play(media))throw new IOException("Не удалось запустить аудиодвижок");
         }
