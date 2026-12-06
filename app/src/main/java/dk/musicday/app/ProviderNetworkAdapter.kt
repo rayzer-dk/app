@@ -91,6 +91,7 @@ internal object ProviderNetworkAdapter {
  fun hasDownloadCheck(c:Context,t:Track):Boolean {
   val site=WebPlaybackRoute.key(t.source)?:return false
   if(site=="ukrtone")return UkrToneCatalog.trackPage(t.sourcePage)!=null
+  if(site=="zaycev"&&ZaycevPublicAudio.canCheck(t))return true
   if(site=="z3"&&!t.local)return true // check the selected song’s public download control on demand
   return PublicTrackStream.page(t)!=null&&effectiveEndpoint(c,site,Operation.DOWNLOAD)?.let{endpoint(it,site)!=null}==true
  }
@@ -172,6 +173,10 @@ internal object ProviderNetworkAdapter {
   if(site=="ukrtone")return PublicTrackStream.Inspection(onlyOperation(UkrToneCatalog.resolve(t),operation),"UKRTONE_PUBLIC_PAGE")
   val raw=effectiveEndpoint(c,site,operation)
   if(raw==null){
+   if(site=="zaycev"&&operation==Operation.PLAYBACK&&ZaycevPublicAudio.canCheck(t)){
+    val row=ZaycevPublicAudio.prepare(t)
+    return PublicTrackStream.Inspection(row,if(row==null)"PROVIDER_STREAM_NOT_GRANTED" else "ZAYCEV_PUBLIC_WEB_AVAILABLE")
+   }
    if(operation==Operation.DOWNLOAD)return PublicTrackStream.Inspection(null,"PROVIDER_ACCESS_REQUIRED")
    return publicPlayback(t)
   }
