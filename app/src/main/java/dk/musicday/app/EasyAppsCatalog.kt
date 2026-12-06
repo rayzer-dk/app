@@ -22,8 +22,8 @@ internal object EasyAppsCatalog {
  private const val BASIS="easyapps-json-v1"
  private const val MAX=1_000_000L
  private val client=OkHttpClient.Builder()
-  .connectTimeout(8,TimeUnit.SECONDS).readTimeout(10,TimeUnit.SECONDS)
-  .callTimeout(18,TimeUnit.SECONDS).followRedirects(false).followSslRedirects(false).build()
+  .connectTimeout(12,TimeUnit.SECONDS).readTimeout(12,TimeUnit.SECONDS)
+  .callTimeout(25,TimeUnit.SECONDS).followRedirects(false).followSslRedirects(false).build()
  private data class Cooldown(val until:Long,val error:IOException,val staleAllowed:Boolean)
  private data class Fetch(val rows:List<Track>,val stale:Boolean=false)
  private val cooldown=mutableMapOf<String,Cooldown>()
