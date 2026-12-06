@@ -46,6 +46,25 @@ internal static class Artwork
             return task;
         }
     }
+    internal static async Task<BitmapSource?> Local(string? path,int size)
+    {
+        if(string.IsNullOrWhiteSpace(path))return null;
+        return await Task.Run(()=>{
+            try{
+                if(!File.Exists(path))return null;
+                using var file=TagLib.File.Create(path);
+                var pictures=file.Tag.Pictures;
+                var picture=pictures.FirstOrDefault(x=>x.Type==TagLib.PictureType.FrontCover)??pictures.FirstOrDefault();
+                if(picture==null||picture.Data.Count<=0||picture.Data.Count>4_000_000)return null;
+                using var data=new MemoryStream(picture.Data.Data);
+                var frame=BitmapDecoder.Create(data,BitmapCreateOptions.DelayCreation,BitmapCacheOption.None).Frames[0];
+                if(frame.PixelWidth<=0||frame.PixelHeight<=0||frame.PixelWidth>4096||frame.PixelHeight>4096)return null;
+                data.Position=0;var bitmap=new BitmapImage();bitmap.BeginInit();bitmap.CacheOption=BitmapCacheOption.OnLoad;
+                if(frame.PixelWidth>=frame.PixelHeight)bitmap.DecodePixelWidth=size;else bitmap.DecodePixelHeight=size;
+                bitmap.StreamSource=data;bitmap.EndInit();bitmap.Freeze();return bitmap;
+            }catch(Exception e)when(e is IOException or UnauthorizedAccessException or TagLib.CorruptFileException or TagLib.UnsupportedFormatException or ArgumentException or NotSupportedException or InvalidOperationException or FormatException or System.Runtime.InteropServices.COMException){return null;}
+        }).ConfigureAwait(false);
+    }
     private static async Task<BitmapSource?> Fetch(string url,int size)
     {
         await Slots.WaitAsync().ConfigureAwait(false);
@@ -71,6 +90,8 @@ public sealed class CoverView:Grid
 {
     public static readonly DependencyProperty AddressProperty=DependencyProperty.Register(nameof(Address),typeof(string),typeof(CoverView),new PropertyMetadata("",(d,e)=>((CoverView)d).Refresh()));
     public string Address {get=>(string)GetValue(AddressProperty);set=>SetValue(AddressProperty,value);}
+    public static readonly DependencyProperty LocalFileProperty=DependencyProperty.Register(nameof(LocalFile),typeof(string),typeof(CoverView),new PropertyMetadata("",(d,e)=>((CoverView)d).Refresh()));
+    public string LocalFile {get=>(string)GetValue(LocalFileProperty);set=>SetValue(LocalFileProperty,value);}
     private readonly Image image=new(){Stretch=Stretch.UniformToFill,Visibility=Visibility.Collapsed};
     private readonly LucideGlyph placeholder=new(){Icon="music",Width=22,Height=22,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
     private int generation;
@@ -89,7 +110,7 @@ public sealed class CoverView:Grid
         var stamp=++generation;image.Source=null;image.Visibility=Visibility.Collapsed;placeholder.Visibility=Visibility.Visible;
         if(!IsLoaded)return;
         BitmapSource? bitmap;
-        try{bitmap=await Artwork.Get(Address,Width>100?320:96);}catch(Exception){return;}
+        try{var size=Width>100?320:96;bitmap=await Artwork.Local(LocalFile,size);if(bitmap==null)bitmap=await Artwork.Get(Address,size);}catch(Exception){return;}
         if(stamp!=generation||!IsLoaded||bitmap==null)return;
         image.Source=bitmap;image.Visibility=Visibility.Visible;placeholder.Visibility=Visibility.Collapsed;
     }
