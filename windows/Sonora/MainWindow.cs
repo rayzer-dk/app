@@ -78,7 +78,9 @@ public sealed class MainWindow:Window
     private readonly DispatcherTimer volumeSaveTimer=new(){Interval=TimeSpan.FromMilliseconds(650)};
     private ToolTip? miniInfo;
     private SpectrumCapture? spectrumCapture;
-    private SpectrumView? mainSpectrum,miniSpectrum;
+    private SpectrumView? mainSpectrum,miniSpectrum,largeSpectrum;
+    private Window? spectrumWindow;
+    private TextBlock? spectrumTitle;
     private readonly DispatcherTimer spectrumTimer=new(){Interval=TimeSpan.FromMilliseconds(85)};
     private readonly DispatcherTimer miniHoverTimer=new(){Interval=TimeSpan.FromMilliseconds(500)};
     private Track? miniInfoTrack;
@@ -119,7 +121,7 @@ public sealed class MainWindow:Window
         volumeSaveTimer.Tick+=(_,_)=>{volumeSaveTimer.Stop();Persist();};
         downloadUiTimer.Tick+=(_,_)=>{downloadUiTimer.Stop();if(!exiting)RefreshDownloadProgress();};
         miniHoverTimer.Tick+=(_,_)=>{miniHoverTimer.Stop();if(!exiting&&mini&&IsMouseOver&&miniInfo!=null&&Content is FrameworkElement card&&card.ContextMenu?.IsOpen!=true){miniInfo.IsOpen=true;UpdateMiniInfo();}};
-        IsVisibleChanged+=(_,_)=>{if(IsVisible){timer.Start();UpdatePlayer();if(IsLoaded&&!mini&&activeCatalog==null&&!smokeTest)_=LoadCatalog(false);}else{timer.Stop();StopSpectrum();miniHoverTimer.Stop();if(miniInfo!=null)miniInfo.IsOpen=false;}};
+        IsVisibleChanged+=(_,_)=>{if(IsVisible){timer.Start();UpdatePlayer();if(IsLoaded&&!mini&&activeCatalog==null&&!smokeTest)_=LoadCatalog(false);}else{timer.Stop();miniHoverTimer.Stop();if(miniInfo!=null)miniInfo.IsOpen=false;RefreshSpectrum();}};
         if(!smokeTest)Loaded+=async (_,_)=>{if(library.StartMode=="tray")Hide();else if(library.StartMode=="mini"&&!mini)ToggleMini();else await LoadCatalog(false);};
         Closing+=(_,e)=>{if(!exiting){e.Cancel=true;RememberMiniPosition();Hide();}};
         StateChanged+=(_,_)=>{if(WindowState==WindowState.Minimized){Hide();WindowState=WindowState.Normal;}};
@@ -283,7 +285,7 @@ public sealed class MainWindow:Window
         var details=new StackPanel{VerticalAlignment=VerticalAlignment.Center};nowTitle=Label(current?.Title??"Ничего не играет",compact?15:16,false,true);nowArtist=Label(current?.Subtitle??"Выберите композицию",12,true);details.Children.Add(nowTitle);details.Children.Add(nowArtist);AttachTrackDetails(nowCover,nowArtist);Add(mediaDetails,details,0,1);Add(header,mediaDetails,0);
         var controls=Horizontal();heart=Btn("♡",()=>{if(current!=null)Favorite(current);},false,"Избранное");downloadButton=Btn("↓",()=>{if(current!=null)Download(current);},false,"Скачать");controls.Children.Add(heart);controls.Children.Add(downloadButton);controls.Children.Add(Btn("◀◀",()=>Next(-1),false,"Предыдущая"));playButton=Btn("▶",TogglePlay,true,"Пауза / воспроизведение");miniPlayGlyph=(LucideGlyph)playButton.Content;miniHeartGlyph=(LucideGlyph)heart.Content;playButton.MinWidth=45;controls.Children.Add(playButton);controls.Children.Add(Btn("▶▶",()=>Next(1),false,"Следующая"));if(!compact){controls.Children.Add(Btn(repeat?"↻ вкл":"↻",()=>{repeat=!repeat;Build();},false,"Повтор"));controls.Children.Add(Btn(shuffle?"⇄ вкл":"⇄",()=>{shuffle=!shuffle;Build();},false,"Перемешать"));controls.Children.Add(VolumeButton(false));}
         Add(header,controls,0,1);stack.Children.Add(header);
-        if(!compact&&library.MainSpectrum){mainSpectrum=new SpectrumView{Height=48,Margin=new Thickness(2,7,2,1),ToolTip="Спектр звука Sonora"};stack.Children.Add(mainSpectrum);RefreshSpectrum();}
+        if(!compact&&library.MainSpectrum){mainSpectrum=new SpectrumView{Height=48,Margin=new Thickness(2,7,2,1),ToolTip="Спектр звука Sonora"};mainSpectrum.Cursor=Cursors.Hand;mainSpectrum.ToolTip="Нажмите для открытия большого визуализатора";mainSpectrum.MouseLeftButtonUp+=(_,_)=>ShowSpectrumWindow();stack.Children.Add(mainSpectrum);RefreshSpectrum();}
         var progress=new Grid{Margin=new Thickness(0,8,0,0)};
         progress.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star)});progress.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});progress.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(compact?85:125)});
         seek=new Slider{Minimum=0,Maximum=1000,IsMoveToPointEnabled=true,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(0,0,6,0)};
@@ -412,6 +414,7 @@ public sealed class MainWindow:Window
         var menu=new Forms.ContextMenuStrip();
         void Item(string text,Action action)=>menu.Items.Add(text,null,(_,_)=>Dispatcher.BeginInvoke(action));
         Item("Открыть Sonora",()=>{if(mini)ToggleMini();else{Show();Activate();}});
+        Item("Визуализатор",ShowSpectrumWindow);
         Item("Мини-плеер",()=>{if(!mini)ToggleMini();else{Show();Activate();}});
         Item("Воспроизведение / пауза",TogglePlay);Item("Предыдущая",()=>Next(-1));Item("Следующая",()=>Next(1));Item("Загрузки",ShowDownloads);Item("Открыть папку загрузок",OpenDownloadFolder);Item("Выход",Exit);
         tray.ContextMenuStrip=menu;tray.DoubleClick+=(_,_)=>Dispatcher.BeginInvoke(new Action(()=>{Show();Activate();}));
@@ -626,18 +629,31 @@ public sealed class MainWindow:Window
         }catch(Exception e){if(!exiting)SetStatus(SafeError(e));}
         finally{opening=false;playbackGate.Release();UpdatePlayer();}
     }
+    private void ShowSpectrumWindow()
+    {
+        if(exiting||!SpectrumCapture.Supported)return;
+        if(spectrumWindow!=null){spectrumWindow.Activate();return;}
+        var w=new Window{Title="Sonora — визуализатор",Width=760,Height=420,MinWidth=320,MinHeight=200,Background=B("Bg"),Foreground=B("Fg"),WindowStartupLocation=WindowStartupLocation.CenterScreen};
+        var grid=new DockPanel{Margin=new Thickness(18)};
+        var header=new DockPanel();var full=Btn("На весь экран",()=>{if(w.WindowStyle==WindowStyle.None){w.WindowState=WindowState.Normal;w.WindowStyle=WindowStyle.SingleBorderWindow;}else{w.WindowStyle=WindowStyle.None;w.WindowState=WindowState.Maximized;}});DockPanel.SetDock(full,Dock.Right);header.Children.Add(full);
+        spectrumTitle=Label(current?.Title??"Ничего не играет",18,false,true);header.Children.Add(spectrumTitle);DockPanel.SetDock(header,Dock.Top);grid.Children.Add(header);
+        largeSpectrum=new SpectrumView{Margin=new Thickness(0,20,0,0)};grid.Children.Add(largeSpectrum);w.Content=grid;spectrumWindow=w;
+        w.PreviewKeyDown+=(_,e)=>{if(e.Key==Key.Escape){if(w.WindowStyle==WindowStyle.None){w.WindowState=WindowState.Normal;w.WindowStyle=WindowStyle.SingleBorderWindow;}else w.Close();e.Handled=true;}};
+        w.Closed+=(_,_)=>{spectrumWindow=null;largeSpectrum=null;spectrumTitle=null;RefreshSpectrum();};w.IsVisibleChanged+=(_,_)=>RefreshSpectrum();w.StateChanged+=(_,_)=>RefreshSpectrum();w.Show();RefreshSpectrum();
+    }
     private void StopSpectrum()
     {
         spectrumTimer.Stop();spectrumCapture?.Dispose();spectrumCapture=null;
     }
     private void RefreshSpectrum()
     {
-        if(exiting||!IsVisible||(!mini&&mainSpectrum==null)||(mini&&(miniSpectrum==null||miniInfo?.IsOpen!=true))){StopSpectrum();return;}
-        var view=mini?miniSpectrum:mainSpectrum;
-        if(!SpectrumCapture.Supported){if(view!=null)view.ToolTip="Требуется Windows сборки 20348 или новее";return;}
-        if(!audio.Player.IsPlaying&&!opening){StopSpectrum();view?.Update(new float[SpectrumCapture.Bands]);return;}
-        spectrumCapture??=new SpectrumCapture();view?.Update(spectrumCapture.Levels);
-        if(view!=null)view.ToolTip=spectrumCapture.State.Length>0?spectrumCapture.State:"Спектр реального звука Sonora";
+        var views=new List<SpectrumView>(2);
+        if(IsVisible){if(!mini&&mainSpectrum!=null)views.Add(mainSpectrum);if(mini&&miniSpectrum!=null&&miniInfo?.IsOpen==true)views.Add(miniSpectrum);}
+        if(spectrumWindow?.IsVisible==true&&spectrumWindow.WindowState!=WindowState.Minimized&&largeSpectrum!=null)views.Add(largeSpectrum);
+        if(spectrumTitle!=null)spectrumTitle.Text=current?.Title??"Ничего не играет";
+        if(exiting||views.Count==0||!SpectrumCapture.Supported){StopSpectrum();return;}
+        if(!audio.Player.IsPlaying&&!opening){spectrumCapture?.Dispose();spectrumCapture=null;var empty=new float[SpectrumCapture.Bands];foreach(var view in views)view.Update(empty);if(!spectrumTimer.IsEnabled)spectrumTimer.Start();return;}
+        spectrumCapture??=new SpectrumCapture();foreach(var view in views)view.Update(spectrumCapture.Levels);
         if(!spectrumTimer.IsEnabled)spectrumTimer.Start();
     }
     private async Task SmoothPause(bool resume)
@@ -1124,7 +1140,7 @@ public sealed class MainWindow:Window
     {
         if(exiting)return;Microsoft.Win32.SystemEvents.UserPreferenceChanged-=SystemThemeChanged;
         RememberMiniPosition();if(current!=null){library.LastTrack=current;library.LastQueue=queue.ToList();library.LastPosition=Math.Max(0,audio.Player.Time>0?audio.Player.Time:lastKnownPosition>0?lastKnownPosition:resumePosition);}
-        exiting=true;StopSpectrum();timer.Stop();transitionTimer.Stop();miniHoverTimer.Stop();volumeSaveTimer.Stop();downloadUiTimer.Stop();importCancel?.Cancel();reconnect?.Cancel();catalogCancel?.Cancel();playCancel?.Cancel();var downloads=activeDownloads.Values.Select(j=>j.Work).ToArray();CancelDownloads();
+        exiting=true;spectrumWindow?.Close();StopSpectrum();timer.Stop();transitionTimer.Stop();miniHoverTimer.Stop();volumeSaveTimer.Stop();downloadUiTimer.Stop();importCancel?.Cancel();reconnect?.Cancel();catalogCancel?.Cancel();playCancel?.Cancel();var downloads=activeDownloads.Values.Select(j=>j.Work).ToArray();CancelDownloads();
         var h=new System.Windows.Interop.WindowInteropHelper(this).Handle;foreach(var id in registeredKeys)UnregisterHotKey(h,id);registeredKeys.Clear();hotkeySource?.RemoveHook(HotkeyMessage);
         Persist();try{mediaControls?.Dispose();}catch(System.Runtime.InteropServices.COMException){}mediaControls=null;tray.Visible=false;tray.Dispose();trayIcon?.Dispose();Hide();
         await Task.WhenAll(downloads);
