@@ -47,7 +47,8 @@ public sealed class MainWindow:Window
     private bool initialCatalogStarted;
     private long resumePosition,lastKnownPosition;
     private int retries;
-    private CancellationTokenSource? reconnect;
+    private CancellationTokenSource? reconnect,preloadCancel;
+    private string? preloadAttempt;
     private volatile bool opening;
     private bool failureHandled,stoppedForUnavailable;
     private Track? playingFile;
@@ -572,6 +573,7 @@ public sealed class MainWindow:Window
             if(!automatic){skippedTracks.Clear();stoppedForUnavailable=false;}
             if(current?.Id!=t.Id||automatic)resumePosition=0;
         }
+        preloadCancel?.Cancel();preloadAttempt=null;
         var previous=playCancel;previous?.Cancel();previous?.Dispose();
         var cts=new CancellationTokenSource();var token=cts.Token;playCancel=cts;pendingTrack=t;
         if(!preserveQueue){queue=Rows().ToList();if(!queue.Any(x=>x.Id==t.Id))queue.Insert(0,t);}
@@ -582,7 +584,7 @@ public sealed class MainWindow:Window
             opening=true;failureHandled=false;stoppedForUnavailable=false;
             current=t;playingFile=QueueNavigation.PreferOffline(t,library.Downloads);
             Interlocked.Exchange(ref lastKnownPosition,resumePosition);UpdatePlayer();UpdateVisibleRows();SetStatus("Подключение · "+playingFile.Source);
-            var file=playingFile;await Task.Run(()=>audio.Start(file,providers,token),token);token.ThrowIfCancellationRequested();
+            var file=playingFile;var seamless=automatic&&!recovering&&library.SeamlessLocal&&file.Local;await Task.Run(()=>audio.Start(file,providers,token,seamless),token);token.ThrowIfCancellationRequested();
         }
         catch(Exception e){if(!token.IsCancellationRequested&&!exiting)failure=e;}
         finally{if(acquired){opening=false;playbackGate.Release();}if(playCancel==cts)pendingTrack=null;UpdatePlayer();}
@@ -623,12 +625,27 @@ public sealed class MainWindow:Window
         if(opening||failureHandled||stoppedForUnavailable||reconnect!=null)return;
         if(!audio.Player.IsPlaying){transitionTimer.Stop();return;}
         var duration=audio.CrossfadeMilliseconds;
-        if(duration<=0||current==null||current.Source==Radio.Source||queue.Count==0)return;
+        if(current==null||current.Source==Radio.Source||queue.Count==0)return;
         var length=audio.Player.Length;var position=audio.Player.Time;
+        if(duration<=0){
+            if(library.SeamlessLocal&&!shuffle&&length>=5000&&position>=1000&&length-position is >0 and <=6000){
+                var candidate=repeat?current:QueueNavigation.Next(queue,current.Id,skippedTracks);
+                if(candidate!=null){var local=QueueNavigation.PreferOffline(candidate,library.Downloads);if(local.Local&&preloadAttempt!=local.Id)_=PrepareNextLocal(local);}
+            }
+            return;
+        }
         // Don't skip short clips, or start early when the duration is unknown.
         if(length<duration*3L||position<1000||length-position>duration+250||length-position<=0)return;
         if(!repeat&&QueueNavigation.Next(queue,current.Id,skippedTracks,shuffle:shuffle)==null)return;
         transitionTimer.Stop();Next(1,true);
+    }
+    private async Task PrepareNextLocal(Track track)
+    {
+        if(preloadCancel!=null||playCancel==null||!await playbackGate.WaitAsync(0))return;
+        var cts=CancellationTokenSource.CreateLinkedTokenSource(playCancel.Token);preloadCancel=cts;preloadAttempt=track.Id;
+        try{await Task.Run(()=>audio.PrepareLocal(track,providers,cts.Token));}
+        catch(Exception e)when(e is IOException or OperationCanceledException or InvalidOperationException){System.Diagnostics.Debug.WriteLine("Local prebuffer: "+e.GetType().Name);}
+        finally{if(preloadCancel==cts)preloadCancel=null;cts.Dispose();playbackGate.Release();}
     }
     private void PlaybackEnded()
     {
@@ -680,7 +697,7 @@ public sealed class MainWindow:Window
     private async Task SeekAsync(float? position,long? timeMs)
     {
         var attempt=playCancel;if(exiting||opening||attempt==null)return;
-        if(!await playbackGate.WaitAsync(0))return;
+        if(preloadCancel!=null){preloadCancel.Cancel();await playbackGate.WaitAsync();}else if(!await playbackGate.WaitAsync(0))return;
         try{
             if(exiting||playCancel!=attempt||!audio.Player.IsSeekable)return;
             opening=true;
@@ -739,7 +756,7 @@ public sealed class MainWindow:Window
     private async Task SmoothPause(bool resume)
     {
         var attempt=playCancel;if(exiting||opening||attempt==null)return;
-        if(!await playbackGate.WaitAsync(0))return;
+        if(preloadCancel!=null){preloadCancel.Cancel();await playbackGate.WaitAsync();}else if(!await playbackGate.WaitAsync(0))return;
         try{
             if(exiting||playCancel!=attempt)return;
             opening=true;transitionTimer.Stop();
@@ -790,7 +807,7 @@ public sealed class MainWindow:Window
     }
     private async void StopFromSystem()
     {
-        if(exiting)return;reconnect?.Cancel();reconnect=null;var attempt=playCancel;
+        if(exiting)return;preloadCancel?.Cancel();reconnect?.Cancel();reconnect=null;var attempt=playCancel;
         if(opening){attempt?.Cancel();}
         resumePosition=0;
         await playbackGate.WaitAsync();
@@ -1147,6 +1164,7 @@ public sealed class MainWindow:Window
         var gain=new ComboBox{ItemsSource=new[]{"По композиции","По альбому","Выключено"},SelectedIndex=library.ReplayGain=="album"?1:library.ReplayGain=="none"?2:0,Margin=new Thickness(0,6,0,12)};s.Children.Add(gain);
         s.Children.Add(Label("Плавный переход между песнями",15,false,true));
         var fades=new[]{0,1000,1800,3000,5000};var fade=new ComboBox{ItemsSource=new[]{"Отключён","1 секунда","1,8 секунды","3 секунды","5 секунд"},SelectedIndex=Math.Max(0,Array.IndexOf(fades,library.CrossfadeMs)),Margin=new Thickness(0,5,0,10)};s.Children.Add(fade);
+        var seamlessLocal=new CheckBox{Content="Предзагрузка следующего локального файла",Foreground=B("Fg"),IsChecked=library.SeamlessLocal,Margin=new Thickness(0,0,0,8),ToolTip="При отключённом Crossfade уменьшает паузу между локальными файлами. Точная бесшовность зависит от декодера."};s.Children.Add(seamlessLocal);
         var starts=new[]{0,350,500,1000,2000,3000};var startFade=new ComboBox{ItemsSource=new[]{"Отключено","0,35 секунды","0,5 секунды","1 секунда","2 секунды","3 секунды"},SelectedIndex=Math.Max(0,Array.IndexOf(starts,library.FadeInMs)),Margin=new Thickness(0,5,0,10)};s.Children.Add(Label("Плавное начало / продолжение",15,false,true));s.Children.Add(startFade);
         var endFade=new ComboBox{ItemsSource=startFade.ItemsSource,SelectedIndex=Math.Max(0,Array.IndexOf(starts,library.FadeOutMs)),Margin=new Thickness(0,5,0,10)};s.Children.Add(Label("Плавное затухание / пауза",15,false,true));s.Children.Add(endFade);
         s.Children.Add(Label("Визуализатор звука",15,false,true));
@@ -1169,7 +1187,7 @@ public sealed class MainWindow:Window
             var nextGain=new[]{"track","album","none"}[Math.Max(0,gain.SelectedIndex)];
             var restart=library.ReplayGain!=nextGain||library.OutputDevice!=nextDevice&&nextDevice.Length==0;
             library.OutputDevice=nextDevice;library.ReplayGain=nextGain;library.SystemTheme=theme.SelectedIndex==0;library.Light=theme.SelectedIndex==1;
-            library.StartMode=new[]{"window","tray","mini"}[Math.Max(0,mode.SelectedIndex)];library.CompactRows=compact.IsChecked==true;library.UiScale=scales[Math.Max(0,scaleChoice.SelectedIndex)];library.ParallelDownloads=Math.Max(0,parallel.SelectedIndex)+1;library.CrossfadeMs=fades[Math.Max(0,fade.SelectedIndex)];audio.CrossfadeMilliseconds=library.CrossfadeMs;library.FadeInMs=starts[Math.Max(0,startFade.SelectedIndex)];library.FadeOutMs=starts[Math.Max(0,endFade.SelectedIndex)];audio.FadeInMilliseconds=library.FadeInMs;audio.FadeOutMilliseconds=library.FadeOutMs;library.MainSpectrum=mainVisual.IsChecked==true;library.MiniSpectrum=miniVisual.IsChecked==true;PumpDownloads();
+            library.StartMode=new[]{"window","tray","mini"}[Math.Max(0,mode.SelectedIndex)];library.CompactRows=compact.IsChecked==true;library.SeamlessLocal=seamlessLocal.IsChecked==true;library.UiScale=scales[Math.Max(0,scaleChoice.SelectedIndex)];library.ParallelDownloads=Math.Max(0,parallel.SelectedIndex)+1;library.CrossfadeMs=fades[Math.Max(0,fade.SelectedIndex)];audio.CrossfadeMilliseconds=library.CrossfadeMs;library.FadeInMs=starts[Math.Max(0,startFade.SelectedIndex)];library.FadeOutMs=starts[Math.Max(0,endFade.SelectedIndex)];audio.FadeInMilliseconds=library.FadeInMs;audio.FadeOutMilliseconds=library.FadeOutMs;library.MainSpectrum=mainVisual.IsChecked==true;library.MiniSpectrum=miniVisual.IsChecked==true;PumpDownloads();
             if(nextDevice.Length>0)audio.SetDevice(nextDevice);
             try{SetStartup(startup.IsChecked==true);}catch(Exception e){SetStatus("Не удалось изменить автозапуск: "+SafeError(e));}
             RememberScroll();Persist();w.Close();SetTheme();Build();if(restart)SetStatus("Настройки звука вступят в силу после перезапуска Sonora");
@@ -1248,7 +1266,7 @@ public sealed class MainWindow:Window
     {
         if(exiting)return;Microsoft.Win32.SystemEvents.UserPreferenceChanged-=SystemThemeChanged;
         RememberMiniPosition();if(current!=null){library.LastTrack=current;library.LastQueue=queue.ToList();library.LastPosition=Math.Max(0,audio.Player.Time>0?audio.Player.Time:lastKnownPosition>0?lastKnownPosition:resumePosition);}
-        exiting=true;settingsWindow?.Close();if(navigationPopup!=null)navigationPopup.IsOpen=false;trayHoverTimer.Stop();CloseTrayPreview();spectrumWindow?.Close();StopSpectrum();timer.Stop();transitionTimer.Stop();miniHoverTimer.Stop();volumeSaveTimer.Stop();downloadUiTimer.Stop();importCancel?.Cancel();reconnect?.Cancel();catalogCancel?.Cancel();playCancel?.Cancel();var downloads=activeDownloads.Values.Select(j=>j.Work).ToArray();CancelDownloads();
+        exiting=true;settingsWindow?.Close();if(navigationPopup!=null)navigationPopup.IsOpen=false;trayHoverTimer.Stop();CloseTrayPreview();spectrumWindow?.Close();StopSpectrum();timer.Stop();transitionTimer.Stop();miniHoverTimer.Stop();volumeSaveTimer.Stop();downloadUiTimer.Stop();importCancel?.Cancel();reconnect?.Cancel();catalogCancel?.Cancel();preloadCancel?.Cancel();playCancel?.Cancel();var downloads=activeDownloads.Values.Select(j=>j.Work).ToArray();CancelDownloads();
         var h=new System.Windows.Interop.WindowInteropHelper(this).Handle;foreach(var id in registeredKeys)UnregisterHotKey(h,id);registeredKeys.Clear();hotkeySource?.RemoveHook(HotkeyMessage);
         Persist();try{mediaControls?.Dispose();}catch(System.Runtime.InteropServices.COMException){}mediaControls=null;tray.Visible=false;tray.Dispose();trayIcon?.Dispose();Hide();
         await Task.WhenAll(downloads);
