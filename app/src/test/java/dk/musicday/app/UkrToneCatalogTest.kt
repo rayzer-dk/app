@@ -73,4 +73,14 @@ class UkrToneCatalogTest {
   assertFalse(UkrToneCatalog.attachmentMp3("audio/mpeg, text/html","attachment",mp3))
   assertFalse(UkrToneCatalog.attachmentMp3("audio/mpeg, application/octet-stream","attachment","<html>refused</html>".toByteArray()))
  }
+
+ @Test fun resolvesObservedCustomPlayerWithoutGuessingFileId(){
+  val html="""<article><div class="song-main-content"><h1>Test artist- Test song</h1><div class="track-player-box" data-audio-src="/index.php?do=download&amp;id=456"><button class="track-player-toggle" type="button"><i class="fas fa-play"></i></button><a class="track-player-download" download href="/index.php?do=download&amp;id=456">Скачати</a></div></div><a href="/999-other/">Other recording</a></article>"""
+  val row=UkrToneCatalog.resolvePage(t,html,page)!!
+  assertTrue(Rules.playable(row));assertTrue(Rules.canSave(row))
+  assertEquals("https://ukrtone.com/index.php?do=download&id=456",row.uri)
+  assertEquals(row.uri,row.downloadUrl)
+  assertFalse(Rules.playable(UkrToneCatalog.resolvePage(t,html.replace("<button","<button disabled"),page)!!))
+  assertFalse(Rules.playable(UkrToneCatalog.resolvePage(t,html.replace("data-audio-src=","data-other="),page)!!))
+ }
 }
