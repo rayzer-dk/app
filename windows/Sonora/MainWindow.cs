@@ -70,6 +70,8 @@ public sealed class MainWindow:Window
     private ProgressBar? downloadProgress;
     private TextBlock? downloadState,downloadFolderLabel;
     private StackPanel? downloadRows;
+    private string? downloadRowSignature;
+    private readonly Dictionary<string,(TextBlock Label,ProgressBar Bar)> downloadRowViews=new();
     private readonly Dictionary<string,(Track Track,string State)> recentDownloads=new();
     private readonly DispatcherTimer downloadUiTimer=new(){Interval=TimeSpan.FromMilliseconds(250)};
     private readonly DispatcherTimer volumeSaveTimer=new(){Interval=TimeSpan.FromMilliseconds(650)};
@@ -181,7 +183,7 @@ public sealed class MainWindow:Window
     {
         miniPlayGlyph=null;miniHeartGlyph=null;miniPlaying=null;
         miniHoverTimer.Stop();if(miniInfo!=null)miniInfo.IsOpen=false;
-        list=null;sources=null;search=null;downloadProgress=null;downloadState=null;downloadRows=null;downloadFolderLabel=null;miniInfo=null;miniInfoTrack=null;miniInfoTitle=null;miniInfoArtist=null;miniInfoCover=null;
+        list=null;sources=null;search=null;downloadProgress=null;downloadState=null;downloadRows=null;downloadRowSignature=null;downloadRowViews.Clear();downloadFolderLabel=null;miniInfo=null;miniInfoTrack=null;miniInfoTitle=null;miniInfoArtist=null;miniInfoCover=null;
         nowTitle=null;nowArtist=null;nowCover=null;topmostButton=null;
         if(mini)BuildMini();else BuildMain();
         var scale=Math.Clamp(library.UiScale,90,125)/100.0;
@@ -301,7 +303,9 @@ public sealed class MainWindow:Window
         root.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
         var row=new Grid{Background=Brushes.Transparent};
         row.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});row.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star)});row.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});
-        var transport=Horizontal();transport.Children.Add(MiniIcon("skip-back","Предыдущая",()=>Next(-1)));
+        var transport=Horizontal();
+        var grip=new Border{Width=13,Height=27,Background=Brushes.Transparent,Cursor=library.MiniPositionLocked?Cursors.Arrow:Cursors.SizeAll,Child=Glyph("grip-vertical",13),ToolTip="Переместить мини-плеер"};transport.Children.Add(grip);
+        transport.Children.Add(MiniIcon("skip-back","Предыдущая",()=>Next(-1)));
         playButton=MiniIcon("play","Воспроизведение / пауза",TogglePlay,true);miniPlayGlyph=(LucideGlyph)playButton.Content;transport.Children.Add(playButton);
         transport.Children.Add(MiniIcon("skip-forward","Следующая",()=>Next(1)));Add(row,transport,0);
         var timeline=new Grid{Margin=new Thickness(8,0,5,0),Background=Brushes.Transparent};
@@ -313,7 +317,7 @@ public sealed class MainWindow:Window
         heart=MiniIcon("heart","Избранное",()=>{if(current!=null)Favorite(current);});miniHeartGlyph=(LucideGlyph)heart.Content;actions.Children.Add(heart);
         downloadButton=MiniIcon("download","Скачать",()=>{if(current!=null)Download(current);});actions.Children.Add(downloadButton);
         actions.Children.Add(VolumeButton(true));actions.Children.Add(MiniIcon("x","Скрыть в трей",()=>{RememberMiniPosition();Hide();},small:true));Add(row,actions,0,2);Add(root,row,0);
-        downloadProgress=new ProgressBar{Minimum=0,Maximum=100,Height=3,Margin=new Thickness(4,1,4,0),Foreground=B("Accent"),Visibility=Visibility.Collapsed};Add(root,downloadProgress,1);
+        downloadProgress=new ProgressBar{Minimum=0,Maximum=100,Height=4,Margin=new Thickness(4,1,4,0),Foreground=B("Accent"),Visibility=Visibility.Collapsed,Cursor=Cursors.Hand};downloadProgress.MouseLeftButtonUp+=(_,e)=>{e.Handled=true;ShowDownloads();};Add(root,downloadProgress,1);
         volume=null;statusText=null;
         var card=Card(root,9,3);
         card.ContextMenu=MiniContextMenu();
@@ -337,7 +341,7 @@ public sealed class MainWindow:Window
         void Item(string title,Action run){var item=new MenuItem{Header=title};item.Click+=(_,_)=>run();menu.Items.Add(item);}
         Item("Основное окно",ToggleMini);
         var pin=new MenuItem{Header="Закрепить положение",IsCheckable=true,IsChecked=library.MiniPositionLocked};
-        pin.Click+=(_,_)=>{library.MiniPositionLocked=pin.IsChecked;RememberMiniPosition();};menu.Items.Add(pin);
+        pin.Click+=(_,_)=>{library.MiniPositionLocked=pin.IsChecked;RememberMiniPosition();Build();};menu.Items.Add(pin);
         var top=new MenuItem{Header="Поверх других окон",IsCheckable=true,IsChecked=Topmost};
         top.Click+=(_,_)=>ToggleTopmost();menu.Items.Add(top);
         menu.Items.Add(new Separator());Item("Загрузки",ShowDownloads);Item("Открыть папку загрузок",OpenDownloadFolder);Item("Изменить папку загрузок",ChooseFolder);
@@ -358,6 +362,11 @@ public sealed class MainWindow:Window
         if(list?.ItemTemplate.LoadContent() is not Grid)throw new InvalidOperationException("Catalog row template");
         Measure(new Size(1100,720));Arrange(new Rect(0,0,1100,720));UpdateLayout();
         mini=true;Build();Measure(new Size(400,49));Arrange(new Rect(0,0,400,49));UpdateLayout();
+        if(nowCover!=null||nowTitle!=null||miniInfo==null||miniInfoCover==null||Content is not Border card||card.ContextMenu?.Items.OfType<MenuItem>().Count(x=>x.IsCheckable)!=2)throw new InvalidOperationException("Compact hover mini player / pin controls");
+        mini=false;section="Загрузки";Build();var fixture=catalog[0];var job=new DownloadJob{Track=fixture,Percent=25};activeDownloads[fixture.Id]=job;RefreshDownloadProgress();
+        if(downloadFolderLabel?.Text!=library.DownloadFolder||downloadProgress?.Value!=25||!downloadRowViews.TryGetValue(fixture.Id,out var row)||row.Bar.Value!=25)throw new InvalidOperationException("Download path and progress");
+        job.Percent=61;RefreshDownloadProgress();if(row.Bar.Value!=61)throw new InvalidOperationException("Incremental download progress");
+        activeDownloads.Clear();job.Cancel.Dispose();RememberDownload(fixture,"Сохранено");RefreshDownloadProgress();if(downloadState?.Text!="Сохранено")throw new InvalidOperationException("Download result");section="Каталог";
         mini=false;var compact=library.CompactRows;library.CompactRows=true;Build();if(list?.ItemTemplate.LoadContent() is not Grid)throw new InvalidOperationException("Compact catalog row template");library.CompactRows=compact;Build();var light=library.Light;var system=library.SystemTheme;library.SystemTheme=false;library.Light=!light;SetTheme();Build();library.Light=light;library.SystemTheme=system;
         timer.Stop();exiting=true;audio.Dispose();providers.Dispose();tray.Dispose();Close();
     }
@@ -658,10 +667,10 @@ public sealed class MainWindow:Window
     private void UpdatePlayer()
     {
         if(exiting)return;
+        UpdateMiniInfo();
         if(opening)return;
         UpdateMediaControls();
         if(audio.Player.IsPlaying&&audio.Player.Time>=0)Interlocked.Exchange(ref lastKnownPosition,audio.Player.Time);
-        UpdateMiniInfo();
         if(nowCover!=null&&nowCover.Address!=(current?.ArtworkUrl??""))nowCover.Address=current?.ArtworkUrl??"";
         if(nowTitle!=null)nowTitle.Text=current?.Title??"Ничего не играет";
         if(nowArtist!=null)nowArtist.Text=(mini?current?.Artist:current?.Subtitle)??"Выберите композицию";
@@ -714,18 +723,25 @@ public sealed class MainWindow:Window
         var summary=active?"Загрузки: "+jobs.Length+" · ожидают: "+pendingDownloads.Count+(known.Length==jobs.Length?" · "+(int)known.Average(j=>j.Percent)+"%":" · получение файла…"):recentDownloads.Values.LastOrDefault().State??"";
         if(downloadState!=null){downloadState.Text=summary;downloadState.Visibility=summary.Length>0?Visibility.Visible:Visibility.Collapsed;}
         if(downloadRows==null)return;
-        downloadRows.Children.Clear();
-        foreach(var job in jobs){if(job.Track!=null)AddDownloadRow(job.Track,job.Percent<0?"Подключение / получение файла":job.Percent==100?"Запись тегов и сохранение":job.Percent+"%",job.Percent,job);}
+        var signature=string.Join("|",jobs.Select(j=>"a:"+j.Track?.Id).Concat(pendingDownloads.Take(12).Select(t=>"q:"+t.Id)).Concat(recentDownloads.Values.Reverse().Take(8).Select(r=>"r:"+r.Track.Id+":"+r.State)));
+        if(signature==downloadRowSignature)
+        {
+            foreach(var job in jobs)if(job.Track!=null&&downloadRowViews.TryGetValue(job.Track.Id,out var view)){view.Label.Text=DownloadJobState(job);view.Label.ToolTip=view.Label.Text;view.Bar.IsIndeterminate=job.Percent<0;view.Bar.Value=Math.Max(0,job.Percent);}
+            return;
+        }
+        downloadRowSignature=signature;downloadRowViews.Clear();downloadRows.Children.Clear();
+        foreach(var job in jobs){if(job.Track!=null)AddDownloadRow(job.Track,DownloadJobState(job),job.Percent,job);}
         foreach(var track in pendingDownloads.Take(12))AddDownloadRow(track,"Ожидание",-2,null);
         foreach(var record in recentDownloads.Values.Reverse().Take(8))AddDownloadRow(record.Track,record.State,-2,null);
     }
+    private static string DownloadJobState(DownloadJob job)=>job.Percent<0?"Получение файла…":job.Percent==100?"Сохранение…":job.Percent+"%";
     private void AddDownloadRow(Track track,string state,int percent,DownloadJob? job)
     {
         if(downloadRows==null)return;
         var row=new Grid{Margin=new Thickness(0,2,0,2)};row.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star)});row.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(128)});row.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});
         var name=Label(track.Title+" · "+track.Artist,12);name.ToolTip=name.Text;Add(row,name,0);
         var details=new StackPanel();var label=Label(state,11,true);label.ToolTip=state;details.Children.Add(label);
-        if(job!=null)details.Children.Add(new ProgressBar{Minimum=0,Maximum=100,Value=Math.Max(0,percent),IsIndeterminate=percent<0,Height=4,Foreground=B("Accent"),Background=B("Line")});
+        if(job!=null){var bar=new ProgressBar{Minimum=0,Maximum=100,Value=Math.Max(0,percent),IsIndeterminate=percent<0,Height=4,Foreground=B("Accent"),Background=B("Line")};details.Children.Add(bar);downloadRowViews[track.Id]=(label,bar); }
         Add(row,details,0,1);
         if(job!=null)Add(row,Btn("×",()=>job.Cancel.Cancel(),false,"Отменить загрузку"),0,2);
         downloadRows.Children.Add(Card(row,7,5));
@@ -752,7 +768,7 @@ public sealed class MainWindow:Window
     {
         while(pendingDownloads.TryDequeue(out var t)){pendingIds.Remove(t.Id);RememberDownload(t,"Отменено");}
         foreach(var job in activeDownloads.Values.ToArray())job.Cancel.Cancel();
-        UpdateVisibleRows();UpdatePlayer();SetStatus("Загрузки отменены");
+        RefreshDownloadProgress();UpdateVisibleRows();UpdatePlayer();SetStatus("Загрузки отменены");
     }
     private void CatalogFilters()
     {
@@ -861,7 +877,7 @@ public sealed class MainWindow:Window
         draggingWindow=false;
         if(mini&&library.MiniPositionLocked)return;
         var node=e.OriginalSource as DependencyObject;
-        if(Ancestor<ButtonBase>(node)!=null||Ancestor<TextBoxBase>(node)!=null||Ancestor<Slider>(node)!=null||Ancestor<CoverView>(node)!=null||Equals(Ancestor<TextBlock>(node)?.Tag,"artist-search"))return;
+        if(Ancestor<ButtonBase>(node)!=null||Ancestor<TextBoxBase>(node)!=null||Ancestor<Slider>(node)!=null||Ancestor<ProgressBar>(node)!=null||Ancestor<CoverView>(node)!=null||Equals(Ancestor<TextBlock>(node)?.Tag,"artist-search"))return;
         if(Ancestor<Grid>(node) is not Grid)return;
         for(var n=node;n!=null;n=n is Visual?VisualTreeHelper.GetParent(n):LogicalTreeHelper.GetParent(n))
         {
