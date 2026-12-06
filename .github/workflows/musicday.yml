@@ -171,6 +171,9 @@ jobs:
             native-playback.txt
             playback-recovery.txt
             remote-audio.txt
+            openverse-download.txt
+            commons-download.txt
+            archive-download.txt
             z3-playback.txt
             z3-download.txt
             zaycev-playback.txt
