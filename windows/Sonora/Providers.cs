@@ -136,6 +136,10 @@ Rnnyp58XRStJ
         {
             if(!Host(source,current,media)||(media&&!MediaRoute(source,current))||!seen.Add(current.AbsoluteUri))throw new IOException("Недопустимый адрес или перенаправление");
             using var req=new HttpRequestMessage(method??HttpMethod.Get,current);
+            // OkHttp on Android negotiates HTTP/2 through ALPN. Use the same
+            // standard negotiation in Windows, without changing client identity
+            // or retrying HTTP access denials on another protocol.
+            if(source=="Z3.FM"){req.Version=HttpVersion.Version20;req.VersionPolicy=HttpVersionPolicy.RequestVersionOrLower;}
             var version=typeof(Providers).Assembly.GetName().Version;
             req.Headers.UserAgent.ParseAdd("Sonora/"+(version?.ToString(3)??"0.2.5")+" (Windows)");
             req.Headers.Accept.ParseAdd(media?"audio/mpeg, application/octet-stream, */*":current.AbsolutePath.StartsWith("/api/external/track/download/",StringComparison.Ordinal)?"text/plain":current.AbsolutePath.Contains("/api/")||source.StartsWith("Easy Apps",StringComparison.Ordinal)?"application/json":source is "Z3.FM" or "UKRtone"?"text/html":"text/html, application/json, */*");
