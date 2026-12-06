@@ -42,6 +42,8 @@ public sealed class MainWindow:Window
     private Button? playButton,heart,downloadButton;
     private ProgressBar? downloadProgress;
     private Drawing.Icon? trayIcon;
+    private System.Windows.Interop.HwndSource? hotkeySource;
+    private readonly List<int> registeredKeys=new();
     public MainWindow()
     {
         Title="Sonora v0.1.0";Width=mainWidth;Height=mainHeight;MinWidth=720;MinHeight=450;
@@ -50,6 +52,8 @@ public sealed class MainWindow:Window
         UseLayoutRounding=true;SnapsToDevicePixels=true;
         FontFamily=new FontFamily("Segoe UI");FontSize=14;
         SetTheme();Build();CreateTray();audio.Player.Volume=library.Volume;
+        audio.ApplyEqualizer(library.EqualizerBands,library.EqualizerPreamp);
+        SourceInitialized+=(_,_)=>ConfigureHotkeys();
         audio.Player.EndReached+=(_,_)=>Dispatcher.BeginInvoke(new Action(()=>{if(!exiting)Next(1);}));
         audio.Player.EncounteredError+=(_,_)=>Dispatcher.BeginInvoke(new Action(()=>SetStatus("Не удалось воспроизвести аудиопоток")));
         audio.Player.Playing+=(_,_)=>Dispatcher.BeginInvoke(new Action(()=>SetStatus("Воспроизведение")));
@@ -57,7 +61,7 @@ public sealed class MainWindow:Window
         Loaded+=async (_,_)=>await LoadCatalog(false);
         Closing+=(_,e)=>{if(!exiting){e.Cancel=true;Hide();}};
         StateChanged+=(_,_)=>{if(WindowState==WindowState.Minimized){Hide();WindowState=WindowState.Normal;}};
-        PreviewKeyDown+=(_,e)=>{if(e.Key==Key.Space&&Keyboard.FocusedElement is not TextBox&&Keyboard.FocusedElement is not Button&&Keyboard.FocusedElement is not ComboBox){TogglePlay();e.Handled=true;}};
+        PreviewKeyDown+=(_,e)=>{if(e.Key==Key.MediaPlayPause){TogglePlay();e.Handled=true;return;}if(e.Key==Key.MediaNextTrack){Next(1);e.Handled=true;return;}if(e.Key==Key.MediaPreviousTrack){Next(-1);e.Handled=true;return;}if(e.Key==Key.Space&&Keyboard.FocusedElement is not TextBox&&Keyboard.FocusedElement is not Button&&Keyboard.FocusedElement is not ComboBox){TogglePlay();e.Handled=true;}};
     }
     private SolidColorBrush Color(string hex)=>new((Color)ColorConverter.ConvertFromString(hex));
     private Brush B(string key)=>(Brush)Resources[key];
@@ -121,7 +125,7 @@ public sealed class MainWindow:Window
             var name=item.Item2;var b=Btn(item.Item1+"   "+name,()=>SelectSection(name),name==section);b.HorizontalContentAlignment=HorizontalAlignment.Left;b.Margin=new Thickness(0,3,0,3);nav.Children.Add(b);
         }
         nav.Children.Add(new Separator{Margin=new Thickness(0,12,0,12)});
-        nav.Children.Add(Btn("+  Добавить файлы",ImportFiles));nav.Children.Add(Btn("Папка загрузок",ChooseFolder));nav.Children.Add(Btn(library.Light?"Тёмная тема":"Светлая тема",()=>{library.Light=!library.Light;Persist();SetTheme();Build();}));nav.Children.Add(Btn("Мини-плеер",ToggleMini));nav.Children.Add(Btn("Выход",Exit));
+        nav.Children.Add(Btn("+  Добавить файлы",ImportFiles));nav.Children.Add(Btn("Папка загрузок",ChooseFolder));nav.Children.Add(Btn(library.Light?"Тёмная тема":"Светлая тема",()=>{library.Light=!library.Light;Persist();SetTheme();Build();}));nav.Children.Add(Btn("Эквалайзер",EqualizerDialog));nav.Children.Add(Btn("Горячие клавиши",HotkeysDialog));nav.Children.Add(Btn("Мини-плеер",ToggleMini));nav.Children.Add(Btn("Выход",Exit));
         Add(body,Card(nav),0);
         var content=new Grid{Margin=new Thickness(12,0,0,0)};
         content.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});content.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});content.RowDefinitions.Add(new RowDefinition{Height=new GridLength(1,GridUnitType.Star)});content.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
@@ -299,8 +303,68 @@ public sealed class MainWindow:Window
         var s=new StackPanel{Margin=new Thickness(12)};var c=new ComboBox{IsEditable=true,ItemsSource=library.Playlists.Keys.ToList(),Text="Мой плейлист",Margin=new Thickness(0,0,0,8)};s.Children.Add(c);
         s.Children.Add(Btn("Добавить",()=>{var name=c.Text.Trim();if(name.Length==0)return;if(!library.Playlists.TryGetValue(name,out var rows))library.Playlists[name]=rows=new();if(!rows.Any(x=>x.Id==t.Id))rows.Add(t);Persist();RefreshRows();w.Close();SetStatus("Добавлено в "+name);},true));w.Content=s;w.ShowDialog();
     }
+    private void EqualizerDialog()
+    {
+        if(library.EqualizerBands.Length!=10)library.EqualizerBands=new float[10];
+        var w=new Window{Title="Эквалайзер Sonora",Owner=this,Width=670,Height=350,ResizeMode=ResizeMode.NoResize,WindowStartupLocation=WindowStartupLocation.CenterOwner,Background=B("Bg"),Foreground=B("Fg"),FontFamily=FontFamily};
+        var root=new StackPanel{Margin=new Thickness(18)};root.Children.Add(Label("10-полосный эквалайзер",21,false,true));
+        var bars=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Center,Margin=new Thickness(0,14,0,10)};
+        var sliders=new List<Slider>();var labels=new[]{"32","64","125","250","500","1k","2k","4k","8k","16k"};
+        bool changing=false;
+        void Apply(){if(changing)return;library.EqualizerBands=sliders.Take(10).Select(x=>(float)x.Value).ToArray();library.EqualizerPreamp=(float)sliders[10].Value;if(!audio.ApplyEqualizer(library.EqualizerBands,library.EqualizerPreamp))SetStatus("Не удалось применить эквалайзер");}
+        for(int i=0;i<11;i++)
+        {
+            var col=new StackPanel{Width=54,HorizontalAlignment=HorizontalAlignment.Center};
+            var value=Label("",11,true);value.HorizontalAlignment=HorizontalAlignment.Center;col.Children.Add(value);
+            var slider=new Slider{Orientation=Orientation.Vertical,Minimum=-12,Maximum=12,Height=145,Width=36,Value=i==10?library.EqualizerPreamp:library.EqualizerBands[i],HorizontalAlignment=HorizontalAlignment.Center,TickFrequency=1,IsSnapToTickEnabled=true};
+            value.Text=slider.Value.ToString("+0;-0;0")+" dB";sliders.Add(slider);
+            slider.ValueChanged+=(_,_)=>{value.Text=slider.Value.ToString("+0;-0;0")+" dB";if(sliders.Count==11)Apply();};
+            col.Children.Add(slider);var f=Label(i==10?"Усил.":labels[i],11,true);f.HorizontalAlignment=HorizontalAlignment.Center;col.Children.Add(f);bars.Children.Add(col);
+        }
+        root.Children.Add(Card(bars,12,8));var presets=Horizontal();
+        void Preset(string name,float[] bands,float preamp){presets.Children.Add(Btn(name,()=>{changing=true;for(int i=0;i<10;i++)sliders[i].Value=bands[i];sliders[10].Value=preamp;changing=false;Apply();}));}
+        Preset("Ровный",new float[10],0);
+        Preset("Бас",new float[]{7,6,4,2,0,-1,-1,0,1,1},-6);
+        Preset("Вокал",new float[]{-3,-2,0,2,4,5,4,2,0,-1},-5);
+        Preset("Рок",new float[]{5,4,2,0,-2,-1,2,4,5,4},-5);
+        presets.Children.Add(Btn("Готово",()=>{Persist();w.Close();},true));root.Children.Add(presets);
+        w.Closed+=(_,_)=>Persist();w.Content=root;w.ShowDialog();
+    }
+    private void HotkeysDialog()
+    {
+        var w=new Window{Title="Горячие клавиши",Owner=this,Width=400,Height=240,WindowStartupLocation=WindowStartupLocation.CenterOwner,Background=B("Panel"),Foreground=B("Fg"),ResizeMode=ResizeMode.NoResize};
+        var s=new StackPanel{Margin=new Thickness(16)};
+        s.Children.Add(Label("Глобальное управление",18,false,true));
+        s.Children.Add(Label("Ctrl + Alt + Space — Play / Pause"));
+        s.Children.Add(Label("Ctrl + Alt + ← / → — предыдущая / следующая"));
+        s.Children.Add(Label("Ctrl + Alt + ↑ / ↓ — громкость"));
+        var check=new CheckBox{Content="Разрешить глобальные клавиши",IsChecked=library.GlobalHotkeys,Foreground=B("Fg"),Margin=new Thickness(0,12,0,8)};
+        check.Click+=(_,_)=>{library.GlobalHotkeys=check.IsChecked==true;ConfigureHotkeys();Persist();};
+        s.Children.Add(check);s.Children.Add(Btn("Готово",w.Close,true));w.Content=s;w.ShowDialog();
+    }
+    private void ConfigureHotkeys()
+    {
+        var h=new System.Windows.Interop.WindowInteropHelper(this).Handle;if(h==IntPtr.Zero)return;
+        if(hotkeySource==null){hotkeySource=System.Windows.Interop.HwndSource.FromHwnd(h);hotkeySource?.AddHook(HotkeyMessage);}
+        foreach(var id in registeredKeys)UnregisterHotKey(h,id);registeredKeys.Clear();
+        if(!library.GlobalHotkeys)return;
+        foreach(var (id,key) in new[]{(1,0x20),(2,0x25),(3,0x27),(4,0x26),(5,0x28)})
+            if(RegisterHotKey(h,id,0x4003,(uint)key))registeredKeys.Add(id);
+        if(registeredKeys.Count!=5)SetStatus("Некоторые сочетания уже заняты другими приложениями");
+    }
+    private IntPtr HotkeyMessage(IntPtr hwnd,int message,IntPtr wparam,IntPtr lparam,ref bool handled)
+    {
+        if(message!=0x0312||exiting)return IntPtr.Zero;
+        var id=wparam.ToInt32();if(!registeredKeys.Contains(id))return IntPtr.Zero;
+        handled=true;
+        switch(id){case 1:TogglePlay();break;case 2:Next(-1);break;case 3:Next(1);break;case 4:ChangeVolume(5);break;case 5:ChangeVolume(-5);break;}
+        return IntPtr.Zero;
+    }
+    private void ChangeVolume(int delta){library.Volume=Math.Clamp(library.Volume+delta,0,100);audio.Player.Volume=library.Volume;if(volume!=null)volume.Value=library.Volume;Persist();}
+    [System.Runtime.InteropServices.DllImport("user32.dll")]private static extern bool RegisterHotKey(IntPtr hwnd,int id,uint modifiers,uint key);
+    [System.Runtime.InteropServices.DllImport("user32.dll")]private static extern bool UnregisterHotKey(IntPtr hwnd,int id);
     private void Exit()
     {
-        if(exiting)return;exiting=true;timer.Stop();catalogCancel?.Cancel();playCancel?.Cancel();downloadCancel?.Cancel();Persist();tray.Visible=false;tray.Dispose();trayIcon?.Dispose();audio.Dispose();providers.Dispose();Close();Application.Current.Shutdown();
+        if(exiting)return;exiting=true;var h=new System.Windows.Interop.WindowInteropHelper(this).Handle;foreach(var id in registeredKeys)UnregisterHotKey(h,id);registeredKeys.Clear();hotkeySource?.RemoveHook(HotkeyMessage);timer.Stop();catalogCancel?.Cancel();playCancel?.Cancel();downloadCancel?.Cancel();Persist();tray.Visible=false;tray.Dispose();trayIcon?.Dispose();audio.Dispose();providers.Dispose();Close();Application.Current.Shutdown();
     }
 }
