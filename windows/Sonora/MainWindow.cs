@@ -74,6 +74,7 @@ public sealed class MainWindow:Window
     private readonly DispatcherTimer downloadUiTimer=new(){Interval=TimeSpan.FromMilliseconds(250)};
     private readonly DispatcherTimer volumeSaveTimer=new(){Interval=TimeSpan.FromMilliseconds(650)};
     private ToolTip? miniInfo;
+    private readonly DispatcherTimer miniHoverTimer=new(){Interval=TimeSpan.FromMilliseconds(500)};
     private Track? miniInfoTrack;
     private TextBlock? miniInfoTitle,miniInfoArtist;
     private CoverView? miniInfoCover;
@@ -87,6 +88,7 @@ public sealed class MainWindow:Window
     private readonly List<int> registeredKeys=new();
     public MainWindow(bool smokeTest=false)
     {
+        library.MiniLayoutRevision=1;
         audio=new Playback(test:smokeTest,replayGain:library.ReplayGain);
         current=library.LastTrack;resumePosition=Math.Max(0,library.LastPosition);if(current!=null){queue=library.LastQueue.ToList();if(!queue.Any(t=>t.Id==current.Id))queue.Insert(0,current);}
         Title="Sonora v0.2.3";Width=mainWidth;Height=mainHeight;MinWidth=720;MinHeight=450;
@@ -108,7 +110,8 @@ public sealed class MainWindow:Window
         timer.Tick+=(_,_)=>UpdatePlayer();timer.Start();
         volumeSaveTimer.Tick+=(_,_)=>{volumeSaveTimer.Stop();Persist();};
         downloadUiTimer.Tick+=(_,_)=>{downloadUiTimer.Stop();if(!exiting)RefreshDownloadProgress();};
-        IsVisibleChanged+=(_,_)=>{if(IsVisible){timer.Start();UpdatePlayer();if(IsLoaded&&!mini&&activeCatalog==null&&!smokeTest)_=LoadCatalog(false);}else timer.Stop();};
+        miniHoverTimer.Tick+=(_,_)=>{miniHoverTimer.Stop();if(!exiting&&mini&&IsMouseOver&&miniInfo!=null&&Content is FrameworkElement card&&card.ContextMenu?.IsOpen!=true){miniInfo.IsOpen=true;UpdateMiniInfo();}};
+        IsVisibleChanged+=(_,_)=>{if(IsVisible){timer.Start();UpdatePlayer();if(IsLoaded&&!mini&&activeCatalog==null&&!smokeTest)_=LoadCatalog(false);}else{timer.Stop();miniHoverTimer.Stop();if(miniInfo!=null)miniInfo.IsOpen=false;}};
         if(!smokeTest)Loaded+=async (_,_)=>{if(library.StartMode=="tray")Hide();else if(library.StartMode=="mini"&&!mini)ToggleMini();else await LoadCatalog(false);};
         Closing+=(_,e)=>{if(!exiting){e.Cancel=true;RememberMiniPosition();Hide();}};
         StateChanged+=(_,_)=>{if(WindowState==WindowState.Minimized){Hide();WindowState=WindowState.Normal;}};
@@ -177,6 +180,7 @@ public sealed class MainWindow:Window
     private void Build()
     {
         miniPlayGlyph=null;miniHeartGlyph=null;miniPlaying=null;
+        miniHoverTimer.Stop();if(miniInfo!=null)miniInfo.IsOpen=false;
         list=null;sources=null;search=null;downloadProgress=null;downloadState=null;downloadRows=null;downloadFolderLabel=null;miniInfo=null;miniInfoTrack=null;miniInfoTitle=null;miniInfoArtist=null;miniInfoCover=null;
         nowTitle=null;nowArtist=null;nowCover=null;topmostButton=null;
         if(mini)BuildMini();else BuildMain();
@@ -318,7 +322,12 @@ public sealed class MainWindow:Window
         var labels=new StackPanel{VerticalAlignment=VerticalAlignment.Center};miniInfoTitle=Label("",13,false,true);miniInfoTitle.TextWrapping=TextWrapping.Wrap;miniInfoArtist=Label("",11,true);miniInfoArtist.TextWrapping=TextWrapping.Wrap;labels.Children.Add(miniInfoTitle);labels.Children.Add(miniInfoArtist);Add(detail,labels,0,1);
         miniInfo=new ToolTip{Content=Card(detail,9,8),Background=Brushes.Transparent,BorderThickness=new Thickness(0),Padding=new Thickness(0),Placement=PlacementMode.Top,PlacementTarget=card};
         miniInfo.Opened+=(_,_)=>UpdateMiniInfo();
-        card.ToolTip=miniInfo;ToolTipService.SetInitialShowDelay(card,500);ToolTipService.SetShowDuration(card,12000);
+        // Hover the whole mini player, not just an empty spot between buttons.
+        foreach(var element in Descendants<Button>(card))ToolTipService.SetIsEnabled(element,false);
+        card.MouseEnter+=(_,_)=>{miniHoverTimer.Stop();miniHoverTimer.Start();};
+        card.MouseLeave+=(_,_)=>{miniHoverTimer.Stop();if(miniInfo!=null)miniInfo.IsOpen=false;};
+        card.ContextMenuOpening+=(_,_)=>{miniHoverTimer.Stop();if(miniInfo!=null)miniInfo.IsOpen=false;};
+        card.Loaded+=(_,_)=>{foreach(var element in Descendants<Button>(card))ToolTipService.SetIsEnabled(element,false);};
         card.MouseLeftButtonDown+=(_,e)=>{if(e.ClickCount==2&&Ancestor<ButtonBase>(e.OriginalSource as DependencyObject)==null&&Ancestor<Slider>(e.OriginalSource as DependencyObject)==null){e.Handled=true;ToggleMini();}};
         Content=card;
     }
@@ -328,7 +337,7 @@ public sealed class MainWindow:Window
         void Item(string title,Action run){var item=new MenuItem{Header=title};item.Click+=(_,_)=>run();menu.Items.Add(item);}
         Item("Основное окно",ToggleMini);
         var pin=new MenuItem{Header="Закрепить положение",IsCheckable=true,IsChecked=library.MiniPositionLocked};
-        pin.Click+=(_,_)=>{library.MiniPositionLocked=pin.IsChecked;RememberMiniPosition();Persist();};menu.Items.Add(pin);
+        pin.Click+=(_,_)=>{library.MiniPositionLocked=pin.IsChecked;RememberMiniPosition();};menu.Items.Add(pin);
         var top=new MenuItem{Header="Поверх других окон",IsCheckable=true,IsChecked=Topmost};
         top.Click+=(_,_)=>ToggleTopmost();menu.Items.Add(top);
         menu.Items.Add(new Separator());Item("Загрузки",ShowDownloads);Item("Открыть папку загрузок",OpenDownloadFolder);Item("Изменить папку загрузок",ChooseFolder);
@@ -411,7 +420,7 @@ public sealed class MainWindow:Window
             foreach(var b in Descendants<Button>(row))
             {
                 if(Equals(b.Tag,"favorite")){var selected=favorites.Contains(t.Id);if(b.Content is LucideGlyph glyph){glyph.Filled=selected;glyph.Foreground=B(selected?"Accent":"Fg");}b.Foreground=B(selected?"Accent":"Fg");}
-                if(Equals(b.Tag,"download"))b.IsEnabled=!t.Local&&Providers.SupportsDownload(t.Source)&&!pendingIds.Contains(t.Id);
+                if(Equals(b.Tag,"download")){b.IsEnabled=!t.Local&&Providers.SupportsDownload(t.Source)&&!pendingIds.Contains(t.Id);b.ToolTip=pendingIds.Contains(t.Id)?"Скачивание / ожидание":recentDownloads.TryGetValue(t.Id,out var result)?result.State:"Скачать";if(b.Content is LucideGlyph icon)icon.Foreground=B(pendingIds.Contains(t.Id)?"Accent":"Fg");}
             }
         }
     }
@@ -492,19 +501,19 @@ public sealed class MainWindow:Window
             current=t;playingFile=QueueNavigation.PreferOffline(t,library.Downloads);
             Interlocked.Exchange(ref lastKnownPosition,resumePosition);UpdatePlayer();UpdateVisibleRows();SetStatus("Подключение · "+playingFile.Source);
             var file=playingFile;await Task.Run(()=>audio.Start(file,providers,token),token);token.ThrowIfCancellationRequested();
-            if(audio.Player.State==LibVLCSharp.Shared.VLCState.Playing)PlaybackStarted(cts);
         }
         catch(Exception e){if(!token.IsCancellationRequested&&!exiting)failure=e;}
         finally{if(acquired){opening=false;playbackGate.Release();}UpdatePlayer();}
         if(exiting||token.IsCancellationRequested||playCancel!=cts)return;
         if(failure!=null){HandleFailure(failure,false);return;}
+        if(audio.Player.State==LibVLCSharp.Shared.VLCState.Playing)PlaybackStarted(cts);
         if(audio.Player.State==LibVLCSharp.Shared.VLCState.Error){HandleFailure(null,true);return;}
         if(audio.Player.State==LibVLCSharp.Shared.VLCState.Ended){PlaybackEnded();return;}
         _=WatchStart(cts,token);
     }
     private void PlaybackStarted(CancellationTokenSource? attempt)
     {
-        if(exiting||failureHandled||stoppedForUnavailable||attempt==null||attempt!=playCancel||current==null)return;
+        if(exiting||opening||failureHandled||stoppedForUnavailable||attempt==null||attempt!=playCancel||current==null)return;
         SetStatus("Воспроизведение");
         if(resumePosition>0&&audio.Player.IsSeekable){var pos=resumePosition;resumePosition=0;_=SeekAsync(null,pos);}
         if(rememberedAttempt!=attempt)
@@ -569,8 +578,8 @@ public sealed class MainWindow:Window
         var attempt=playCancel;attempt?.Cancel();
         SetStatus("В очереди нет доступных композиций");
         await playbackGate.WaitAsync();
-        try{if(!exiting&&playCancel==attempt){opening=true;await Task.Run(audio.Stop);opening=false;UpdatePlayer();}}
-        finally{playbackGate.Release();}
+        try{if(!exiting&&playCancel==attempt){opening=true;await Task.Run(audio.Stop);}}
+        finally{opening=false;playbackGate.Release();UpdatePlayer();}
     }
     private void RequestSeek(float position)=>_=SeekAsync(Math.Clamp(position,0,1),null);
     private async Task SeekAsync(float? position,long? timeMs)
@@ -628,8 +637,8 @@ public sealed class MainWindow:Window
         if(exiting)return;reconnect?.Cancel();reconnect=null;var attempt=playCancel;attempt?.Cancel();
         resumePosition=0;
         await playbackGate.WaitAsync();
-        try{if(!exiting&&playCancel==attempt){opening=true;await Task.Run(audio.Stop);opening=false;SetStatus("Воспроизведение остановлено");UpdatePlayer();}}
-        finally{playbackGate.Release();}
+        try{if(!exiting&&playCancel==attempt){opening=true;await Task.Run(audio.Stop);SetStatus("Воспроизведение остановлено");}}
+        finally{opening=false;playbackGate.Release();UpdatePlayer();}
     }
     private void UpdateMediaControls()
     {
@@ -658,7 +667,7 @@ public sealed class MainWindow:Window
         if(nowArtist!=null)nowArtist.Text=(mini?current?.Artist:current?.Subtitle)??"Выберите композицию";
         if(miniPlayGlyph!=null){var playing=audio.Player.IsPlaying;if(miniPlaying!=playing){miniPlayGlyph.Icon=playing?"pause":"play";miniPlaying=playing;}}else if(playButton!=null)playButton.Content=audio.Player.IsPlaying?"Ⅱ":"▶";
         if(heart!=null){var favorite=current!=null&&library.IsFavorite(current);if(miniHeartGlyph!=null){miniHeartGlyph.Filled=favorite;miniHeartGlyph.Foreground=B(favorite?"Accent":"Fg");}else heart.Content=favorite?"♥":"♡";heart.IsEnabled=current!=null;heart.Foreground=B(favorite?"Accent":"Fg");}
-        if(downloadButton!=null)downloadButton.IsEnabled=current!=null&&!current.Local&&Providers.SupportsDownload(current.Source)&&!pendingIds.Contains(current.Id);
+        if(downloadButton!=null){downloadButton.IsEnabled=current!=null&&!current.Local&&Providers.SupportsDownload(current.Source)&&!pendingIds.Contains(current.Id);if(current!=null&&pendingIds.Contains(current.Id))downloadButton.ToolTip=activeDownloads.TryGetValue(current.Id,out var job)&&job.Percent>=0?"Скачивание: "+job.Percent+"%":"В очереди / подключение";else downloadButton.ToolTip="Скачать";}
         if(seek!=null){updating=true;seek.IsEnabled=audio.Player.IsSeekable;if(!seek.IsMouseCaptureWithin)seek.Value=Math.Clamp((double)audio.Player.Position*1000,0,1000);updating=false;}
         if(time!=null)time.Text=current?.Source==Radio.Source?"Эфир":mini?Time(audio.Player.Time):Time(audio.Player.Time)+" / "+Time(audio.Player.Length);
         var title=current==null?"Sonora":("Sonora · "+current.Title)[..Math.Min(63,("Sonora · "+current.Title).Length)];if(trayTitle!=title){tray.Text=title;trayTitle=title;}
@@ -880,7 +889,7 @@ public sealed class MainWindow:Window
     }
     private void ToggleTopmost()
     {
-        Topmost=!Topmost;if(mini)library.MiniTopmost=Topmost;else library.MainTopmost=Topmost;
+        Topmost=!Topmost;library.MiniLayoutRevision=1;if(mini)library.MiniTopmost=Topmost;else library.MainTopmost=Topmost;
         if(topmostButton!=null){topmostButton.Background=Topmost?B("Hover"):Brushes.Transparent;topmostButton.Foreground=B(Topmost?"Accent":"Fg");}
         Persist();
     }
@@ -950,7 +959,7 @@ public sealed class MainWindow:Window
         var mode=new ComboBox{ItemsSource=new[]{"Главное окно","В трей","Мини-плеер"},SelectedIndex=library.StartMode=="tray"?1:library.StartMode=="mini"?2:0,Margin=new Thickness(0,6,0,12)};s.Children.Add(mode);
         s.Children.Add(Label("Масштаб основного окна",15,false,true));
         var scales=new[]{90,100,110,125};var scaleChoice=new ComboBox{ItemsSource=scales.Select(x=>x+"%").ToArray(),SelectedIndex=Math.Max(0,Array.IndexOf(scales,library.UiScale)),Margin=new Thickness(0,5,0,10)};s.Children.Add(scaleChoice);
-        var hideMini=new CheckBox{Content="Скрывать дополнительные кнопки мини-плеера",Foreground=B("Fg"),IsChecked=library.HideMiniActions,Margin=new Thickness(0,4,0,8)};s.Children.Add(hideMini);
+        
         var compact=new CheckBox{Content="Компактные строки каталога",Foreground=B("Fg"),IsChecked=library.CompactRows,Margin=new Thickness(0,4,0,10)};s.Children.Add(compact);
         s.Children.Add(Label("Одновременные загрузки",15,false,true));var parallel=new ComboBox{ItemsSource=new[]{1,2,3},SelectedIndex=Math.Clamp(library.ParallelDownloads,1,3)-1,Margin=new Thickness(0,5,0,10)};s.Children.Add(parallel);
         var startup=new CheckBox{Content="Запускать вместе с Windows",Foreground=B("Fg"),IsChecked=StartupEnabled(),Margin=new Thickness(0,4,0,10)};s.Children.Add(startup);
@@ -959,7 +968,7 @@ public sealed class MainWindow:Window
             var nextGain=new[]{"track","album","none"}[Math.Max(0,gain.SelectedIndex)];
             var restart=library.ReplayGain!=nextGain||library.OutputDevice!=nextDevice&&nextDevice.Length==0;
             library.OutputDevice=nextDevice;library.ReplayGain=nextGain;library.SystemTheme=theme.SelectedIndex==0;library.Light=theme.SelectedIndex==1;
-            library.StartMode=new[]{"window","tray","mini"}[Math.Max(0,mode.SelectedIndex)];library.CompactRows=compact.IsChecked==true;library.UiScale=scales[Math.Max(0,scaleChoice.SelectedIndex)];library.HideMiniActions=hideMini.IsChecked==true;library.ParallelDownloads=Math.Max(0,parallel.SelectedIndex)+1;PumpDownloads();
+            library.StartMode=new[]{"window","tray","mini"}[Math.Max(0,mode.SelectedIndex)];library.CompactRows=compact.IsChecked==true;library.UiScale=scales[Math.Max(0,scaleChoice.SelectedIndex)];library.ParallelDownloads=Math.Max(0,parallel.SelectedIndex)+1;PumpDownloads();
             if(nextDevice.Length>0)audio.SetDevice(nextDevice);
             try{SetStartup(startup.IsChecked==true);}catch(Exception e){SetStatus("Не удалось изменить автозапуск: "+SafeError(e));}
             RememberScroll();Persist();w.Close();SetTheme();Build();if(restart)SetStatus("Настройки звука вступят в силу после перезапуска Sonora");
@@ -1038,12 +1047,12 @@ public sealed class MainWindow:Window
     {
         if(exiting)return;Microsoft.Win32.SystemEvents.UserPreferenceChanged-=SystemThemeChanged;
         RememberMiniPosition();if(current!=null){library.LastTrack=current;library.LastQueue=queue.ToList();library.LastPosition=Math.Max(0,audio.Player.Time>0?audio.Player.Time:lastKnownPosition>0?lastKnownPosition:resumePosition);}
-        exiting=true;timer.Stop();volumeSaveTimer.Stop();downloadUiTimer.Stop();importCancel?.Cancel();reconnect?.Cancel();catalogCancel?.Cancel();playCancel?.Cancel();var downloads=activeDownloads.Values.Select(j=>j.Work).ToArray();CancelDownloads();
+        exiting=true;timer.Stop();miniHoverTimer.Stop();volumeSaveTimer.Stop();downloadUiTimer.Stop();importCancel?.Cancel();reconnect?.Cancel();catalogCancel?.Cancel();playCancel?.Cancel();var downloads=activeDownloads.Values.Select(j=>j.Work).ToArray();CancelDownloads();
         var h=new System.Windows.Interop.WindowInteropHelper(this).Handle;foreach(var id in registeredKeys)UnregisterHotKey(h,id);registeredKeys.Clear();hotkeySource?.RemoveHook(HotkeyMessage);
         Persist();try{mediaControls?.Dispose();}catch(System.Runtime.InteropServices.COMException){}mediaControls=null;tray.Visible=false;tray.Dispose();trayIcon?.Dispose();Hide();
         await Task.WhenAll(downloads);
         await playbackGate.WaitAsync();
-        try{audio.Dispose();playCancel?.Dispose();providers.Dispose();}
+        try{await Task.Run(audio.Dispose);playCancel?.Dispose();providers.Dispose();}
         finally{playbackGate.Release();Close();Application.Current.Shutdown();}
     }
 }
