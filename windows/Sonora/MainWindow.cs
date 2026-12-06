@@ -108,7 +108,7 @@ public sealed class MainWindow:Window
         library.MiniLayoutRevision=1;
         audio=new Playback(test:smokeTest,replayGain:library.ReplayGain){CrossfadeMilliseconds=Math.Clamp(library.CrossfadeMs,0,5000),FadeInMilliseconds=Math.Clamp(library.FadeInMs,0,3000),FadeOutMilliseconds=Math.Clamp(library.FadeOutMs,0,3000)};
         current=library.LastTrack;resumePosition=Math.Max(0,library.LastPosition);if(current!=null){queue=library.LastQueue.ToList();if(!queue.Any(t=>t.Id==current.Id))queue.Insert(0,current);}
-        Title="Sonora v0.2.5";Width=mainWidth;Height=mainHeight;MinWidth=720;MinHeight=450;
+        Title="Sonora v0.2.6";Width=mainWidth;Height=mainHeight;MinWidth=720;MinHeight=450;
         WindowStartupLocation=WindowStartupLocation.CenterScreen;WindowStyle=WindowStyle.None;
         WindowChrome.SetWindowChrome(this,new WindowChrome{CaptionHeight=0,ResizeBorderThickness=new Thickness(6),CornerRadius=new CornerRadius(12),GlassFrameThickness=new Thickness(0)});
         UseLayoutRounding=true;SnapsToDevicePixels=true;Topmost=library.MainTopmost;
@@ -133,7 +133,7 @@ public sealed class MainWindow:Window
         downloadUiTimer.Tick+=(_,_)=>{downloadUiTimer.Stop();if(!exiting)RefreshDownloadProgress();};
         miniHoverTimer.Tick+=(_,_)=>{miniHoverTimer.Stop();if(!exiting&&mini&&IsMouseOver&&miniInfo!=null&&Content is FrameworkElement card&&card.ContextMenu?.IsOpen!=true){miniInfo.IsOpen=true;UpdateMiniInfo();}};
         IsVisibleChanged+=(_,_)=>{if(IsVisible){timer.Start();UpdatePlayer();if(IsLoaded&&!mini&&activeCatalog==null&&!smokeTest&&!initialCatalogStarted){initialCatalogStarted=true;_=LoadCatalog(false);}}else{timer.Stop();miniHoverTimer.Stop();if(miniInfo!=null)miniInfo.IsOpen=false;RefreshSpectrum();}};
-        if(!smokeTest)Loaded+=async (_,_)=>{if(library.StartMode=="tray")Hide();else if(library.StartMode=="mini"&&!mini)ToggleMini();else{await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);if(!exiting&&activeCatalog==null&&!initialCatalogStarted){initialCatalogStarted=true;await LoadCatalog(false);}}};
+        if(!smokeTest)Loaded+=async (_,_)=>{if(library.StartMode=="tray")Hide();else if(library.StartMode=="mini"&&!mini)ToggleMini();else{await System.Windows.Threading.Dispatcher.Yield(DispatcherPriority.ApplicationIdle);if(!exiting&&activeCatalog==null&&!initialCatalogStarted){initialCatalogStarted=true;await LoadCatalog(false);}}};
         Closing+=(_,e)=>{if(!exiting){e.Cancel=true;if(mini){RememberMiniPosition();Hide();}else Exit();}};
         StateChanged+=(_,_)=>{if(WindowState==WindowState.Minimized){WindowState=WindowState.Normal;if(!mini)ToggleMini();else Hide();}};
         PreviewKeyDown+=(_,e)=>{if(e.Key==Key.MediaPlayPause){TogglePlay();e.Handled=true;return;}if(e.Key==Key.MediaNextTrack){Next(1);e.Handled=true;return;}if(e.Key==Key.MediaPreviousTrack){Next(-1);e.Handled=true;return;}if(e.Key==Key.Space&&Keyboard.FocusedElement is not TextBox&&Keyboard.FocusedElement is not Button&&Keyboard.FocusedElement is not ComboBox){TogglePlay();e.Handled=true;}};
@@ -216,7 +216,7 @@ public sealed class MainWindow:Window
         g.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star)});g.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});
         var brand=Horizontal();var logo=new Border{Width=26,Height=26,CornerRadius=new CornerRadius(7),Background=B("Accent"),Child=new LucideGlyph{Icon="music",Width=22,Height=22,Foreground=B("AccentInk"),HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center}};
         brand.Children.Add(logo);var text=Label(compact?"Sonora":"Sonora",compact?14:17,false,true);text.Margin=new Thickness(10,0,0,0);brand.Children.Add(text);
-        if(!compact){var version=Label("v0.2.5",11,true);version.Margin=new Thickness(12,3,0,0);brand.Children.Add(version);}
+        if(!compact){var version=Label("v0.2.6",11,true);version.Margin=new Thickness(12,3,0,0);brand.Children.Add(version);}
 
         Add(g,brand,0);
         var buttons=Horizontal();
@@ -348,7 +348,7 @@ public sealed class MainWindow:Window
         card.ContextMenu=MiniContextMenu();
         var detail=new Grid{Width=Math.Max(260,Width-20)};detail.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(62)});detail.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star)});
         miniInfoCover=new CoverView{Width=38,Height=38,VerticalAlignment=VerticalAlignment.Center};Add(detail,miniInfoCover,0);
-        var labels=new StackPanel{VerticalAlignment=VerticalAlignment.Center};miniInfoTitle=Label("",13,false,true);miniInfoTitle.TextWrapping=TextWrapping.Wrap;miniInfoArtist=Label("",11,true);miniInfoArtist.TextWrapping=TextWrapping.Wrap;labels.Children.Add(miniInfoTitle);labels.Children.Add(miniInfoArtist);
+        var labels=new StackPanel{VerticalAlignment=VerticalAlignment.Center};miniInfoTitle=Label("",13,false,true);miniInfoTitle.TextTrimming=TextTrimming.CharacterEllipsis;miniInfoArtist=Label("",11,true);miniInfoArtist.TextTrimming=TextTrimming.CharacterEllipsis;labels.Children.Add(miniInfoTitle);labels.Children.Add(miniInfoArtist);
         if(library.MiniSpectrum){miniSpectrum=new SpectrumView{Height=15,Margin=new Thickness(0,2,0,0)};labels.Children.Add(miniSpectrum);}Add(detail,labels,0,1);
         miniInfo=new ToolTip{Content=Card(detail,6,4),Background=Brushes.Transparent,BorderThickness=new Thickness(0),Padding=new Thickness(0),Placement=PlacementMode.Top,PlacementTarget=card};
         miniInfo.Opened+=(_,_)=>{UpdateMiniInfo();RefreshSpectrum();};
