@@ -6,12 +6,16 @@
     <UseWindowsForms>true</UseWindowsForms>
     <ImplicitUsings>disable</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <Version>0.1.6</Version>
+    <Version>0.1.7</Version>
     <AssemblyName>Sonora</AssemblyName>
     <RootNamespace>Sonora</RootNamespace>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <StartupObject>Sonora.Program</StartupObject>
     <PublishTrimmed>false</PublishTrimmed>
+    <SelfContained>false</SelfContained>
+    <SatelliteResourceLanguages>ru;uk</SatelliteResourceLanguages>
+    <DebugType>none</DebugType>
+    <DebugSymbols>false</DebugSymbols>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="LibVLCSharp" Version="3.10.2" />
