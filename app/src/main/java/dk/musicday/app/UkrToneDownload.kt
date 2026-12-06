@@ -22,14 +22,19 @@ internal object UkrToneDownload {
   var file:File?=null
   try{
    network(c,wifiOnly)
-   Library.of(c).dao().track("download:"+t.id)?.takeIf{it.local}?.let{return android.net.Uri.parse(it.uri)}
+   Library.of(c).dao().track("download:"+t.id)?.takeIf{it.local&&readableOffline(c,it)}?.let{return android.net.Uri.parse(it.uri)}
    val dir=File(c.filesDir,"provider-audio")
    if(!dir.exists()&&!dir.mkdirs())throw IOException("Не удалось создать папку")
    val output=File(dir,UUID.randomUUID().toString()+".mp3")
    file=output
-   val bytes=output.outputStream().use{out->
+   fun transfer()=output.outputStream().use{out->
     if(t.source=="Зайцев.NET")ZaycevPublicAudio.copyDownload(t,out){network(c,wifiOnly)}
     else UkrToneCatalog.copyDownload(t,out){network(c,wifiOnly)}
+   }
+   val bytes=try{transfer()}catch(e:java.io.InterruptedIOException){
+    if(t.source!="Зайцев.NET"||Thread.currentThread().isInterrupted)throw e
+    // Restart from byte zero with a fresh download grant; never append a partial file.
+    output.delete();network(c,wifiOnly);Thread.sleep(1000L);transfer()
    }
    val uri=FileProvider.getUriForFile(c,c.packageName+".provider.audio",output)
    val saved=Downloads.storeVerified(c,t,uri,"audio/mpeg",bytes,publishMp3File=true)?:throw IOException("Не удалось проверить аудиофайл")
