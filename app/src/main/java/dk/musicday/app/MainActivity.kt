@@ -116,21 +116,13 @@ class MainActivity:AppCompatActivity(){
  private val playerListener=object:Player.Listener{
   override fun onEvents(player:Player,events:Player.Events){if(visible)updatePlayer()}
   override fun onPlayerError(error:PlaybackException){
+   // PlaybackService owns retries and queue navigation. Keep technical
+   // diagnostics for the explicit source details screen, never a popup.
    val http=generateSequence<Throwable>(error){it.cause}.filterIsInstance<androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException>().firstOrNull()
    val providerError=generateSequence<Throwable>(error){it.cause}.filterIsInstance<CatalogHttp>().firstOrNull()
-   val code=http?.responseCode?:providerError?.code
-   val message=when(code?:0){
-    401,403->"Источник не разрешил воспроизведение"
-    404,410->"Трек больше недоступен"
-    429->"Слишком много запросов. Попробуйте позже"
-    in 500..599->"Сервер аудио временно недоступен"
-    else->if(error.errorCode==PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED)"Формат аудио не поддерживается" else "Не удалось воспроизвести трек"
-   }
-   if(visible){
-    playbackDiagnostic=code?.let{"Код ответа: "+it}?:error.errorCodeName
-    toast(message);updatePlayer()
-    if(code in setOf(404,410,429,500,502,503,504))offerAlternative(controller?:return)
-   }
+   playbackDiagnostic=(http?.responseCode?:providerError?.code)?.let{"Код ответа: "+it}?:error.errorCodeName
+   if(visible)updatePlayer()
+
   }
  }
  private val progress=object:Runnable{override fun run(){if(!visible)return;updatePosition();if(controller?.isPlaying==true)ui.postDelayed(this,1000)}}
