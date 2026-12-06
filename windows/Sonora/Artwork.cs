@@ -49,7 +49,8 @@ internal static class Artwork
     internal static async Task<BitmapSource?> Local(string? path,int size)
     {
         if(string.IsNullOrWhiteSpace(path))return null;
-        return await Task.Run(()=>{
+        await Slots.WaitAsync().ConfigureAwait(false);
+        try{return await Task.Run(()=>{
             try{
                 if(!File.Exists(path))return null;
                 using var file=TagLib.File.Create(path);
@@ -63,7 +64,8 @@ internal static class Artwork
                 if(frame.PixelWidth>=frame.PixelHeight)bitmap.DecodePixelWidth=size;else bitmap.DecodePixelHeight=size;
                 bitmap.StreamSource=data;bitmap.EndInit();bitmap.Freeze();return bitmap;
             }catch(Exception e)when(e is IOException or UnauthorizedAccessException or TagLib.CorruptFileException or TagLib.UnsupportedFormatException or ArgumentException or NotSupportedException or InvalidOperationException or FormatException or System.Runtime.InteropServices.COMException){return null;}
-        }).ConfigureAwait(false);
+        }).ConfigureAwait(false);}
+        finally{Slots.Release();}
     }
     private static async Task<BitmapSource?> Fetch(string url,int size)
     {
