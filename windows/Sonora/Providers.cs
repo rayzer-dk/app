@@ -242,7 +242,8 @@ public sealed class Providers : IDisposable
         return (!attachment||file)&&types.All(mime=>mime is "audio/mpeg" or "audio/mp3" or "audio/x-mp3" or "application/octet-stream"||file&&(mime is "" or "application/force-download" or "application/download" or "application/x-download" or "audio/mpeg3"));
     }
     public static bool Mp3(byte[] a)=>a.Length>=10&&a[0]==73&&a[1]==68&&a[2]==51||a.Length>=4&&a[0]==255&&(a[1]&224)==224&&(a[1]&24)!=8&&(a[1]&6)==2&&(a[2]>>4) is >0 and <15&&(a[2]&12)!=12;
-    public async Task<string> Download(Track t,string folder,IProgress<double> progress,CancellationToken ct)
+    public Task<string> Download(Track t,string folder,IProgress<double> progress,CancellationToken ct)=>Task.Run(()=>DownloadCore(t,folder,progress,ct),ct);
+    private async Task<string> DownloadCore(Track t,string folder,IProgress<double> progress,CancellationToken ct)
     {
         using var limit=CancellationTokenSource.CreateLinkedTokenSource(ct);limit.CancelAfter(TimeSpan.FromMinutes(3));ct=limit.Token;
         if(t.Source==Radio.Source)throw new IOException("Скачивание радиопотока не предусмотрено");
@@ -269,8 +270,8 @@ public sealed class Providers : IDisposable
                 while(n<head.Length){var k=await input.ReadAsync(head.AsMemory(n),ct);if(k==0)break;n+=k;}
                 if(!Mp3(head[..n]))throw new IOException("Ответ не является MP3");
                 await output.WriteAsync(head.AsMemory(0,n),ct);long total=n;
-                var buf=new byte[65536];
-                while(true){n=await input.ReadAsync(buf,ct);if(n==0)break;total+=n;if(total>MaxFile)throw new IOException("Файл слишком большой");await output.WriteAsync(buf.AsMemory(0,n),ct);if(length>0)progress.Report(100.0*total/length.Value);}
+                var buf=new byte[65536];var last=-1;
+                while(true){n=await input.ReadAsync(buf,ct);if(n==0)break;total+=n;if(total>MaxFile)throw new IOException("Файл слишком большой");await output.WriteAsync(buf.AsMemory(0,n),ct);if(length>0){var percent=(int)(100L*total/length.Value);if(percent!=last){last=percent;progress.Report(percent);}}}
                 if(length.HasValue&&total!=length.Value)throw new IOException("Файл получен не полностью");
             }
             File.Move(tmp,target);return target;
