@@ -1,5 +1,6 @@
 package dk.musicday.app
 
+import android.content.Context
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
@@ -21,13 +22,11 @@ internal object EasyAppsCatalog {
  private const val BASIS="easyapps-json-v1"
  private const val MAX=1_000_000L
  private val client=OkHttpClient.Builder()
-  .connectTimeout(12,TimeUnit.SECONDS).readTimeout(12,TimeUnit.SECONDS)
-  .callTimeout(25,TimeUnit.SECONDS).followRedirects(false).followSslRedirects(false).build()
- private data class Cached(val at:Long,val rows:List<Track>)
- private val cache=object:LinkedHashMap<String,Cached>(16,0.75f,true){
-  override fun removeEldestEntry(eldest:MutableMap.MutableEntry<String,Cached>?)=size>16
- }
- private val cooldown=mutableMapOf<String,Pair<Long,String>>()
+  .connectTimeout(8,TimeUnit.SECONDS).readTimeout(10,TimeUnit.SECONDS)
+  .callTimeout(18,TimeUnit.SECONDS).followRedirects(false).followSslRedirects(false).build()
+ private data class Cooldown(val until:Long,val error:IOException,val staleAllowed:Boolean)
+ private data class Fetch(val rows:List<Track>,val stale:Boolean=false)
+ private val cooldown=mutableMapOf<String,Cooldown>()
  private val stateLock=Any()
  private val russianRequest=java.util.concurrent.locks.ReentrantLock()
  private val ukrainianRequest=java.util.concurrent.locks.ReentrantLock()
@@ -93,7 +92,7 @@ internal object EasyAppsCatalog {
     else->publicFile(stream)?.toString().orEmpty()
    }
    Track("easyapps:$language:$id",title,artist,stream,SOURCE,artwork=image(o.text("image")),
-    sourcePage=BASE,downloadUrl=download,durationLabel=o.text("duration").take(16),playbackBasis=BASIS)
+    sourcePage=BASE,downloadUrl=download,durationLabel=o.text("duration").take(16),playbackBasis=BASIS,album=o.text("album").take(300))
   }.distinctBy{it.id}
  }
  internal fun decodeResponse(raw:String,mime:String,language:String):List<Track>{
@@ -110,47 +109,55 @@ internal object EasyAppsCatalog {
   return rows
  }
  // Serialize requests to the same catalogue without blocking the other language.
- private fun fetch(language:String,mode:String,page:Int,query:String,force:Boolean):List<Track>{
+ private fun fetch(context:Context,language:String,mode:String,page:Int,query:String,force:Boolean):Fetch{
   val lock=if(language=="uk")ukrainianRequest else russianRequest
   lock.lockInterruptibly()
   try{
    val url=requestUrl(language,mode,page,query)
-   val key=url.toString();val now=System.currentTimeMillis()
-   synchronized(stateLock){
-    val previous=cache[key]
-    if(!force&&previous!=null&&now-previous.at<300000)return previous.rows
-    val wait=cooldown[language]
-    if(wait!=null&&now<wait.first)throw IOException(wait.second)
+   val key="easyapps-v1|"+url.toString();val now=System.currentTimeMillis()
+   val previous=Catalog.easyCached(context,key)
+   if(!force&&previous!=null&&now-previous.first<300000)return Fetch(previous.second)
+   fun stale(error:IOException,allowed:Boolean):Fetch{
+    if(allowed&&previous!=null&&previous.second.isNotEmpty())return Fetch(previous.second,true)
+    throw error
    }
+   val wait=synchronized(stateLock){cooldown[language]}
+   if(wait!=null&&now<wait.until&&(!force||!wait.staleAllowed))return stale(wait.error,wait.staleAllowed)
    val request=Request.Builder().url(url).header("Accept","application/json")
     .header("User-Agent","MusicDay/0.3.8 (Android)").build()
+   fun once():List<Track> = client.newCall(request).execute().use{r->
+    if(!r.isSuccessful)throw CatalogHttp(r.code,AudiusNetwork.retryAfter(r.header("Retry-After")))
+    val b=r.body?:throw IOException("Пустой ответ Easy Apps")
+    val type=b.contentType()
+    val input=b.source()
+    if(input.request(MAX+1))throw IOException("Слишком большой ответ Easy Apps")
+    decodeResponse(input.readString(type?.charset(Charsets.UTF_8)?:Charsets.UTF_8),type?.toString().orEmpty(),language)
+   }
    try{
-    return client.newCall(request).execute().use{r->
-     if(!r.isSuccessful)throw CatalogHttp(r.code,AudiusNetwork.retryAfter(r.header("Retry-After")))
-     val b=r.body?:throw IOException("Пустой ответ Easy Apps")
-     val type=b.contentType()
-     val input=b.source()
-     if(input.request(MAX+1))throw IOException("Слишком большой ответ Easy Apps")
-     val rows=decodeResponse(input.readString(type?.charset(Charsets.UTF_8)?:Charsets.UTF_8),type?.toString().orEmpty(),language)
-     synchronized(stateLock){cache[key]=Cached(System.currentTimeMillis(),rows);cooldown.remove(language)}
-     rows
+    val rows=try{once()}catch(e:IOException){
+     if(Thread.currentThread().isInterrupted||!DownloadRetry.temporary(e))throw e
+     Thread.sleep(1000L);once()
     }
-   }catch(e:Exception){
-    // Switching tabs should never put the other request into a network cooldown.
-    if(e is InterruptedException||Thread.currentThread().isInterrupted)throw e
-    val delay=maxOf(if(e is CatalogHttp&&e.code==429)15*60_000L else 60_000L,(e as? CatalogHttp)?.retryAfterMs?:0L)
-    synchronized(stateLock){cooldown[language]=(System.currentTimeMillis()+delay) to Catalog.describe(e)}
-    throw e
+    Catalog.saveEasyCached(context,key,rows)
+    synchronized(stateLock){cooldown.remove(language)}
+    return Fetch(rows)
+   }catch(e:IOException){
+    if(Thread.currentThread().isInterrupted)throw e
+    val temporary=DownloadRetry.temporary(e)
+    val delay=maxOf(if(e is CatalogHttp&&e.code==429)15*60_000L else if(temporary)15_000L else 60_000L,(e as? CatalogHttp)?.retryAfterMs?:0L)
+    synchronized(stateLock){cooldown[language]=Cooldown(System.currentTimeMillis()+delay,e,temporary)}
+    return stale(e,temporary)
    }
   }finally{lock.unlock()}
  }
- fun load(query:String,mode:String,cursor:String?,language:String,force:Boolean):CatalogResult{
+ fun load(context:Context,query:String,mode:String,cursor:String?,language:String,force:Boolean):CatalogResult{
   val page=Paging.page(cursor)
   val langs=when(MusicLanguage.normalize(language)){"uk"->listOf("uk");"ru"->listOf("ru");else->listOf("ru","uk")}
-  val rows=mutableListOf<Track>();val notes=mutableListOf<String>();var successes=0;var nonempty=false
+  val rows=mutableListOf<Track>();val notes=mutableListOf<String>();var successes=0;var nonempty=false;var stalePage=false
   for(lang in langs){
    try{
-    val raw=fetch(lang,mode,page,query,force);successes++;nonempty=nonempty||raw.isNotEmpty()
+    val result=fetch(context,lang,mode,page,query,force);val raw=result.rows;successes++;nonempty=nonempty||raw.isNotEmpty()
+    if(result.stale){stalePage=true;notes.add(lang.uppercase(java.util.Locale.ROOT)+": сохранённый каталог — временно нет связи")}
     val terms=query.trim().split(Regex("\\s+")).filter{it.isNotBlank()}
     val selected=if(lang=="uk"&&query.isNotBlank())raw.filter{t->terms.all{(t.artist+" "+t.title).contains(it,true)}}else raw
     rows.addAll(selected)
@@ -158,6 +165,6 @@ internal object EasyAppsCatalog {
   }
   if(successes==0)throw IOException("Easy Apps: "+notes.joinToString(" · "))
   if("uk" in langs&&query.isNotBlank())notes.add("UK: поиск по загруженной странице")
-  return CatalogResult(rows.distinctBy{it.id},notes.joinToString(" · "), "easyapps",if(nonempty&&page<100)(page+1).toString()else null)
+  return CatalogResult(rows.distinctBy{it.id},notes.joinToString(" · "), "easyapps",if(nonempty&&!stalePage&&page<100)(page+1).toString()else null)
  }
 }
