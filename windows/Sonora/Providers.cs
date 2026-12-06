@@ -49,7 +49,7 @@ public sealed class Providers : IDisposable
         {
             if(!Host(source,current,media)||(media&&!MediaRoute(source,current))||!seen.Add(current.AbsoluteUri))throw new IOException("Недопустимый адрес или перенаправление");
             using var req=new HttpRequestMessage(method??HttpMethod.Get,current);
-            req.Headers.UserAgent.ParseAdd("Sonora/0.1.3 (Windows)");
+            req.Headers.UserAgent.ParseAdd("Sonora/0.1.4 (Windows)");
             req.Headers.Accept.ParseAdd(media?"audio/mpeg, application/octet-stream, */*":current.AbsolutePath.Contains("/api/")?"application/json, text/plain":"text/html, application/json, */*");
             if(referer!=null)req.Headers.Referrer=referer;
             if(range)req.Headers.Range=new RangeHeaderValue(offset,null);
@@ -96,7 +96,7 @@ public sealed class Providers : IDisposable
             var uk=source.EndsWith("UA",StringComparison.Ordinal);
             var u=new Uri("https://labs.easyapps.kz/apps/z3/"+(uk?$"uk/popular/page/{page}":query.Length==0?$"data/popular?page={page}":$"data/searchTracks/{Uri.EscapeDataString(query)}/page/{page}"));
             var (json,_)=await GetText(source,u,ct);using var doc=JsonDocument.Parse(json);
-            return doc.RootElement.EnumerateArray().Take(500).Select(e=>new Track(source+":"+TextField(e,"id"),TextField(e,"title"),TextField(e,"singer"),source,u.AbsoluteUri,TextField(e,"duration"))).Where(t=>t.Title.Length>0&&t.Artist.Length>0&&(!uk||Matches(t,query))).DistinctBy(t=>t.Id).ToList();
+            return doc.RootElement.EnumerateArray().Take(500).Select(e=>new Track(source+":"+TextField(e,"id"),TextField(e,"title"),TextField(e,"singer"),source,u.AbsoluteUri,TextField(e,"duration"),ArtworkUrl:Artwork.Allowed(TextField(e,"image")))).Where(t=>t.Title.Length>0&&t.Artist.Length>0&&(!uk||Matches(t,query))).DistinctBy(t=>t.Id).ToList();
         }
         var url=source switch
         {
@@ -109,6 +109,10 @@ public sealed class Providers : IDisposable
         return Parse(source,html,actual).Where(t=>source=="Z3.FM"||Matches(t,query)).ToList();
     }
     private static bool Matches(Track t,string q)=>q.Split(' ',StringSplitOptions.RemoveEmptyEntries).All(x=>(t.Title+" "+t.Artist).Contains(x,StringComparison.CurrentCultureIgnoreCase));
+    private static string RowArtwork(HtmlNode row,Uri page)
+    {
+        return Nodes(row,".//img[@src or @data-src or @data-lazy-src]").SelectMany(n=>new[]{"data-src","data-lazy-src","src"}.Select(a=>Attr(n,a))).Where(a=>!string.IsNullOrWhiteSpace(a)).Select(a=>Uri.TryCreate(page,a,out var u)?Artwork.Allowed(u.AbsoluteUri):"").FirstOrDefault(a=>a.Length>0)??"";
+    }
     public static List<Track> Parse(string source,string html,Uri actual)
     {
         var doc=new HtmlDocument();doc.LoadHtml(html);var results=new List<Track>();
@@ -125,7 +129,7 @@ public sealed class Providers : IDisposable
                     var id=Nodes(row,".//*[@data-play]").Select(a=>Attr(a,"data-play")).Where(v=>Regex.IsMatch(v,@"^\d+$")).Distinct().SingleOrDefaultSafe();
                     if(id!=null)p=new Uri(actual,"/song/"+id);
                 }
-                if(p!=null&&title.Length>0&&artist.Length>0)results.Add(new Track(source+":"+p.AbsolutePath,title,artist,source,p.AbsoluteUri,Regex.Match(Text(row),@"\b\d{1,3}:[0-5]\d\b").Value));
+                if(p!=null&&title.Length>0&&artist.Length>0)results.Add(new Track(source+":"+p.AbsolutePath,title,artist,source,p.AbsoluteUri,Regex.Match(Text(row),@"\b\d{1,3}:[0-5]\d\b").Value,ArtworkUrl:RowArtwork(row,actual)));
             }
         }
         foreach(var a in Nodes(doc.DocumentNode,"//a[@href]").Take(5000))
@@ -145,7 +149,7 @@ public sealed class Providers : IDisposable
             }
             if(artist.Length==0)artist=Nodes(row,".//a[@href]").Where(x=>x!=a).Select(x=>(n:x,u:Link(actual,Attr(x,"href"),source))).Where(x=>x.u!=null&&!IsPage(source,x.u)).Select(x=>Text(x.n)).FirstOrDefault(x=>x.Length>0)??"";
             if(artist.Length==0||title.Length==0||artist==title)continue;
-            results.Add(new Track(source+":"+p.AbsolutePath,title,artist,source,p.AbsoluteUri,Regex.Match(Text(row),@"\b\d{1,3}:[0-5]\d\b").Value));
+            results.Add(new Track(source+":"+p.AbsolutePath,title,artist,source,p.AbsoluteUri,Regex.Match(Text(row),@"\b\d{1,3}:[0-5]\d\b").Value,ArtworkUrl:RowArtwork(row,actual)));
         }
         return results.DistinctBy(x=>x.Id).Take(200).ToList();
     }
