@@ -27,6 +27,7 @@ internal static class LiveTest
                     rows=await providers.Catalog(source,"",1,catalogLimit.Token,refresh:true);
                     if(rows.Count==0)throw new IOException("Empty catalog");
                     results.Add(source+" catalog PASS ("+rows.Count+")");
+                    results.Add(source+" catalog artwork URLs "+rows.Count(t=>!string.IsNullOrWhiteSpace(t.ArtworkUrl))+"/"+rows.Count);
                 }
                 catch(Exception e){results.Add(source+" catalog FAIL "+Describe(e));failed=true;File.WriteAllLines(report,results);continue;}
                 bool played=false,saved=false;
@@ -67,6 +68,23 @@ internal static class LiveTest
                                 if(player.Time>=500){saved=true;break;}
                                 if(player.State==VLCState.Error)break;
                                 await Task.Delay(150,limit.Token);
+                            }
+                            if(saved)
+                            {
+                                try{
+                                    using var tags=TagLib.File.Create(file);
+                                    var count=tags.Tag.Pictures.Length;
+                                    var cover=await Artwork.Local(file,96).ConfigureAwait(false);
+                                    if(count>0&&cover!=null)results.Add(source+" embedded artwork PASS ("+count+")");
+                                    else if(count>0){results.Add(source+" embedded artwork FAIL (unreadable image)");failed=true;}
+                                    else if(Artwork.Allowed(track.ArtworkUrl).Length>0){
+                                        var published=await Artwork.ForTag(track.ArtworkUrl,limit.Token).ConfigureAwait(false);
+                                        results.Add(source+(published!=null?" embedded artwork FAIL (available cover not stored)":" embedded artwork UNVERIFIED (cover URL unavailable)"));
+                                        if(published!=null)failed=true;
+                                    }else results.Add(source+" embedded artwork ABSENT (no verified cover in saved file)");
+                                    results.Add(source+" metadata "+(!string.IsNullOrWhiteSpace(tags.Tag.Title)&&tags.Tag.Performers.Length>0?"PASS":"FAIL"));
+                                    if(string.IsNullOrWhiteSpace(tags.Tag.Title)||tags.Tag.Performers.Length==0)failed=true;
+                                }catch(Exception e){results.Add(source+" embedded artwork check FAIL "+Describe(e));failed=true;}
                             }
                         }
                         catch(Exception e){results.Add(source+" download attempt "+Describe(e));}
