@@ -12,16 +12,16 @@ internal static class QueueNavigation
         if(queue.Count==0)return null;
         var index=-1;
         for(var i=0;i<queue.Count;i++)if(queue[i].Id==currentId){index=i;break;}
-        var candidates=new List<Track>();
+        var candidates=new List<Track>();var seen=new HashSet<string>();
         var step=direction<0?-1:1;
         var start=index<0?(step>0?-1:0):index;
         for(var i=1;i<=queue.Count;i++)
         {
             var t=queue[(start+step*i+queue.Count)%queue.Count];
-            if(!skipped.Contains(t.Id)&&!candidates.Any(x=>x.Id==t.Id))candidates.Add(t);
+            if(skipped.Contains(t.Id)||!seen.Add(t.Id))continue;
+            if(!shuffle)return t;candidates.Add(t);
         }
         if(candidates.Count==0)return null;
-        if(!shuffle)return candidates[0];
         var others=candidates.Where(x=>x.Id!=currentId).ToArray();
         return others.Length==0?candidates[0]:others[Random.Shared.Next(others.Length)];
     }
