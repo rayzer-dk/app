@@ -294,7 +294,7 @@ Rnnyp58XRStJ
         // Import only public song metadata from a user-saved page. The file
         // is never rendered or executed and contains no playback grants.
         return Parse("Z3.FM",html,new Uri("https://z3.fm/"))
-            .Where(t=>Uri.TryCreate(t.Page,UriKind.Absolute,out var page)&&IsPage("Z3.FM",page))
+            .Where(t=>Uri.TryCreate(t.Page,UriKind.Absolute,out var page)&&(IsPage("Z3.FM",page)||Z3CatalogPage(page)))
             .Where(t=>t.Title.Length<=300&&t.Artist.Length<=300).Take(200).ToList();
     }
     private static string Z3Label(HtmlNode n)
@@ -338,6 +338,8 @@ Rnnyp58XRStJ
             }
         }
     }
+    private static string Z3MetadataId(string title,string artist)=>"Z3.FM:metadata:"+Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(Norm(artist)+"\u001f"+Norm(title))));
+    private static bool Z3CatalogPage(Uri u)=>Host("Z3.FM",u)&&(u.AbsolutePath.TrimEnd('/') is "" or "/new" or "/mp3/search")&&u.Query.TrimStart('?').Split('&',StringSplitOptions.RemoveEmptyEntries).All(x=>new[]{"keywords","page","sort"}.Contains(x.Split('=')[0]));
     private static IEnumerable<Track> Z3ArtworkRows(HtmlNode root,Uri actual)
     {
         foreach(var img in Nodes(root,"//img[@alt]").Take(1000)){
@@ -350,8 +352,10 @@ Rnnyp58XRStJ
                 var text=Text(row);if(!Visible(row)||text.Length>1000||!text.Contains(artist,StringComparison.OrdinalIgnoreCase)||!text.Contains(title,StringComparison.OrdinalIgnoreCase))continue;
                 var times=Regex.Matches(text,@"\b\d{1,3}:[0-5]\d\b");if(times.Count!=1)continue;
                 var pages=Nodes(row,".//a[@href]").Select(a=>Link(actual,Attr(a,"href"),"Z3.FM")).OfType<Uri>().Where(u=>IsPage("Z3.FM",u)).GroupBy(u=>u.AbsolutePath.TrimEnd('/')).Select(g=>g.First()).ToArray();
-                if(pages.Length!=1)continue;
-                var page=pages[0];yield return new Track("Z3.FM:"+page.AbsolutePath.TrimEnd('/'),Z3CleanTitle(title,artist),artist,"Z3.FM",page.AbsoluteUri,times[0].Value,ArtworkUrl:RowArtwork(row,actual));break;
+                if(pages.Length>1)continue;
+                title=Z3CleanTitle(title,artist);
+                var page=pages.Length==1?pages[0]:Z3CatalogAddress(artist+" "+title);
+                yield return new Track(pages.Length==1?"Z3.FM:"+page.AbsolutePath.TrimEnd('/'):Z3MetadataId(title,artist),title,artist,"Z3.FM",page.AbsoluteUri,times[0].Value,ArtworkUrl:RowArtwork(row,actual));break;
             }
         }
     }
@@ -407,7 +411,13 @@ Rnnyp58XRStJ
                 if(p!=null&&title.Length>0&&artist.Length>0)results.Add(new Track(source+":"+p.AbsolutePath.TrimEnd('/'),Z3CleanTitle(title,artist),artist,source,p.AbsoluteUri,Regex.Match(Text(row),@"\b\d{1,3}:[0-5]\d\b").Value,ArtworkUrl:RowArtwork(row,actual)));
             }
         }
-        if(source=="Z3.FM")return results.Concat(Z3PublicRows(doc.DocumentNode,actual)).Concat(Z3ArtworkRows(doc.DocumentNode,actual)).GroupBy(t=>t.Id).Select(g=>g.OrderByDescending(t=>t.ArtworkUrl.Length>0).First()).Take(200).ToList();
+        if(source=="Z3.FM")return results.Concat(Z3PublicRows(doc.DocumentNode,actual)).Concat(Z3ArtworkRows(doc.DocumentNode,actual))
+            .GroupBy(t=>Z3MetadataId(t.Title,t.Artist)).Select(group=>{
+                var exact=group.Where(t=>Uri.TryCreate(t.Page,UriKind.Absolute,out var p)&&IsPage(source,p)).GroupBy(t=>new Uri(t.Page).AbsolutePath.TrimEnd('/')).ToArray();
+                var best=group.OrderByDescending(t=>t.ArtworkUrl.Length>0).First();
+                if(exact.Length==1){var chosen=exact[0].OrderByDescending(t=>t.ArtworkUrl.Length>0).First();return chosen.ArtworkUrl.Length>0?chosen:chosen with{ArtworkUrl=best.ArtworkUrl};}
+                return best with{Id=Z3MetadataId(best.Title,best.Artist),Page=Z3CatalogAddress(best.Artist+" "+best.Title).AbsoluteUri};
+            }).Take(200).ToList();
         foreach(var a in Nodes(doc.DocumentNode,"//a[@href]").Take(5000))
         {
             var p=Link(actual,Attr(a,"href"),source);if(p==null||!IsPage(source,p))continue;
@@ -504,6 +514,13 @@ Rnnyp58XRStJ
     private static HttpClient NewZ3DownloadSession()=>new(new SocketsHttpHandler{
         AllowAutoRedirect=false,ConnectTimeout=TimeSpan.FromSeconds(6),UseCookies=true,CookieContainer=new CookieContainer(64,32,4096),AutomaticDecompression=DecompressionMethods.None
     }){Timeout=Timeout.InfiniteTimeSpan};
+    internal static Track? Z3ExactTrack(Track t,IEnumerable<Track> rows)
+    {
+        if(t.Source!="Z3.FM"||Norm(t.Artist).Length==0||Norm(t.Title).Length==0)return null;
+        var matches=rows.Where(r=>r.Source=="Z3.FM"&&Same(t,r.Artist,r.Title)&&Uri.TryCreate(r.Page,UriKind.Absolute,out var u)&&IsPage("Z3.FM",u))
+            .GroupBy(r=>new Uri(r.Page).AbsolutePath.TrimEnd('/')).ToArray();
+        return matches.Length==1?matches[0].First():null;
+    }
     private async Task<Uri> Resolve(Track t,bool download,CancellationToken ct,HttpClient? siteSession=null)
     {
         if(!Uri.TryCreate(t.Page,UriKind.Absolute,out var page)||!Host(t.Source,page))throw new IOException("Некорректная запись");
@@ -521,6 +538,11 @@ Rnnyp58XRStJ
                 else if(!Uri.TryCreate(raw,UriKind.Absolute,out var f)||f.Host!="labs.easyapps.kz"||!Regex.IsMatch(f.AbsolutePath,@"^/apps/z3/(uk/stream\.php|data/[^/]+\.mp3)$")||!Regex.IsMatch(f.Query,@"^\?u=[^&]+$"))throw new IOException("Нет подтверждённого файла для скачивания");
             }else if(FalseField(e,"playbackAllowed"))throw new IOException("Воспроизведение не разрешено");
             return Uri.TryCreate(raw,UriKind.Absolute,out var u)&&MediaRoute(t.Source,u)?u:throw new IOException("Неизвестный аудиоадрес");
+        }
+        if(t.Source=="Z3.FM"&&!IsPage(t.Source,page)&&Z3CatalogPage(page)){
+            var rows=await Catalog("Z3.FM",t.Artist+" "+t.Title,1,ct).ConfigureAwait(false);
+            var match=Z3ExactTrack(t,rows)??throw new IOException("Z3.FM: не найдена однозначная страница композиции");
+            t=t with{Page=match.Page};page=new Uri(t.Page);
         }
         if(!IsPage(t.Source,page))throw new IOException("Неверная страница песни");
         if(t.Source=="Зайцев.NET")
