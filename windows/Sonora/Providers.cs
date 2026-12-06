@@ -16,6 +16,7 @@ namespace Sonora;
 public sealed class Providers : IDisposable
 {
     public static readonly string[] Names={"Z3.FM","Зайцев.NET","UKRtone","Easy Apps RU","Easy Apps UA","Музпортал",Radio.Source};
+    public const string AllSources="Общий поиск";
     private const int MaxText=2_000_000;
     private const long MaxFile=64L*1024*1024;
     private readonly HttpClient http=new(new SocketsHttpHandler{AllowAutoRedirect=false,ConnectTimeout=TimeSpan.FromSeconds(10),AutomaticDecompression=DecompressionMethods.None,UseCookies=false}){Timeout=Timeout.InfiniteTimeSpan};
@@ -50,7 +51,7 @@ public sealed class Providers : IDisposable
         {
             if(!Host(source,current,media)||(media&&!MediaRoute(source,current))||!seen.Add(current.AbsoluteUri))throw new IOException("Недопустимый адрес или перенаправление");
             using var req=new HttpRequestMessage(method??HttpMethod.Get,current);
-            req.Headers.UserAgent.ParseAdd("Sonora/0.1.7 (Windows)");
+            req.Headers.UserAgent.ParseAdd("Sonora/0.1.8 (Windows)");
             req.Headers.Accept.ParseAdd(media?"audio/mpeg, application/octet-stream, */*":current.AbsolutePath.StartsWith("/api/external/track/download/",StringComparison.Ordinal)?"text/plain":current.AbsolutePath.Contains("/api/")?"application/json":"text/html, application/json, */*");
             if(referer!=null)req.Headers.Referrer=referer;
             if(range)req.Headers.Range=new RangeHeaderValue(offset,null);
@@ -78,26 +79,39 @@ public sealed class Providers : IDisposable
     }
     private readonly object cacheLock=new();
     private readonly Dictionary<(string Source,string Query,int Page),(DateTime At,List<Track> Rows)> catalogCache=new();
-    public async Task<List<Track>> Catalog(string source,string query,int page,CancellationToken ct,bool refresh=false)
+    public async Task<List<Track>> Catalog(string source,string query,int page,CancellationToken ct,bool refresh=false,string country="",string language="",string genre="")
     {
-        var key=(source,query.Trim(),page);ct.ThrowIfCancellationRequested();
+        var key=(source,query.Trim()+(source==Radio.Source?"\u001f"+country+"\u001f"+language+"\u001f"+genre:""),page);ct.ThrowIfCancellationRequested();
         lock(cacheLock){if(!refresh&&catalogCache.TryGetValue(key,out var cached)&&DateTime.UtcNow-cached.At<TimeSpan.FromMinutes(3))return new(cached.Rows);}
-        var rows=await Task.Run(()=>FetchCatalog(source,key.Item2,page,ct),ct).ConfigureAwait(false);
+        var rows=await Task.Run(()=>FetchCatalog(source,query.Trim(),page,ct,country,language,genre),ct).ConfigureAwait(false);
         ct.ThrowIfCancellationRequested();
         lock(cacheLock){catalogCache[key]=(DateTime.UtcNow,new(rows));while(catalogCache.Count>24)catalogCache.Remove(catalogCache.MinBy(x=>x.Value.At).Key);}
         return rows;
     }
-    private async Task<List<Track>> FetchCatalog(string source,string query,int page,CancellationToken ct)
+    public async Task<(List<Track> Rows,int Failed)> SearchSelected(IEnumerable<string> selected,string query,int page,CancellationToken ct,bool refresh=false)
+    {
+        var sources=selected.Where(s=>Names.Contains(s)&&s!=Radio.Source).Distinct().ToArray();
+        using var slots=new SemaphoreSlim(3,3);
+        var tasks=sources.Select(async s=>{
+            await slots.WaitAsync(ct).ConfigureAwait(false);
+            try{return (Rows:await Catalog(s,query,page,ct,refresh).ConfigureAwait(false),Failed:0);}
+            catch(Exception e) when(!ct.IsCancellationRequested&&(e is IOException or HttpRequestException or JsonException or OperationCanceledException)){return (Rows:new List<Track>(),Failed:1);}
+            finally{slots.Release();}
+        }).ToArray();
+        var results=await Task.WhenAll(tasks).ConfigureAwait(false);
+        return (results.SelectMany(r=>r.Rows).DistinctBy(t=>t.Id).ToList(),results.Sum(r=>r.Failed));
+    }
+    private async Task<List<Track>> FetchCatalog(string source,string query,int page,CancellationToken ct,string country,string language,string genre)
     {
         if(page is <1 or >100)throw new IOException("Конец каталога");
         query=query.Trim();
-        if(source==Radio.Source)return await Radio.Catalog(query,page,ct);
+        if(source==Radio.Source)return await Radio.Catalog(query,page,ct,country,language,genre);
         if(source.StartsWith("Easy Apps",StringComparison.Ordinal))
         {
             var uk=source.EndsWith("UA",StringComparison.Ordinal);
             var u=new Uri("https://labs.easyapps.kz/apps/z3/"+(uk?$"uk/popular/page/{page}":query.Length==0?$"data/popular?page={page}":$"data/searchTracks/{Uri.EscapeDataString(query)}/page/{page}"));
             var (json,_)=await GetText(source,u,ct);using var doc=JsonDocument.Parse(json);
-            return doc.RootElement.EnumerateArray().Take(500).Select(e=>new Track(source+":"+TextField(e,"id"),TextField(e,"title"),TextField(e,"singer"),source,u.AbsoluteUri,TextField(e,"duration"),ArtworkUrl:Artwork.Allowed(TextField(e,"image")))).Where(t=>t.Title.Length>0&&t.Artist.Length>0&&(!uk||Matches(t,query))).DistinctBy(t=>t.Id).ToList();
+            return doc.RootElement.EnumerateArray().Take(500).Select(e=>new Track(source+":"+TextField(e,"id"),TextField(e,"title"),TextField(e,"singer"),source,u.AbsoluteUri,TextField(e,"duration"),ArtworkUrl:Artwork.Allowed(TextField(e,"image")),Album:TextField(e,"album"))).Where(t=>t.Title.Length>0&&t.Artist.Length>0&&(!uk||Matches(t,query))).DistinctBy(t=>t.Id).ToList();
         }
         var url=source switch
         {
@@ -110,7 +124,7 @@ public sealed class Providers : IDisposable
         var (html,actual)=await GetText(source,new Uri(url),ct);
         return Parse(source,html,actual).Where(t=>source=="Z3.FM"||Matches(t,query)).ToList();
     }
-    private static bool Matches(Track t,string q)=>q.Split(' ',StringSplitOptions.RemoveEmptyEntries).All(x=>(t.Title+" "+t.Artist).Contains(x,StringComparison.CurrentCultureIgnoreCase));
+    private static bool Matches(Track t,string q)=>q.Split(' ',StringSplitOptions.RemoveEmptyEntries).All(x=>(t.Title+" "+t.Artist+" "+t.Album).Contains(x,StringComparison.CurrentCultureIgnoreCase));
     private static string RowArtwork(HtmlNode row,Uri page)
     {
         return Nodes(row,".//img[@src or @data-src or @data-lazy-src]").SelectMany(n=>new[]{"data-src","data-lazy-src","src"}.Select(a=>Attr(n,a))).Where(a=>!string.IsNullOrWhiteSpace(a)).Select(a=>Uri.TryCreate(page,a,out var u)?Artwork.Allowed(u.AbsoluteUri):"").FirstOrDefault(a=>a.Length>0)??"";
@@ -153,6 +167,13 @@ public sealed class Providers : IDisposable
                 else foreach(var img in Nodes(row,".//img[@alt]")){pair=Regex.Split(Attr(img,"alt"),@"\s+[—–-]\s+");if(pair.Length==2){artist=pair[0];title=pair[1];break;}}
             }
             if(artist.Length==0)artist=Nodes(row,".//a[@href]").Where(x=>x!=a).Select(x=>(n:x,u:Link(actual,Attr(x,"href"),source))).Where(x=>x.u!=null&&!IsPage(source,x.u)).Select(x=>Text(x.n)).FirstOrDefault(x=>x.Length>0)??"";
+            if(source=="Музпортал"&&artist.Length==0&&title.Length>0)
+            {
+                var rest=Text(row);
+                if(rest.StartsWith(title,StringComparison.OrdinalIgnoreCase))rest=rest[title.Length..].Trim();
+                var timeMatch=Regex.Match(rest,@"\b\d{1,3}:[0-5]\d\b");
+                artist=Clean(timeMatch.Success?rest[..timeMatch.Index]:rest);
+            }
             if(artist.Length==0||title.Length==0||artist==title)continue;
             results.Add(new Track(source+":"+p.AbsolutePath,title,artist,source,p.AbsoluteUri,Regex.Match(Text(row),@"\b\d{1,3}:[0-5]\d\b").Value,ArtworkUrl:RowArtwork(row,actual)));
         }
