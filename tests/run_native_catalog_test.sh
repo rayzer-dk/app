@@ -49,7 +49,8 @@ run_check PlaybackRecoveryAcceptanceTest playback-recovery.txt 3
 run_check BackgroundCatalogQueueTest background-catalog-queue.txt 1
 run_check ResumeQueueTest resume-queue.txt 1
 run_check MusicLoudnessAudioProcessorTest music-loudness-processor.txt 2
-run_check LocalAudioFormatsTest local-audio-formats.txt 5
+run_check LocalAudioFormatsTest local-audio-formats.txt 13
+run_check ExternalAudioTest external-audio.txt 2
 run_check RemoteAudioAcceptanceTest remote-audio.txt 1
 run_check OpenCatalogDownloadTest#openverseCatalogFile openverse-download.txt 1
 run_check OpenCatalogDownloadTest#commonsCatalogFile commons-download.txt 1
