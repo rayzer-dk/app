@@ -261,7 +261,7 @@ class PlaybackService:MediaLibraryService(){
  }
  private val uiPrefs by lazy{getSharedPreferences("ui",MODE_PRIVATE)}
  private val replayGainListener=SharedPreferences.OnSharedPreferenceChangeListener{_,key->
-  if(key=="replay_gain"||key==null)updateReplayGain()
+  if(key=="replay_gain"||key=="commons_quiet_boost"||key==null)updateReplayGain()
   else if(key in setOf("track_fade","track_fade_in","track_fade_out"))updateFadeSchedule()
   else if(key=="resume_playback"){
    if(!uiPrefs.getBoolean("resume_playback",true)){handler.removeCallbacks(saveTick);lastResumeState=null;resumePrefs.edit().remove("queue").remove("last_id").remove("catalog_scope").remove("index").remove("position").apply()}
@@ -293,10 +293,11 @@ class PlaybackService:MediaLibraryService(){
     }
    }
   }else emptySequence()
-  val taggedScale=if(enabled&&local)ReplayGain.taggedVolume(tags) else null
+  val boost=item?.mediaId?.let{LibraryLinks.originalId(it).startsWith("commons:")}==true&&uiPrefs.getBoolean("commons_quiet_boost",true)
+  val taggedScale=if(enabled&&local&&!boost)ReplayGain.taggedVolume(tags) else null
   val isSong=item!=null&&!item.mediaId.startsWith("radio:")&&
    (local||scheme=="https"||scheme=="http")
-  musicLoudness.setAdaptive(enabled&&isSong&&taggedScale==null,startNewTrack,item?.mediaId)
+  musicLoudness.setAdaptive((enabled||boost)&&isSong&&taggedScale==null,startNewTrack,item?.mediaId,boost=boost,attenuate=enabled)
   replayGainScale=taggedScale?:1f
   updateFadeSchedule()
  }
