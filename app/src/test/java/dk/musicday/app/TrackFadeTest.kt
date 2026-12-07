@@ -19,6 +19,13 @@ class TrackFadeTest {
   assertEquals(1f,TrackFade.gain(0,1500,true,false),0f)
   assertEquals(1f,TrackFade.gain(0,10000,false,false),0f)
  }
+ @Test fun independentFadeSwitchesDoNotAffectMiddleOfSong(){
+  assertEquals(1f,TrackFade.gain(0,10000,false,true,false),0f)
+  assertEquals(1f,TrackFade.gain(10000,10000,true,false,false),0f)
+  assertEquals(0f,TrackFade.gain(0,10000,true,false,false),0f)
+  assertEquals(0f,TrackFade.gain(10000,10000,false,true,false),0f)
+  assertEquals(1f,TrackFade.gain(5000,10000,true,true,false),0f)
+ }
  @Test fun fadeIsMonotonicAndBounded(){
   val duration=3000L
   var previous=0f
