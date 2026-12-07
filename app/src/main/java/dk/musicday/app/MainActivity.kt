@@ -40,6 +40,13 @@ class MainActivity:AppCompatActivity(){
  private val io=Executors.newSingleThreadExecutor()
  private val network=Executors.newFixedThreadPool(2)
  private val folderWorker=Executors.newSingleThreadExecutor()
+ private val coverWorker=Executors.newSingleThreadExecutor()
+ private var coverBusy=false
+ private var coverPauseUntil=0L
+ private val coverAttempts=object:LinkedHashMap<String,Long>(128,0.75f,true){
+  override fun removeEldestEntry(eldest:MutableMap.MutableEntry<String,Long>?)=size>512
+ }
+ private val coverTick=Runnable{loadVisibleCover()}
  private var folderWork:java.util.concurrent.Future<*>?=null
  @Volatile private var folderGeneration=0
  private val prefs by lazy{getSharedPreferences("ui",MODE_PRIVATE)}
@@ -225,11 +232,11 @@ class MainActivity:AppCompatActivity(){
   artistFilter=null;query=i.getStringExtra(android.app.SearchManager.QUERY).orEmpty().trim().take(100);tab="music";category="all";return true
  }
  override fun onSaveInstanceState(out:Bundle){out.putString("tab",tab);out.putString("collection",collection);out.putString("category",category);out.putString("query",query);out.putString("artistFilter",artistFilter);super.onSaveInstanceState(out)}
- override fun onStart(){super.onStart();visible=true;ContextCompat.registerReceiver(this,downloadEvents,IntentFilter(android.app.DownloadManager.ACTION_DOWNLOAD_COMPLETE),ContextCompat.RECEIVER_EXPORTED);syncDownloads();val f=MediaController.Builder(this,SessionToken(this,ComponentName(this,PlaybackService::class.java))).buildAsync();controllerFuture=f
+ override fun onStart(){super.onStart();visible=true;scheduleVisibleCovers();ContextCompat.registerReceiver(this,downloadEvents,IntentFilter(android.app.DownloadManager.ACTION_DOWNLOAD_COMPLETE),ContextCompat.RECEIVER_EXPORTED);syncDownloads();val f=MediaController.Builder(this,SessionToken(this,ComponentName(this,PlaybackService::class.java))).buildAsync();controllerFuture=f
   f.addListener({if(controllerFuture===f&&visible)runCatching{controller=f.get();controller?.addListener(playerListener);updatePlayer();controller?.let{p->if(pendingExternal!=null)openExternal() else if(p.mediaItemCount==0&&prefs.getBoolean("resume_playback",true))p.sendCustomCommand(SessionCommand("dk.musicday.RESTORE_QUEUE",Bundle.EMPTY),Bundle.EMPTY)}}.onFailure{toast("Плеер недоступен")}},ContextCompat.getMainExecutor(this))
  }
- override fun onStop(){visible=false;unregisterReceiver(downloadEvents);ui.removeCallbacks(progress);controller?.removeListener(playerListener);controller=null;controllerFuture?.let{MediaController.releaseFuture(it)};controllerFuture=null;super.onStop()}
- override fun onDestroy(){z3DownloadWorker.shutdown();generation++;folderGeneration++;folderWork?.cancel(true);folderWorker.shutdownNow();catalogWork?.cancel(true);ui.removeCallbacksAndMessages(null);sheet?.dismiss();io.shutdown();network.shutdownNow();super.onDestroy()}
+ override fun onStop(){visible=false;ui.removeCallbacks(coverTick);unregisterReceiver(downloadEvents);ui.removeCallbacks(progress);controller?.removeListener(playerListener);controller=null;controllerFuture?.let{MediaController.releaseFuture(it)};controllerFuture=null;super.onStop()}
+ override fun onDestroy(){coverWorker.shutdownNow();ui.removeCallbacks(coverTick);z3DownloadWorker.shutdown();generation++;folderGeneration++;folderWork?.cancel(true);folderWorker.shutdownNow();catalogWork?.cancel(true);ui.removeCallbacksAndMessages(null);sheet?.dismiss();io.shutdown();network.shutdownNow();super.onDestroy()}
  private fun dp(v:Int)=(v*resources.displayMetrics.density).toInt()
  private fun c(s:String)=Color.parseColor(s)
  private fun palette(){dark=prefs.getBoolean("dark",resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK==android.content.res.Configuration.UI_MODE_NIGHT_YES);bg=c(if(dark)"#101B24" else "#EDF3F5");surface=c(if(dark)"#1D303C" else "#FFFFFF");fg=c(if(dark)"#E8F4F7" else "#152D38");muted=c(if(dark)"#A4BDC5" else "#526F7B");accent=c(if(dark)"#79DFBF" else "#0B8175")}
@@ -321,7 +328,7 @@ class MainActivity:AppCompatActivity(){
   recycler=RecyclerView(this).apply{layoutManager=LinearLayoutManager(this@MainActivity);itemAnimator=null;setPadding(dp(8),0,dp(8),dp(4));clipToPadding=false}
   adapter=Rows();recycler.adapter=adapter;screen.addView(recycler,LinearLayout.LayoutParams(-1,0,1f))
   recycler.addOnScrollListener(object:RecyclerView.OnScrollListener(){
-   override fun onScrolled(rv:RecyclerView,dx:Int,dy:Int){if(dy>0)maybeLoadMore(rv)}
+   override fun onScrolled(rv:RecyclerView,dx:Int,dy:Int){if(dy>0)maybeLoadMore(rv);scheduleVisibleCovers()}
   })
   val dock=vertical().apply{background=GradientDrawable(GradientDrawable.Orientation.TL_BR,intArrayOf(c(if(dark)"#24495A" else "#FFFFFF"),c(if(dark)"#142E3E" else "#DCEEEB"))).apply{cornerRadius=dp(20).toFloat();setStroke(dp(1).coerceAtLeast(1),c(if(dark)"#52998F" else "#80BDB1"))};elevation=dp(8).toFloat();setPadding(dp(8),dp(5),dp(6),dp(5))}
   miniDragging=false;miniGesture=null
@@ -386,7 +393,7 @@ class MainActivity:AppCompatActivity(){
  }
  private fun resetSearch(){query="";artistFilter=null}
  private fun load(force:Boolean=false){
-  val token=++generation;catalogWork?.cancel(true);val t=tab;val q=query;val cat=catalogMode();val col=collection;val selectedProvider=provider;val language=musicLanguage;val artist=artistFilter
+  val token=++generation;ui.removeCallbacks(coverTick);catalogWork?.cancel(true);val t=tab;val q=query;val cat=catalogMode();val col=collection;val selectedProvider=provider;val language=musicLanguage;val artist=artistFilter
   pageBusy=true;nextCursor=null;pageProvider="";pageFailed=false;emptyPages=0;visitedPages.clear();displayed=emptyList();adapter?.submitList(emptyList())
   titleView.text=when(t){"music"->q;"radio"->q;else->when(col){"local"->"Моя музыка";"favorites"->"Избранное";"history"->"История";"folder"->prefs.getString("library_folder_name","Папка")?:"Папка";"downloads"->"Загрузки";else->col.removePrefix("list:")}}
   radioSearchButton?.text=q.ifBlank{"Найти станцию"}
@@ -449,7 +456,61 @@ class MainActivity:AppCompatActivity(){
    list.post{
     if(!isDestroyed&&token==generation&&list===recycler){
      if(skipEmpty)loadMore() else maybeLoadMore(list,fillViewportOnly=true)
+      scheduleVisibleCovers()
     }
+   }
+  }
+ }
+ // Fetch only artwork for rows on screen and a small look-ahead.
+ // A single independent worker never competes with the audio loader or queues
+ // dozens of detail-page requests. Recompute the viewport after every result.
+ private fun scheduleVisibleCovers(delay:Long=180L){
+  ui.removeCallbacks(coverTick)
+  if(!visible||isDestroyed||coverBusy||tab!="music"||pageProvider!="ukrtone")return
+  if(android.os.SystemClock.elapsedRealtime()<coverPauseUntil)return
+  ui.postDelayed(coverTick,delay)
+ }
+ private fun loadVisibleCover(){
+  if(!visible||isDestroyed||coverBusy||tab!="music"||pageProvider!="ukrtone")return
+  val lm=recycler.layoutManager as? LinearLayoutManager?:return
+  val first=lm.findFirstVisibleItemPosition()
+  val last=lm.findLastVisibleItemPosition()
+  if(first<0||last<first)return
+  val now=android.os.SystemClock.elapsedRealtime()
+  if(now<coverPauseUntil)return
+  val t=displayed.asSequence().drop(first).take((last-first+1+3).coerceAtMost(20)).firstOrNull{
+   it.source=="UKRtone"&&!it.local&&it.artwork.isBlank()&&UkrToneCatalog.trackPage(it.sourcePage)!=null&&
+    now-(coverAttempts[it.id]?:-600_000L)>=300_000L
+  }?:return
+  coverBusy=true
+  coverAttempts[t.id]=now
+  val token=generation
+  coverWorker.execute{
+   val result=runCatching{
+    val existing=dao.track(t.id)?.takeIf{it.source==t.source&&it.sourcePage==t.sourcePage}?.artwork.orEmpty()
+    if(existing.isNotBlank())existing else UkrToneCatalog.resolveArtwork(t).also{art->
+     if(art.isNotBlank())dao.rememberArtwork(t,art)
+    }
+   }
+   ui.post{
+    coverBusy=false
+    if(isDestroyed)return@post
+    val error=result.exceptionOrNull()
+    if(error!=null){
+     val status=(error as? CatalogHttp)?.code
+     val wait=maxOf(if(status==403||status==429)60_000L else 10_000L,(error as? CatalogHttp)?.retryAfterMs?:0L)
+     coverPauseUntil=android.os.SystemClock.elapsedRealtime()+wait
+    }
+    val art=result.getOrNull().orEmpty()
+    if(token==generation&&visible&&art.isNotBlank()){
+     val index=displayed.indexOfFirst{it.id==t.id&&it.sourcePage==t.sourcePage&&it.artwork.isBlank()}
+     if(index>=0){
+      // Only artwork changes. DiffUtil rebinds the affected row, not the list.
+      displayed=displayed.toMutableList().apply{this[index]=this[index].copy(artwork=art)}
+      adapter?.submitList(displayed)
+     }
+    }
+    scheduleVisibleCovers(300L)
    }
   }
  }
