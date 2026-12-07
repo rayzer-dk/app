@@ -401,7 +401,8 @@ class MainActivity:AppCompatActivity(){
   val saved=dao.lookupTracks(matches.flatMap{listOf(it.id,LibraryLinks.offlineId(it.id))})
   return matches.map{row->
    val merged=row.withLibraryState(saved[row.id])
-   if(saved[LibraryLinks.offlineId(row.id)]?.favorite==true)merged.copy(favorite=true)else merged
+   val offline=saved[LibraryLinks.offlineId(row.id)]
+   merged.copy(favorite=merged.favorite||offline?.favorite==true,artwork=merged.artwork.ifBlank{offline?.artwork?.takeIf{OfflineArtwork.isLocal(it)}.orEmpty()})
   }
  }
  private fun emptyMessage(section:String,col:String,q:String):String=when{
