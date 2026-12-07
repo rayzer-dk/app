@@ -136,7 +136,7 @@ internal object UkrToneCatalog {
  fun load(query:String,mode:String,cursor:String?):PublicCatalogPage{
   val page=Paging.page(cursor);return html(safe(catalogUrl(mode,page))!!){markup,url->parse(markup,url,query,mode,page)}
  }
- internal fun resolvePage(t:Track,markup:String,url:String):Track?{
+ private fun exactPage(t:Track,markup:String,url:String):Pair<org.jsoup.nodes.Document,Element>?{
   val expected=trackPage(t.sourcePage)?:return null
   val actual=trackPage(url)?:return null
   if(expected.encodedPath.trimEnd('/')!=actual.encodedPath.trimEnd('/'))return null
@@ -155,6 +155,20 @@ internal object UkrToneCatalog {
    .takeWhile{scope->scope.select("a[href]").none{a->trackPage(a.absUrl("href"))?.encodedPath?.trimEnd('/')?.let{it!=expected.encodedPath.trimEnd('/')}==true}}
    .toList()
   val scope=scopes.lastOrNull()?:return null
+  return doc to scope
+ }
+ internal fun artworkFromPage(t:Track,markup:String,url:String):String{
+  val (doc,scope)=exactPage(t,markup,url)?:return ""
+  return pageArtwork(doc,scope,t)
+ }
+ /** Public HTML only: do not open an audio stream, inspect a download grant or start playback. */
+ fun resolveArtwork(t:Track):String{
+  if(t.source!="UKRtone"||t.local)return ""
+  val url=trackPage(t.sourcePage)?:return ""
+  return html(url){markup,actual->artworkFromPage(t,markup,actual)}
+ }
+ internal fun resolvePage(t:Track,markup:String,url:String):Track?{
+  val (doc,scope)=exactPage(t,markup,url)?:return null
   fun visible(e:Element)=generateSequence(e){it.parent()}.none{
    it.hasAttr("hidden")||it.hasAttr("disabled")||it.attr("aria-hidden").equals("true",true)||
     it.attr("style").replace(Regex("\\s+"),"").contains("display:none",true)
