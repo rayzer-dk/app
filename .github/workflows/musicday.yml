@@ -145,7 +145,12 @@ jobs:
       - name: Verify bundled synthetic playback fixtures
         run: sha256sum -c tests/musicday-fixtures.sha256
       - name: Generate extended synthetic recorder and lossless format fixtures
-        run: bash tests/generate_extended_audio_fixtures.sh
+        run: |
+          if ! command -v ffmpeg >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+          bash tests/generate_extended_audio_fixtures.sh
       - name: Resolve Android test dependencies before starting emulator
         shell: bash
         run: |
