@@ -146,7 +146,7 @@ public sealed class MainWindow:Window
                queue.All(t=>saved.Sources.Contains(t.Source)))
                 queuePages=new QueuePageState(saved.Source,saved.Query??"",saved.Sources.Distinct().ToArray(),saved.Page,saved.Ended);
         }
-        Title="Sonora v0.3.0";Width=mainWidth;Height=mainHeight;MinWidth=440;MaxWidth=650;MinHeight=390;
+        Title="Sonora v0.3.1";Width=mainWidth;Height=mainHeight;MinWidth=440;MaxWidth=650;MinHeight=390;
         WindowStartupLocation=WindowStartupLocation.CenterScreen;WindowStyle=WindowStyle.None;
         WindowChrome.SetWindowChrome(this,new WindowChrome{CaptionHeight=0,ResizeBorderThickness=new Thickness(6),CornerRadius=new CornerRadius(12),GlassFrameThickness=new Thickness(0)});
         UseLayoutRounding=true;SnapsToDevicePixels=true;Topmost=library.MainTopmost;
@@ -257,7 +257,7 @@ public sealed class MainWindow:Window
         g.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star)});g.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});
         var brand=Horizontal();var logo=new Border{Width=22,Height=22,CornerRadius=new CornerRadius(6),Background=B("Accent"),Child=new LucideGlyph{Icon="music",Width=15,Height=15,Foreground=B("AccentInk"),HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center}};
         brand.Children.Add(logo);var text=Label(compact?"Sonora":"Sonora",compact?13:15,false,true);text.Margin=new Thickness(6,0,0,0);brand.Children.Add(text);
-        if(!compact){var version=Label("v0.3.0",11,true);version.Margin=new Thickness(7,1,0,0);brand.Children.Add(version);}
+        if(!compact){var version=Label("v0.3.1",11,true);version.Margin=new Thickness(7,1,0,0);brand.Children.Add(version);}
 
         Add(g,brand,0);
         var buttons=Horizontal();
@@ -279,7 +279,7 @@ public sealed class MainWindow:Window
             var name=item.Item2;var b=Btn(name,()=>SelectSection(name),name==section);b.Content=IconLabel(item.Item1,name);b.HorizontalContentAlignment=HorizontalAlignment.Left;b.Padding=new Thickness(9,6,9,6);b.Margin=new Thickness(0,2,0,2);nav.Children.Add(b);
         }
         nav.Children.Add(new Separator{Margin=new Thickness(0,12,0,12)});
-        nav.Children.Add(Btn("+  Добавить файлы",ImportFiles));nav.Children.Add(Btn("Добавить папку",ImportFolder));nav.Children.Add(Btn("Папка загрузок",ChooseFolder));nav.Children.Add(Btn("Настройки",SettingsDialog));nav.Children.Add(Btn("Эквалайзер",EqualizerDialog));nav.Children.Add(Btn("Горячие клавиши",HotkeysDialog));nav.Children.Add(Btn("Мини-плеер",ToggleMini));nav.Children.Add(Btn("Выход",Exit));
+        nav.Children.Add(Btn("+  Добавить файлы",ImportFiles));nav.Children.Add(Btn("Добавить папку",ImportFolder));nav.Children.Add(Btn("Папка загрузок",ChooseFolder));nav.Children.Add(Btn("VK Музыка · браузер",OpenVkMusic));nav.Children.Add(Btn("Настройки",SettingsDialog));nav.Children.Add(Btn("Эквалайзер",EqualizerDialog));nav.Children.Add(Btn("Горячие клавиши",HotkeysDialog));nav.Children.Add(Btn("Мини-плеер",ToggleMini));nav.Children.Add(Btn("Выход",Exit));
         var navigation=Card(new ScrollViewer{Content=nav,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled},9,5);navigation.Width=182;navigation.MaxHeight=Math.Max(250,Height-20);
         navigationPopup=new Popup{PlacementTarget=root,Placement=PlacementMode.Right,HorizontalOffset=5,AllowsTransparency=true,StaysOpen=true,PopupAnimation=PopupAnimation.None,Child=navigation};
         var content=new Grid();
@@ -289,11 +289,21 @@ public sealed class MainWindow:Window
         if(section=="Каталог"||section=="Радио")
         {
             var filters=new Grid{Height=29,Margin=new Thickness(0,0,0,5)};filters.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(130)});filters.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star)});filters.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});
-            sources=new ComboBox{ItemsSource=section=="Радио"?new[]{Radio.Source}:new[]{Providers.AllSources}.Concat(Providers.Names.Where(x=>x!=Radio.Source)).ToArray(),SelectedItem=source,FontSize=12,Height=29,MinHeight=0,Padding=new Thickness(6,2,6,2),Margin=new Thickness(0,0,5,0)};
+            sources=new ComboBox{ItemsSource=section=="Радио"?new[]{Radio.Source}:Providers.CatalogChoices(),SelectedItem=source,FontSize=12,Height=29,MinHeight=0,Padding=new Thickness(6,2,6,2),Margin=new Thickness(0,0,5,0)};
             if(section=="Радио"){
                 var countries=RadioCountries();sources.ItemsSource=countries.Select(x=>x.Label).ToArray();sources.SelectedIndex=Math.Max(0,Array.FindIndex(countries,x=>x.Value==library.RadioCountry));sources.ToolTip="Страна радиостанции";
                 sources.SelectionChanged+=async (_,_)=>{if(sources.SelectedIndex<0)return;RememberScroll();library.RadioCountry=countries[sources.SelectedIndex].Value;Persist();pendingScrollKey=ScrollKey();await LoadCatalog(false);};
-            }else sources.SelectionChanged+=async (_,_)=>{if(sources.SelectedItem is string s&&s!=source){RememberScroll();source=s;query="";if(search!=null)search.Text="";pendingScrollKey=ScrollKey();await LoadCatalog(false);}};
+            }else sources.SelectionChanged+=async (_,_)=>{
+                if(sources.SelectedItem is not string selected||selected==source)return;
+                if(selected==Providers.VkWebSource){
+                    // Browser-only source is an action, not a local audio catalog.
+                    // Restore the current selection so ongoing playback and pagination remain intact.
+                    sources.SelectedItem=source;
+                    OpenVkMusic();
+                    return;
+                }
+                RememberScroll();source=selected;query="";if(search!=null)search.Text="";pendingScrollKey=ScrollKey();await LoadCatalog(false);
+            };
             search=new TextBox{Text=query,ToolTip="Поиск по названию и исполнителю",Height=29,FontSize=12,Padding=new Thickness(7,3,7,3),VerticalContentAlignment=VerticalAlignment.Center};
             search.KeyDown+=async (_,e)=>{if(e.Key==Key.Enter){RememberScroll();query=search.Text;pendingScrollKey=ScrollKey();await LoadCatalog(false);}};
             var searchBox=new Grid();var clearSearch=MiniIcon("x","Очистить поиск",()=>{RememberScroll();query="";if(search!=null)search.Text="";pendingScrollKey=ScrollKey();_=LoadCatalog(false);});clearSearch.HorizontalAlignment=HorizontalAlignment.Right;clearSearch.VerticalAlignment=VerticalAlignment.Center;clearSearch.Margin=new Thickness(0,0,3,0);clearSearch.Width=21;clearSearch.Height=21;clearSearch.Background=Brushes.Transparent;searchBox.Children.Add(search);searchBox.Children.Add(clearSearch);void SyncClear(){var present=search?.Text.Length>0;clearSearch.Visibility=present?Visibility.Visible:Visibility.Collapsed;if(search!=null)search.Padding=new Thickness(7,3,present?28:7,3);}search.TextChanged+=(_,_)=>SyncClear();SyncClear();Add(filters,sources,0);Add(filters,searchBox,0,1);Add(filters,MiniIcon("search","Найти",()=>{RememberScroll();query=search?.Text??"";pendingScrollKey=ScrollKey();_ =LoadCatalog(false);},true),0,2);filters.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});var filterButton=MiniIcon("filter",section=="Радио"?"Фильтры радио: страна, язык, жанр":"Выбрать источники общего поиска",CatalogFilters);void SyncFilter(){filterButton.Visibility=section=="Радио"||source==Providers.AllSources?Visibility.Visible:Visibility.Collapsed;}sources.SelectionChanged+=(_,_)=>SyncFilter();SyncFilter();Add(filters,filterButton,0,3);Add(content,filters,1);
@@ -509,6 +519,7 @@ public sealed class MainWindow:Window
         if(rightPanel.Left!=626||leftPanel.Right!=1294||!area.Contains(rightPanel)||!area.Contains(leftPanel))throw new InvalidOperationException("Side settings bounds");
         if(Application.Current.TryFindResource(typeof(ToolTip)) is not Style tooltipStyle||tooltipStyle.Setters.Count<5)throw new InvalidOperationException("Theme tooltip style");
         if(!Descendants<TextBlock>(template).Any(t=>Equals(t.Tag,"artist-search")&&t.HorizontalAlignment==HorizontalAlignment.Left))throw new InvalidOperationException("Artist search hit area");
+        if(sources?.ItemsSource is not string[] choices||!choices.Contains(Providers.VkWebSource)||Providers.Names.Contains(Providers.VkWebSource))throw new InvalidOperationException("VK browser source must be visible but excluded from native catalog");
         if(SourceSettings() is not Expander {Content:StackPanel sourcePanel}||sourcePanel.Children.Count!=Providers.SourceLinks.Length+Providers.ExternalLinks.Length+1)throw new InvalidOperationException("Source settings links");
         if(!RadioCountries().Any(c=>c.Value=="DK")||!RadioCountries().Any(c=>c.Value=="UA")||RadioCountries().Length<100)throw new InvalidOperationException("Country selector");
         Measure(new Size(520,660));Arrange(new Rect(0,0,520,660));UpdateLayout();
@@ -1394,6 +1405,11 @@ public sealed class MainWindow:Window
         var area=new Rect(screen.Left/dpi.DpiScaleX,screen.Top/dpi.DpiScaleY,screen.Width/dpi.DpiScaleX,screen.Height/dpi.DpiScaleY);
         var bounds=SidePanelBounds(new Rect(Left,Top,Width,Height),area,330);
         w.Width=bounds.Width;w.Height=bounds.Height;w.Left=bounds.Left;w.Top=bounds.Top;
+    }
+    private void OpenVkMusic()
+    {
+        try{System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Providers.VkWebAddress){UseShellExecute=true});}
+        catch(Exception e)when(e is System.ComponentModel.Win32Exception or InvalidOperationException){SetStatus("Не удалось открыть VK Музыку: "+SafeError(e));}
     }
     private FrameworkElement SourceSettings()
     {
