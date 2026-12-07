@@ -192,7 +192,22 @@ internal static class SelfTest
                 var until=DateTime.UtcNow.AddSeconds(12);bool played=false;
                 while(DateTime.UtcNow<until){if(engine.Player.Time>=500){played=true;break;}Thread.Sleep(50);}
                 Check(played,"Native WAV playback after skipping missing file");
-                Check(Playback.Mix(0)==(0.0,1.0)&&Playback.Mix(1)==(1.0,0.0)&&Playback.Mix(.5)==(.5,.5),"Smooth bounded mix curve");
+                Check(Playback.Mix(0)==(0.0,1.0)&&Playback.Mix(1)==(1.0,0.0),"Crossfade endpoints");
+                foreach(var fraction in Enumerable.Range(0,101).Select(i=>i/100.0)){
+                    var pair=Playback.Mix(fraction);
+                    Check(Math.Abs(pair.Incoming*pair.Incoming+pair.Outgoing*pair.Outgoing-1)<1e-10,"Constant transition power");
+                }
+                Check(Playback.Ease(.5)==.5&&Playback.OutputVolume(75,1)==75&&Playback.OutputVolume(75,0)==0,"Independent manual fade and master level");
+                Check(Playback.LoudnessOptions("track").Contains("--audio-replay-gain-mode=track")&&Playback.LoudnessOptions("track").Contains("--audio-filter=")&&Playback.LoudnessOptions("track").Contains("--audio-replay-gain-default=0"),"Static tagged ReplayGain without compressor");
+                Check(Playback.LoudnessOptions("none").Contains("--audio-replay-gain-mode=none"),"Normalization disabled");
+                var originalDefaults=new Library{CrossfadeMs=1800,FadeInMs=350,FadeOutMs=500};
+                originalDefaults.MigrateLoudness();
+                Check(originalDefaults.CrossfadeMs==0&&originalDefaults.FadeInMs==0&&originalDefaults.FadeOutMs==0,"Migrate old default fade effects");
+                var custom=new Library{CrossfadeMs=3000,FadeInMs=350,FadeOutMs=500};custom.MigrateLoudness();
+                Check(custom.CrossfadeMs==3000&&custom.FadeInMs==350&&custom.FadeOutMs==500,"Retain custom fade settings");
+                engine.SetVolume(63);Thread.Sleep(400);
+                Check(engine.CurrentEnvelope==1&&engine.Player.Volume==63,"Master level remains constant during track");
+                engine.SetVolume(75);
                 engine.CrossfadeMilliseconds=800;
                 engine.Start(goodLocal,providers,CancellationToken.None).GetAwaiter().GetResult();
                 var startDeadline=DateTime.UtcNow.AddSeconds(5);
@@ -277,7 +292,7 @@ internal static class SelfTest
             window.TestQueuePagination();perf.Add("PASS: automatic queue paging 50→51, 100→101, 150→151; duplicate filtering, empty pages, original search context, mini mode, single-flight and bounded retry");
             benchClock.Restart();window.SmokeTestViews();benchClock.Stop();perfProcess.Refresh();
             perf.Add($"UI smoke scenarios: {benchClock.Elapsed.TotalMilliseconds:F1} ms; combined constructor+UI CPU {(perfProcess.TotalProcessorTime-cpuStart).TotalMilliseconds:F1} ms; process working set {perfProcess.WorkingSet64/1048576.0:F1} MiB; peak working set {perfProcess.PeakWorkingSet64/1048576.0:F1} MiB");
-            File.WriteAllText(report,"PASS: Easy Apps cover variants and source settings, grant separation, MP3 signature, Z3/UKRtone parsing, LibVLC local WAV playback, equalizer, main/mini window and themes, safe radio, HTTP range seeking, artwork URL validation, missing-track skip, offline fallback, all-unavailable stop interrupted-stream detection, Muzportal catalog, local M3U/M3U8 import/export, Lucide vectors, compact row templates and recursive local audio import and same-user Explorer IPC, ID3 Unicode round-trip, preservation, embedded offline artwork, PCM FFT and actual two-player overlap with local WAV."+Environment.NewLine+string.Join(Environment.NewLine,perf)+Environment.NewLine);
+            File.WriteAllText(report,"PASS: static ReplayGain configuration, constant playback envelope, equal-power transitions and fade migration, Easy Apps cover variants and source settings, grant separation, MP3 signature, Z3/UKRtone parsing, LibVLC local WAV playback, equalizer, main/mini window and themes, safe radio, HTTP range seeking, artwork URL validation, missing-track skip, offline fallback, all-unavailable stop interrupted-stream detection, Muzportal catalog, local M3U/M3U8 import/export, Lucide vectors, compact row templates and recursive local audio import and same-user Explorer IPC, ID3 Unicode round-trip, preservation, embedded offline artwork, PCM FFT and actual two-player overlap with local WAV."+Environment.NewLine+string.Join(Environment.NewLine,perf)+Environment.NewLine);
             return 0;
         }
         catch(Exception e){File.WriteAllText(report,"FAIL: "+e.GetType().Name+" "+e.Message);return 1;}
