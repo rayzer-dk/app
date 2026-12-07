@@ -139,9 +139,11 @@ object Catalog{
   val jamendoClient=if(provider=="jamendo"&&source=="music")c.getSharedPreferences("ui",Context.MODE_PRIVATE).getString("jamendo_client","").orEmpty().trim() else ""
   if(provider=="jamendo"&&source=="music"&&jamendoClient.isBlank())throw IOException("Jamendo требует Client ID")
   val authScope=if(provider=="jamendo")diskKey(jamendoClient) else diskKey(audiusKey)
-  val key="v10|$source|$provider|${if(provider in setOf("audius","auto","jamendo"))authScope else ""}|${q.trim().lowercase(Locale.ROOT)}|$mode|${cursor.orEmpty()}";val now=System.currentTimeMillis()
-  val previous=synchronized(lock){cache[key]}?:readDisk(c,key)?:if(provider=="z3")listOf("v9","v8","v7").firstNotNullOfOrNull{v->readDisk(c,key.replaceFirst("v10|",v+"|"))?.takeIf{it.provider=="z3"&&it.rows.isNotEmpty()}} else null
-  if(!force&&previous!=null&&now-previous.at<300000)return@synchronized CatalogResult(previous.rows,if(previous.provider in setOf("z3","zaycev"))"Нажмите на песню для проверки прямого аудио" else if(PublicMusicCatalog.supports(previous.provider))"Поиск по загруженному каталогу" else "",provider=previous.provider,next=previous.next)
+  val schema=if(provider=="ukrtone")"v11" else "v10"
+  val key="$schema|$source|$provider|${if(provider in setOf("audius","auto","jamendo"))authScope else ""}|${q.trim().lowercase(Locale.ROOT)}|$mode|${cursor.orEmpty()}";val now=System.currentTimeMillis()
+  val current=synchronized(lock){cache[key]}?:readDisk(c,key)
+  val previous=current?:if(provider=="ukrtone")readDisk(c,key.replaceFirst("v11|","v10|")) else if(provider=="z3")listOf("v9","v8","v7").firstNotNullOfOrNull{v->readDisk(c,key.replaceFirst("v10|",v+"|"))?.takeIf{it.provider=="z3"&&it.rows.isNotEmpty()}} else null
+  if(!force&&previous!=null&&(provider!="ukrtone"||current!=null)&&now-previous.at<300000)return@synchronized CatalogResult(previous.rows,if(previous.provider in setOf("z3","zaycev"))"Нажмите на песню для проверки прямого аудио" else if(PublicMusicCatalog.supports(previous.provider))"Поиск по загруженному каталогу" else "",provider=previous.provider,next=previous.next)
   val order=if(source=="radio")listOf("radio") else when(provider){"z3","pisniua","muzportal","zaycev","ukrtone"->listOf(provider);"audius"->listOf("audius");"openverse"->listOf("openverse");"commons"->listOf("commons");"jamendo"->listOf("jamendo");"archive"->listOf("archive");else->listOf("openverse","commons","archive","audius")}
   val notes=mutableListOf<String>();var successfulEmpty=false
   for(p in order){
