@@ -96,15 +96,19 @@ object Downloads{
   "audio/mpeg","audio/mp3","audio/x-mp3"->AudioType("mp3","audio/mpeg")
   "audio/flac","audio/x-flac"->AudioType("flac","audio/flac")
   "audio/wav","audio/x-wav","audio/wave","audio/vnd.wave"->AudioType("wav","audio/wav")
-  "audio/mp4","audio/x-m4a","video/mp4"->AudioType("m4a","audio/mp4")
+  "audio/mp4","audio/x-m4a"->AudioType("m4a","audio/mp4")
+  "video/mp4"->AudioType("mp4","video/mp4")
   "audio/aac","audio/aac-adts"->AudioType("aac","audio/aac")
   "audio/ogg","application/ogg"->AudioType("ogg","audio/ogg")
   "audio/opus"->AudioType("opus","audio/opus")
   "audio/amr"->AudioType("amr","audio/amr")
   "audio/amr-wb"->AudioType("awb","audio/amr-wb")
-  "audio/3gpp","video/3gpp"->AudioType("3gp","audio/3gpp")
-  "audio/x-matroska","video/x-matroska"->AudioType("mka","audio/x-matroska")
-  "audio/webm","video/webm"->AudioType("webm","audio/webm")
+  "audio/3gpp"->AudioType("3gp","audio/3gpp")
+  "video/3gpp"->AudioType("3gp","video/3gpp")
+  "audio/x-matroska"->AudioType("mka","audio/x-matroska")
+  "video/x-matroska"->AudioType("mkv","video/x-matroska")
+  "audio/webm"->AudioType("webm","audio/webm")
+  "video/webm"->AudioType("webm","video/webm")
   else->null
  }
  private fun copyVerified(c:Context,from:Uri,to:Uri){
