@@ -125,10 +125,13 @@ jobs:
             for pair in 'RU data/popular?page=1' 'UK uk/popular/page/1'; do
               read -r language path <<< "$pair"
               printf '%s ' "$language"
-              curl -sS --max-time 15 -o /dev/null \
+              body=$(mktemp)
+              curl -sS --max-time 15 --max-filesize 1000000 -o "$body" \
                 -H 'Accept: application/json' -A 'MusicDay/0.3.8 (Android)' \
                 -w 'status=%{http_code} dns=%{time_namelookup} tcp=%{time_connect} tls=%{time_appconnect} first_byte=%{time_starttransfer} type=%{content_type}\n' \
                 "https://labs.easyapps.kz/apps/z3/$path" || true
+              python3 tests/easyapps_artwork_report.py "$language" "$body"
+              rm -f "$body"
             done
           } | tee easyapps-ci-host.txt
       - name: Check both real native catalog adapters before starting emulator
@@ -182,6 +185,7 @@ jobs:
             native-playback.txt
             playback-recovery.txt
             background-catalog-queue.txt
+            resume-queue.txt
             remote-audio.txt
             openverse-download.txt
             commons-download.txt
