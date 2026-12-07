@@ -6,6 +6,20 @@ import java.net.URLEncoder
 
 internal object RadioBrowse {
  private val russian=Locale.forLanguageTag("ru")
+ private const val DOMAIN="all.api.radio-browser.info"
+ private val known=listOf("de1.api.radio-browser.info","nl1.api.radio-browser.info")
+ private var discovered=emptyList<String>()
+ private var discoveredAt=0L
+ internal fun validApiHost(raw:String):Boolean=raw.matches(Regex("[a-z][a-z0-9-]{0,30}[.]api[.]radio-browser[.]info"))&&raw!="all.api.radio-browser.info"
+ @Synchronized fun apiHosts():List<String>{
+  val now=System.currentTimeMillis()
+  if(now-discoveredAt>15*60_000L){
+   val addresses=runCatching{java.net.InetAddress.getAllByName(DOMAIN).toList().take(6)}.getOrDefault(emptyList())
+   discovered=addresses.mapNotNull{address->runCatching{address.canonicalHostName.lowercase(Locale.ROOT)}.getOrNull()?.takeIf(::validApiHost)}.distinct().take(4)
+   discoveredAt=now
+  }
+  return (discovered+known).distinct().take(5)
+ }
  private val codes by lazy{Locale.getISOCountries().toSet()}
  private val popular=listOf("DK","UA","RU","DE","PL","GB","US")
  private val names by lazy{
