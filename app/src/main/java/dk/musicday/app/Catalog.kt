@@ -1,6 +1,7 @@
 package dk.musicday.app
 
 import android.content.Context
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.*
 import org.json.JSONObject
 import org.json.JSONArray
@@ -192,14 +193,41 @@ object Catalog{
   if(row.optString("id")!=id||!AudiusDownload.permitted(row))throw IOException("Audius: скачивание не разрешено автором")
   return t
  }
+ /** Targeted catalogue discovery for an explicit download check. No download
+  * permission is inferred from a search filter: the individual record still
+  * has to pass Rules.canSave, and Audius is rechecked before the transfer. */
+ internal fun downloadableCandidates(c:Context,provider:String,query:String,page:Int):List<Track>{
+  require(page in 1..3)
+  return when(provider){
+   "audius"->{
+    val key=c.getSharedPreferences("ui",Context.MODE_PRIVATE).getString("audius_key","").orEmpty().trim()
+    val url="https://api.audius.co/v1/tracks/search?query="+enc(query.take(120))+"&only_downloadable=true&limit=30&offset="+((page-1)*30)+"&app_name=Sonora"
+    parseAudius(JSONObject(get(url,key))).filter{Rules.canSave(it)}
+   }
+   "openverse"->{
+    val url="https://api.openverse.org/v1/audio/?category=music&filetype=mp3,ogg,flac,wav,m4a&page_size=20&page=$page&q="+enc(query.take(120))
+    parseOpenverse(JSONObject(get(url))).filter{Rules.canSave(it)}
+   }
+   else->emptyList()
+  }
+ }
  private fun openverse(q:String,mode:String,cursor:String?):Page{
   val page=Paging.page(cursor);val url="https://api.openverse.org/v1/audio/?category=music&page_size=20&page=$page&q="+enc(keyword(q,mode))
-  val obj=JSONObject(get(url));val arr=obj.optJSONArray("results")?:throw IOException("Не найден список results")
-  val rows=(0 until arr.length()).mapNotNull{i->val o=arr.optJSONObject(i)?:return@mapNotNull null;val uri=o.str("url");val lic=o.str("license");if(!Rules.https(uri)||!Rules.licensed(lic))return@mapNotNull null
+  val obj=JSONObject(get(url))
+  return Page(parseOpenverse(obj),Paging.nextPage(page,obj.optInt("page_count",page)))
+ }
+ internal fun parseOpenverse(obj:JSONObject):List<Track>{
+  val arr=obj.optJSONArray("results")?:throw IOException("Не найден список results")
+  return (0 until arr.length()).mapNotNull{i->
+   val o=arr.optJSONObject(i)?:return@mapNotNull null
+   val uri=o.str("url");val lic=o.str("license").lowercase(Locale.ROOT)
+   if(!Rules.https(uri)||!Rules.licensed(lic))return@mapNotNull null
    val id=o.str("id");if(id.isBlank())return@mapNotNull null
-   Track("ov:$id",o.str("title").ifBlank{"Без названия"},o.str("creator"),uri,"Openverse",o.str("thumbnail"),lic,o.str("foreign_landing_url"),o.str("license_url"))
+   val page=o.str("foreign_landing_url").takeIf{Rules.https(it)}
+    ?:o.str("detail_url").takeIf{Rules.https(it)&&it.toHttpUrlOrNull()?.host=="api.openverse.org"}.orEmpty()
+   val licenseUrl=o.str("license_url")
+   Track("ov:$id",o.str("title").ifBlank{"Без названия"},o.str("creator"),uri,"Openverse",o.str("thumbnail"),lic,page,licenseUrl)
   }.distinctBy{it.id}
-  return Page(rows,Paging.nextPage(page,obj.optInt("page_count",page)))
  }
  private fun commons(q:String,mode:String,cursor:String?):Page{
   val query="filetype:audio "+keyword(q,mode)
