@@ -206,7 +206,10 @@ internal static class SelfTest
                 var custom=new Library{CrossfadeMs=3000,FadeInMs=350,FadeOutMs=500};custom.MigrateLoudness();
                 Check(custom.CrossfadeMs==3000&&custom.FadeInMs==350&&custom.FadeOutMs==500,"Retain custom fade settings");
                 engine.SetVolume(63);Thread.Sleep(400);
-                Check(engine.CurrentEnvelope==1&&engine.Player.Volume==63,"Master level remains constant during track");
+                Check(engine.CurrentEnvelope==1&&engine.CurrentRequestedVolume==63,"Master volume command remains constant during track");
+                // The dummy audio backend has no physical volume control. Record
+                // its native readback separately; never claim an acoustic test.
+                transitionMetrics.Add($"Master level command: PASS (requested 63, dummy output reported {engine.Player.Volume}); physical output gain and measured ReplayGain loudness UNVERIFIED");
                 engine.SetVolume(75);
                 engine.CrossfadeMilliseconds=800;
                 engine.Start(goodLocal,providers,CancellationToken.None).GetAwaiter().GetResult();
