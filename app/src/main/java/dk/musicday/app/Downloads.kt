@@ -80,6 +80,63 @@ object Downloads{
  }
 
 
+ // Collision numbers are used only for genuinely occupied names.
+ internal fun reserveNamedFile(dir:java.io.File,name:String):java.io.File{
+  val base=name.substringBeforeLast('.')
+  val ext=name.substringAfterLast('.')
+  for(index in 0..999){
+   val suffix=if(index==0)"" else " ("+(index+1)+")"
+   val candidate=java.io.File(dir,base+suffix+"."+ext)
+   if(candidate.createNewFile())return candidate
+  }
+  throw java.io.IOException("Слишком много файлов с одинаковым названием")
+ }
+ private data class AudioType(val extension:String,val mime:String)
+ private fun audioType(raw:String):AudioType?=when(raw.substringBefore(';').trim().lowercase(java.util.Locale.ROOT)){
+  "audio/mpeg","audio/mp3","audio/x-mp3"->AudioType("mp3","audio/mpeg")
+  "audio/flac","audio/x-flac"->AudioType("flac","audio/flac")
+  "audio/wav","audio/x-wav","audio/wave","audio/vnd.wave"->AudioType("wav","audio/wav")
+  "audio/mp4","audio/x-m4a","video/mp4"->AudioType("m4a","audio/mp4")
+  "audio/aac","audio/aac-adts"->AudioType("aac","audio/aac")
+  "audio/ogg","application/ogg"->AudioType("ogg","audio/ogg")
+  "audio/opus"->AudioType("opus","audio/opus")
+  "audio/amr"->AudioType("amr","audio/amr")
+  "audio/amr-wb"->AudioType("awb","audio/amr-wb")
+  "audio/3gpp","video/3gpp"->AudioType("3gp","audio/3gpp")
+  "audio/x-matroska","video/x-matroska"->AudioType("mka","audio/x-matroska")
+  "audio/webm","video/webm"->AudioType("webm","audio/webm")
+  else->null
+ }
+ private fun copyVerified(c:Context,from:Uri,to:Uri){
+  requireNotNull(c.contentResolver.openInputStream(from)).use{input->
+   requireNotNull(c.contentResolver.openOutputStream(to,"wt")).use{out->input.copyTo(out,64*1024)}
+  }
+  check(verifyAudio(c,to))
+ }
+ @RequiresApi(29) private fun publishOriginal(c:Context,from:Uri,t:Track,type:AudioType):Uri?{
+  val resolver=c.contentResolver
+  val output=runCatching{resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI,ContentValues().apply{
+   put(MediaStore.MediaColumns.DISPLAY_NAME,displayName(t,type.extension))
+   put(MediaStore.MediaColumns.MIME_TYPE,type.mime)
+   put(MediaStore.MediaColumns.RELATIVE_PATH,Environment.DIRECTORY_DOWNLOADS+"/Sonora")
+   put(MediaStore.MediaColumns.IS_PENDING,1)
+  })}.getOrNull()?:return null
+  return runCatching{
+   copyVerified(c,from,output)
+   check(resolver.update(output,ContentValues().apply{put(MediaStore.MediaColumns.IS_PENDING,0)},null,null)==1)
+   output
+  }.getOrElse{runCatching{resolver.delete(output,null,null)};null}
+ }
+ private fun privateOriginal(c:Context,from:Uri,t:Track,type:AudioType):Uri?{
+  val dir=java.io.File(c.filesDir,"provider-audio")
+  if(!dir.isDirectory&&!dir.mkdirs())return null
+  val file=runCatching{reserveNamedFile(dir,displayName(t,type.extension))}.getOrNull()?:return null
+  return runCatching{
+   val output=androidx.core.content.FileProvider.getUriForFile(c,c.packageName+".provider.audio",file)
+   copyVerified(c,from,output);output
+  }.getOrElse{file.delete();null}
+ }
+
  // The original remains intact until a separately written file has been verified.
  private fun writeMp3(c:Context,from:Uri,to:Uri,t:Track,cover:ByteArray?,replaceCover:Boolean=false){
   val resolver=c.contentResolver
@@ -109,7 +166,7 @@ object Downloads{
  private fun privateMp3(c:Context,from:Uri,t:Track,cover:ByteArray?,replaceCover:Boolean=false):Uri?{
   val dir=java.io.File(c.filesDir,"provider-audio")
   if(!dir.isDirectory&&!dir.mkdirs())return null
-  val file=java.io.File(dir,UUID.randomUUID().toString()+".mp3")
+  val file=runCatching{reserveNamedFile(dir,displayName(t))}.getOrNull()?:return null
   return runCatching{
    val output=androidx.core.content.FileProvider.getUriForFile(c,c.packageName+".provider.audio",file)
    writeMp3(c,from,output,t,cover,replaceCover);output
@@ -131,7 +188,10 @@ object Downloads{
   val shared=if(mp3&&bytes in 1..64L*1024*1024){
    if(Build.VERSION.SDK_INT>=29)publishMp3(c,uri,enriched,cover,replaceCover)?:privateMp3(c,uri,enriched,cover,replaceCover)
    else privateMp3(c,uri,enriched,cover,replaceCover)
-  }else null
+  }else audioType(metadata.mime)?.let{type->
+   if(Build.VERSION.SDK_INT>=29)publishOriginal(c,uri,enriched,type)?:privateOriginal(c,uri,enriched,type)
+   else privateOriginal(c,uri,enriched,type)
+  }
   try{
    val saved=enriched.copy(id="download:"+track.id,uri=(shared?:uri).toString(),artwork=art,source="Офлайн",local=true,favorite=false)
    dao.put(saved.withLibraryState(dao.track(saved.id)).copy(local=true))
