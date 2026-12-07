@@ -146,7 +146,7 @@ public sealed class MainWindow:Window
                queue.All(t=>saved.Sources.Contains(t.Source)))
                 queuePages=new QueuePageState(saved.Source,saved.Query??"",saved.Sources.Distinct().ToArray(),saved.Page,saved.Ended);
         }
-        Title="Sonora v0.3.1";Width=mainWidth;Height=mainHeight;MinWidth=440;MaxWidth=650;MinHeight=390;
+        Title="Sonora v0.3.2";Width=mainWidth;Height=mainHeight;MinWidth=440;MaxWidth=650;MinHeight=390;
         WindowStartupLocation=WindowStartupLocation.CenterScreen;WindowStyle=WindowStyle.None;
         WindowChrome.SetWindowChrome(this,new WindowChrome{CaptionHeight=0,ResizeBorderThickness=new Thickness(6),CornerRadius=new CornerRadius(12),GlassFrameThickness=new Thickness(0)});
         UseLayoutRounding=true;SnapsToDevicePixels=true;Topmost=library.MainTopmost;
@@ -257,7 +257,7 @@ public sealed class MainWindow:Window
         g.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star)});g.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});
         var brand=Horizontal();var logo=new Border{Width=22,Height=22,CornerRadius=new CornerRadius(6),Background=B("Accent"),Child=new LucideGlyph{Icon="music",Width=15,Height=15,Foreground=B("AccentInk"),HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center}};
         brand.Children.Add(logo);var text=Label(compact?"Sonora":"Sonora",compact?13:15,false,true);text.Margin=new Thickness(6,0,0,0);brand.Children.Add(text);
-        if(!compact){var version=Label("v0.3.1",11,true);version.Margin=new Thickness(7,1,0,0);brand.Children.Add(version);}
+        if(!compact){var version=Label("v0.3.2",11,true);version.Margin=new Thickness(7,1,0,0);brand.Children.Add(version);}
 
         Add(g,brand,0);
         var buttons=Horizontal();
@@ -373,7 +373,8 @@ public sealed class MainWindow:Window
     private void BuildMini()
     {
         var root=new Grid{Margin=new Thickness(2),Background=Brushes.Transparent,Tag="window-drag"};
-        root.PreviewMouseWheel+=(_,e)=>{ChangeVolume(e.Delta>0?5:-5);e.Handled=true;};
+        // Do not change master volume when scrolling over the mini-player.
+        // Volume remains available via its explicit control and hotkeys.
         root.RowDefinitions.Add(new RowDefinition{Height=new GridLength(23)});
         root.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
         var row=new Grid{Background=Brushes.Transparent};
@@ -800,7 +801,7 @@ public sealed class MainWindow:Window
             opening=true;failureHandled=false;stoppedForUnavailable=false;
             playerSnapshot=default;current=t;playingFile=QueueNavigation.PreferOffline(t,library.Downloads);
             Interlocked.Exchange(ref lastKnownPosition,resumePosition);UpdatePlayer();UpdateVisibleRows();SetStatus("Подключение · "+playingFile.Source);
-            var file=playingFile;var seamless=automatic&&!recovering&&library.SeamlessLocal&&file.Local;await Task.Run(()=>audio.Start(file,providers,token,seamless),token);token.ThrowIfCancellationRequested();
+            var file=playingFile;var seamless=automatic&&!recovering&&library.SeamlessLocal&&file.Local;await Task.Run(()=>audio.Start(file,providers,token,seamless,automatic,recovering),token);token.ThrowIfCancellationRequested();
         }
         catch(Exception e){if(!token.IsCancellationRequested&&!exiting)failure=e;}
         finally{if(acquired){opening=false;playbackGate.Release();}if(playCancel==cts)pendingTrack=null;UpdatePlayer();}
@@ -1451,13 +1452,14 @@ public sealed class MainWindow:Window
         s.Children.Add(Label("Устройство вывода",15,false,true));
         var devices=new List<(string Id,string Name)>{("","По умолчанию Windows")};devices.AddRange(audio.Devices());
         var output=new ComboBox{ItemsSource=devices.Select(x=>x.Name).ToList(),SelectedIndex=Math.Max(0,devices.FindIndex(x=>x.Id==library.OutputDevice)),Margin=new Thickness(0,6,0,12)};s.Children.Add(output);
-        s.Children.Add(Label("ReplayGain (для файлов с метаданными)",15,false,true));
-        var gain=new ComboBox{ItemsSource=new[]{"По композиции","По альбому","Выключено"},SelectedIndex=library.ReplayGain=="album"?1:library.ReplayGain=="none"?2:0,Margin=new Thickness(0,6,0,12)};s.Children.Add(gain);
-        s.Children.Add(Label("Плавный переход между песнями",15,false,true));
+        s.Children.Add(Label("Выравнивание громкости (ReplayGain)",15,false,true));
+        var gain=new ComboBox{ItemsSource=new[]{"Между песнями","По альбому","Выключено"},SelectedIndex=library.ReplayGain=="album"?1:library.ReplayGain=="none"?2:0,Margin=new Thickness(0,6,0,12)};s.Children.Add(gain);
+        var gainHint=Label("Постоянная поправка по метаданным записи. Тихие и громкие фрагменты внутри песни сохраняются. Без метаданных исходная громкость не изменяется. Режим вступает в силу после перезапуска.",11,true);gainHint.TextWrapping=TextWrapping.Wrap;s.Children.Add(gainHint);
+        s.Children.Add(Label("Crossfade (отдельный эффект)",15,false,true));
         var fades=new[]{0,1000,1800,3000,5000};var fade=new ComboBox{ItemsSource=new[]{"Отключён","1 секунда","1,8 секунды","3 секунды","5 секунд"},SelectedIndex=Math.Max(0,Array.IndexOf(fades,library.CrossfadeMs)),Margin=new Thickness(0,5,0,10)};s.Children.Add(fade);
         var seamlessLocal=new CheckBox{Content="Предзагрузка следующего локального файла",Foreground=B("Fg"),IsChecked=library.SeamlessLocal,Margin=new Thickness(0,0,0,8),ToolTip="При отключённом Crossfade уменьшает паузу между локальными файлами. Точная бесшовность зависит от декодера."};s.Children.Add(seamlessLocal);
-        var starts=new[]{0,350,500,1000,2000,3000};var startFade=new ComboBox{ItemsSource=new[]{"Отключено","0,35 секунды","0,5 секунды","1 секунда","2 секунды","3 секунды"},SelectedIndex=Math.Max(0,Array.IndexOf(starts,library.FadeInMs)),Margin=new Thickness(0,5,0,10)};s.Children.Add(Label("Плавное начало / продолжение",15,false,true));s.Children.Add(startFade);
-        var endFade=new ComboBox{ItemsSource=startFade.ItemsSource,SelectedIndex=Math.Max(0,Array.IndexOf(starts,library.FadeOutMs)),Margin=new Thickness(0,5,0,10)};s.Children.Add(Label("Плавное затухание / пауза",15,false,true));s.Children.Add(endFade);
+        var starts=new[]{0,350,500,1000,2000,3000};var startFade=new ComboBox{ItemsSource=new[]{"Отключено","0,35 секунды","0,5 секунды","1 секунда","2 секунды","3 секунды"},SelectedIndex=Math.Max(0,Array.IndexOf(starts,library.FadeInMs)),Margin=new Thickness(0,5,0,10)};s.Children.Add(Label("Плавное начало / продолжение вручную",15,false,true));s.Children.Add(startFade);
+        var endFade=new ComboBox{ItemsSource=startFade.ItemsSource,SelectedIndex=Math.Max(0,Array.IndexOf(starts,library.FadeOutMs)),Margin=new Thickness(0,5,0,10)};s.Children.Add(Label("Плавное затухание / пауза вручную",15,false,true));s.Children.Add(endFade);
         s.Children.Add(Label("Визуализатор звука",15,false,true));
         var mainVisual=new CheckBox{Content="В большом окне",Foreground=B("Fg"),IsChecked=library.MainSpectrum,Margin=new Thickness(0,4,0,6)};s.Children.Add(mainVisual);
         var miniVisual=new CheckBox{Content="В подсказке мини-плеера",Foreground=B("Fg"),IsChecked=library.MiniSpectrum,Margin=new Thickness(0,4,0,10)};s.Children.Add(miniVisual);
