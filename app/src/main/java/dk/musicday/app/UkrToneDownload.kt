@@ -27,9 +27,10 @@ internal object UkrToneDownload {
    if(!dir.exists()&&!dir.mkdirs())throw IOException("Не удалось создать папку")
    val output=File(dir,UUID.randomUUID().toString()+".mp3")
    file=output
+   var resolved=t
    fun transfer()=output.outputStream().use{out->
     if(t.source=="Зайцев.NET")ZaycevPublicAudio.copyDownload(t,out){network(c,wifiOnly)}
-    else UkrToneCatalog.copyDownload(t,out){network(c,wifiOnly)}
+    else UkrToneCatalog.copyDownload(t,out,onResolved={resolved=it}){network(c,wifiOnly)}
    }
    val bytes=try{transfer()}catch(e:IOException){
     if(Thread.currentThread().isInterrupted||!DownloadRetry.temporary(e))throw e
@@ -37,7 +38,7 @@ internal object UkrToneDownload {
     output.delete();network(c,wifiOnly);Thread.sleep(1000L);transfer()
    }
    val uri=FileProvider.getUriForFile(c,c.packageName+".provider.audio",output)
-   val saved=Downloads.storeVerified(c,t,uri,"audio/mpeg",bytes,publishMp3File=true)?:throw IOException("Не удалось проверить аудиофайл")
+   val saved=Downloads.storeVerified(c,resolved,uri,"audio/mpeg",bytes,publishMp3File=true)?:throw IOException("Не удалось проверить аудиофайл")
    if(saved!=uri)output.delete()
    file=null
    return saved
