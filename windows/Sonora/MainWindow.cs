@@ -47,7 +47,7 @@ public sealed class MainWindow:Window
         internal readonly string[] Sources=sources;
         internal readonly CancellationTokenSource Cancel=new();
         internal readonly HashSet<string> Played=new(StringComparer.Ordinal);
-        internal int Page=page,EmptyPages;
+        internal int Page=page,EmptyPages,Failures;
         internal bool Ended=ended,Blocked;
         internal long RetryAt;
         internal string LastError="";
@@ -57,6 +57,7 @@ public sealed class MainWindow:Window
     private bool catalogReady,waitingAdvance;
     private string[] loadedCatalogSources=Array.Empty<string>();
     private long advanceEpoch,nextQueueCheck;
+    private Func<QueuePageState,int,CancellationToken,Task<List<Track>>>? queueTestLoader;
     private Track? current;
     private CancellationTokenSource? catalogCancel,playCancel;
     private bool mini,exiting,updating,repeat,shuffle;
@@ -462,6 +463,43 @@ public sealed class MainWindow:Window
         }
         return results.ToArray();
     }
+    internal void TestQueuePagination()
+    {
+        if(!testMode)throw new InvalidOperationException("Test-only queue simulation");
+        var oldQueue=queue;var oldState=queuePages;var oldTrack=current;var oldSection=section;var oldMini=mini;var oldRepeat=repeat;var oldShuffle=shuffle;var oldReady=catalogReady;var oldCheck=nextQueueCheck;
+        var oldContext=SynchronizationContext.Current;SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(Dispatcher));
+        void Check(bool ok,string name){if(!ok)throw new InvalidOperationException(name);}
+        List<Track> RowsFor(int start)=>Enumerable.Range(start,50).Select(i=>new Track("page-test:"+i,"Track "+i,"Artist","Зайцев.NET","")).ToList();
+        bool Await(Task<bool> task){
+            if(!task.IsCompleted){var frame=new DispatcherFrame();task.ContinueWith(_=>Dispatcher.BeginInvoke(new Action(()=>frame.Continue=false)),TaskScheduler.Default);Dispatcher.PushFrame(frame);}
+            return task.GetAwaiter().GetResult();
+        }
+        try{
+            queue=RowsFor(1);queuePages=new QueuePageState("Зайцев.NET","Artist",new[]{"Зайцев.NET"},1);
+            var state=queuePages;repeat=false;shuffle=false;catalogReady=false;section="Избранное";mini=true;nextQueueCheck=0;
+            var calls=new List<int>();
+            queueTestLoader=(context,requested,token)=>{
+                token.ThrowIfCancellationRequested();Check(context.Source=="Зайцев.NET"&&context.Query=="Artist","Original playback source and search preserved");calls.Add(requested);
+                return Task.FromResult(requested switch{2=>new[]{queue[49]}.Concat(RowsFor(51)).ToList(),3=>new List<Track>(),4=>RowsFor(101),_=>throw new TimeoutException("Test timeout")});
+            };
+            current=queue[38];PrefetchQueue();Check(state.Pending==null&&calls.Count==0,"No eager catalog requests while more than ten tracks remain");
+            current=queue[39];nextQueueCheck=0;PrefetchQueue();var pending=state.Pending;
+            Check(pending!=null&&ReferenceEquals(pending,FillQueue(state)),"Single shared prefetch task");
+            Check(Await(pending!)&&queue.Count==100&&calls.SequenceEqual(new[]{2}),"Load next 50 while mini player / other section active");
+            Check(QueueNext("page-test:50",1)?.Id=="page-test:51"&&queue.Select(t=>t.Id).Distinct().Count()==100,"Track 50 advances to 51 without duplicates");
+            current=queue[89];nextQueueCheck=0;PrefetchQueue();Check(state.Pending!=null&&Await(state.Pending!)&&calls.SequenceEqual(new[]{2,3,4})&&queue.Count==150,"Filtered empty intermediate page does not end playback");
+            Check(QueueNext("page-test:100",1)?.Id=="page-test:101"&&QueueNext("page-test:150",1)==null,"Do not wrap at a page boundary before fetching");
+            current=queue[^1];nextQueueCheck=0;PrefetchQueue();Check(state.Pending!=null&&!Await(state.Pending!)&&state.Page==4&&!state.Blocked&&state.RetryAt>Environment.TickCount64,"Temporary failure preserves next page and backs off");
+            queueTestLoader=(_,requested,_)=>Task.FromResult(RowsFor(151));
+            state.RetryAt=0;Check(Await(FillQueue(state))&&queue.Count==200&&QueueNext("page-test:150",1)?.Id=="page-test:151","Recover same page and continue music");
+            queueTestLoader=(_,_,_)=>throw new ProviderHttpException(403);
+            Check(!Await(FillQueue(state))&&state.Blocked&&state.Page==5,"Permanent HTTP refusal stops automatic retries");
+            state.Blocked=false;state.RetryAt=0;queueTestLoader=(_,_,_)=>Task.FromResult(RowsFor(151));
+            Check(!Await(FillQueue(state))&&state.Ended&&queue.Count==200,"Repeated duplicate pages end bounded pagination");
+        }finally{
+            queueTestLoader=null;ResetQueuePages();queue=oldQueue;queuePages=oldState;current=oldTrack;section=oldSection;mini=oldMini;repeat=oldRepeat;shuffle=oldShuffle;catalogReady=oldReady;nextQueueCheck=oldCheck;SynchronizationContext.SetSynchronizationContext(oldContext);
+        }
+    }
     internal void SmokeTestViews()
     {
         catalog.Add(new Track("fixture","Test song","Test artist","Z3.FM","https://z3.fm/song/123"));RefreshRows();
@@ -480,7 +518,7 @@ public sealed class MainWindow:Window
         job.Percent=61;RefreshDownloadProgress();if(row.Bar.Value!=61)throw new InvalidOperationException("Incremental download progress");
         activeDownloads.Clear();job.Cancel.Dispose();RememberDownload(fixture,"Сохранено");RefreshDownloadProgress();if(downloadState?.Text!="Сохранено")throw new InvalidOperationException("Download result");section="Каталог";
         mini=false;var compact=library.CompactRows;library.CompactRows=true;Build();if(list?.ItemTemplate.LoadContent() is not Grid)throw new InvalidOperationException("Compact catalog row template");library.CompactRows=compact;Build();var light=library.Light;var system=library.SystemTheme;library.SystemTheme=false;library.Light=!light;SetTheme();Build();library.Light=light;library.SystemTheme=system;
-        timer.Stop();persistTimer.Stop();exiting=true;audio.Dispose();providers.Dispose();tray.Dispose();Close();
+        timer.Stop();persistTimer.Stop();exiting=true;ResetQueuePages();audio.Dispose();providers.Dispose();tray.Dispose();Close();
     }
     private void RememberMiniPosition()
     {
@@ -582,11 +620,12 @@ public sealed class MainWindow:Window
     }
     private void SetStatus(string text){status=text;if(statusText!=null)statusText.Text=text;}
     private async Task PersistAsync(){persistTimer.Stop();try{await library.SaveAsync();}catch(Exception e)when(e is IOException or UnauthorizedAccessException){if(!exiting)SetStatus("Не удалось сохранить настройки");}}
-    private void Persist(){if(exiting)return;persistTimer.Stop();persistTimer.Start();}
+    private void Persist(){if(exiting||testMode)return;persistTimer.Stop();persistTimer.Start();}
     private string[] SelectedCatalogSources(string selected)=>selected==Providers.AllSources?library.SearchSources.Where(x=>x!=Radio.Source&&Providers.Names.Contains(x)).Distinct().ToArray():new[]{selected};
     private bool SameCatalog(QueuePageState state)=>catalogReady&&activeCatalog==state.Source&&activeQuery==state.Query&&loadedCatalogSources.SequenceEqual(state.Sources,StringComparer.Ordinal);
     private void SaveQueueState()
     {
+        if(testMode)return;
         library.LastQueue=queue.ToList();
         library.LastQueueCatalog=queuePages is { } state?new QueueCatalogResume(state.Source,state.Query,state.Sources,state.Page,state.Ended):null;
     }
@@ -613,7 +652,7 @@ public sealed class MainWindow:Window
     {
         if(queuePages!=state||state.Page+1!=requested)return;
         var added=QueueNavigation.AppendUnique(queue,rows);
-        state.Page=requested;state.RetryAt=0;state.LastError="";
+        state.Page=requested;state.RetryAt=0;state.LastError="";state.Failures=0;state.Blocked=false;
         state.EmptyPages=added.Count==0?state.EmptyPages+1:0;
         // Some providers repeat their last page, and filtered searches can have
         // empty intermediate pages. Bound consecutive empty pages, not track count.
@@ -636,7 +675,8 @@ public sealed class MainWindow:Window
                 token.ThrowIfCancellationRequested();
                 if(state.Page>=100){state.Ended=true;SaveQueueState();return false;}
                 var requested=state.Page+1;List<Track> rows;
-                if(state.Source==Providers.AllSources){
+                if(testMode&&queueTestLoader!=null)rows=await queueTestLoader(state,requested,token);
+                else if(state.Source==Providers.AllSources){
                     var batch=await providers.SearchSelected(state.Sources,state.Query,requested,token);
                     if(batch.Failed>=state.Sources.Length)throw new IOException("Все выбранные источники недоступны");
                     rows=batch.Rows;
@@ -655,7 +695,7 @@ public sealed class MainWindow:Window
             return false;
         }catch(Exception e)when(e is IOException or HttpRequestException or System.Text.Json.JsonException or OperationCanceledException or TimeoutException){
             if(!token.IsCancellationRequested&&!exiting&&queuePages==state){
-                state.LastError=SafeError(e);state.Blocked=!QueueNavigation.Transient(e);state.RetryAt=Environment.TickCount64+15_000;
+                state.LastError=SafeError(e);state.Blocked=!QueueNavigation.Transient(e);state.Failures++;state.RetryAt=Environment.TickCount64+Math.Min(60_000,15_000L*state.Failures);
             }
             return false;
         }finally{state.Pending=null;}
@@ -669,7 +709,7 @@ public sealed class MainWindow:Window
     }
     private void PrefetchQueue()
     {
-        if(testMode||exiting||repeat||current==null||queuePages is not { } state||state.Ended||state.Blocked||state.Pending!=null)return;
+        if((testMode&&queueTestLoader==null)||exiting||repeat||current==null||queuePages is not { } state||state.Ended||state.Blocked||state.Pending!=null)return;
         var now=Environment.TickCount64;if(now<nextQueueCheck||now<state.RetryAt)return;nextQueueCheck=now+2000;
         if(SameCatalog(state)&&catalogCancel!=null&&page==state.Page)return;
         if(QueueNavigation.Remaining(queue,current.Id,skippedTracks,shuffle?state.Played:null)<=10)_=FillQueue(state);
