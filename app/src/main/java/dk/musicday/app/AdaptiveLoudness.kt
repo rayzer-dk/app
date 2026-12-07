@@ -2,60 +2,55 @@ package dk.musicday.app
 
 import kotlin.math.sqrt
 
-/**
- * Bounded, attenuation-only loudness leveling. Estimates the original RMS in short windows;
- * it never amplifies input, adds audio latency, or changes the number of frames.
- */
+/** One bounded track-level RMS estimate, not a compressor or a continuous AGC.
+ * Untagged audio uses at most one gentle correction. Subsequent dynamics are intact.
+ * Silence is excluded from the estimate. No digital boost or clipping is introduced. */
 internal class AdaptiveLoudness {
-    private var windowSamples = 1
-    private var samples = 0
-    private var squares = 0L
-    private var target = 1f
-    private var applied = 1f
-    private var frameStep = 0f
-
-    fun reset(sampleRate: Int, channels: Int) {
-        windowSamples = (sampleRate * channels / 10).coerceAtLeast(1)
-        samples = 0
-        squares = 0
-        target = 1f
-        applied = 1f
-        frameStep = 0f
-    }
-
-    /** One gain per frame avoids changing the stereo image. */
-    fun beginFrame(): Float {
-        applied = if (frameStep < 0f) {
-            (applied + frameStep).coerceAtLeast(target)
-        } else {
-            (applied + frameStep).coerceAtMost(target)
-        }
-        return applied
-    }
-
-    fun observe(sample: Short, sampleRate: Int) {
-        val n = sample.toInt()
-        squares += n.toLong() * n
-        if (++samples < windowSamples) return
-        val rms = sqrt(squares.toDouble() / samples)
-        squares = 0
-        samples = 0
-
-        // Hold the previous estimate through silence. Apply a quick fade down and a slower
-        // recovery so short quiet passages between notes don't pump the volume.
-        if (rms < SILENCE_RMS) return
-        val desired = (TARGET_RMS / rms).toFloat().coerceIn(MIN_GAIN, 1f)
-        if (desired == target) return
-        target = desired
-        val fadeSeconds = if (target < applied) ATTACK_SECONDS else RELEASE_SECONDS
-        frameStep = (target - applied) / (sampleRate * fadeSeconds).coerceAtLeast(1f)
-    }
-
-    private companion object {
-        const val TARGET_RMS = 4630.0 // Approximately -17 dBFS.
-        const val SILENCE_RMS = 184.0 // Approximately -45 dBFS.
-        const val MIN_GAIN = 0.25f
-        const val ATTACK_SECONDS = 0.25f
-        const val RELEASE_SECONDS = 2f
-    }
+ private var rate=1
+ private var windowSamples=1
+ private var samples=0
+ private var squares=0L
+ private var activeWindows=0
+ private var totalWindows=0
+ private var energy=0.0
+ private var target=1f
+ private var applied=1f
+ private var step=0f
+ var settledGain:Float?=null
+  private set
+ fun reset(sampleRate:Int,channels:Int,knownGain:Float?=null){
+  rate=sampleRate.coerceAtLeast(1)
+  windowSamples=(rate*channels.coerceIn(1,32)/2).coerceAtLeast(1)
+  samples=0;squares=0;activeWindows=0;totalWindows=0;energy=0.0
+  settledGain=knownGain?.coerceIn(MIN_GAIN,1f)
+  target=settledGain?:1f;applied=target;step=0f
+ }
+ fun beginFrame():Float{
+  if(step<0f){
+   applied=(applied+step).coerceAtLeast(target)
+   if(applied<=target)step=0f
+  }
+  return applied
+ }
+ fun observe(sample:Short,sampleRate:Int){
+  if(settledGain!=null)return
+  val n=sample.toInt()
+  squares+=n.toLong()*n
+  if(++samples<windowSamples)return
+  val mean=squares.toDouble()/samples
+  samples=0;squares=0;totalWindows++
+  if(mean>=SILENCE_RMS*SILENCE_RMS){energy+=mean;activeWindows++}
+  // Eight seconds of non-silent samples, with a 20-second observation cap.
+  // Never learn from a very short intro alone.
+  if(activeWindows<16&&totalWindows<40)return
+  val rms=if(activeWindows>=4)sqrt(energy/activeWindows)else 0.0
+  target=if(rms>TARGET_RMS)(TARGET_RMS/rms).toFloat().coerceIn(MIN_GAIN,1f)else 1f
+  settledGain=target
+  step=(target-applied)/(rate*2f)
+ }
+ private companion object{
+  const val TARGET_RMS=4630.0
+  const val SILENCE_RMS=328.0
+  const val MIN_GAIN=0.39810717f // -8 dB maximum correction for an estimate.
+ }
 }
