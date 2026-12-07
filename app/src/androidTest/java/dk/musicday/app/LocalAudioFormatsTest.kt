@@ -29,7 +29,20 @@ class LocalAudioFormatsTest {
     @Test fun opusPlays() = assertPlayback("opus", "audio/opus")
     @Test fun mp4AacPlays() = assertPlayback("mp4", "audio/mp4")
 
-    private fun assertPlayback(extension: String, mimeType: String) {
+    @Test fun wavRecorderPlays() = assertPlayback("wav", "audio/wav")
+    @Test fun m4aRecorderPlays() = assertPlayback("m4a", "audio/mp4")
+    @Test fun aacAdtsPlays() = assertPlayback("aac", "audio/aac")
+    @Test fun threeGpRecorderPlays() = assertPlayback("3gp", "audio/3gpp")
+    @Test fun iPhoneRingtonePlays() = assertPlayback("m4r", "audio/mp4")
+    @Test fun appleLosslessPlays() = assertPlayback("m4a", "audio/mp4", "tone-alac.m4a")
+    @Test fun ac3Plays() = assertPlayback("ac3", "audio/ac3")
+    @Test fun ffmpegDecoderAvailable(){
+        val library=Class.forName("androidx.media3.decoder.ffmpeg.FfmpegLibrary")
+        assertTrue("Native FFmpeg decoder unavailable",library.getMethod("isAvailable").invoke(null)==true)
+        assertTrue("ALAC decoder unavailable",library.getMethod("supportsFormat",String::class.java).invoke(null,"audio/alac")==true)
+    }
+
+    private fun assertPlayback(extension: String, mimeType: String, fixture: String="tone.$extension") {
         ActivityScenario.launch(MainActivity::class.java).use {
             val instrumentation = InstrumentationRegistry.getInstrumentation()
             val app = instrumentation.targetContext
@@ -49,7 +62,7 @@ class LocalAudioFormatsTest {
             ))
             try {
                 if(extension=="mp3") assertTrue(prefs.edit().putBoolean("replay_gain",true).commit())
-                instrumentation.context.assets.open("musicday-formats/tone.$extension").use { input ->
+                instrumentation.context.assets.open("musicday-formats/$fixture").use { input ->
                     checkNotNull(resolver.openOutputStream(uri)).use { output -> input.copyTo(output) }
                 }
                 assertEquals("Publishing $extension in MediaStore", 1, resolver.update(
