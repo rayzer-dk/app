@@ -41,6 +41,22 @@ public sealed class MainWindow:Window
     private string? activeCatalog;
     private string? activeQuery;
     private List<Track> queue=new();
+    private sealed class QueuePageState(string source,string query,string[] sources,int page,bool ended=false)
+    {
+        internal readonly string Source=source,Query=query;
+        internal readonly string[] Sources=sources;
+        internal readonly CancellationTokenSource Cancel=new();
+        internal readonly HashSet<string> Played=new(StringComparer.Ordinal);
+        internal int Page=page,EmptyPages;
+        internal bool Ended=ended,Blocked;
+        internal long RetryAt;
+        internal string LastError="";
+        internal Task<bool>? Pending;
+    }
+    private QueuePageState? queuePages;
+    private bool catalogReady,waitingAdvance;
+    private string[] loadedCatalogSources=Array.Empty<string>();
+    private long advanceEpoch,nextQueueCheck;
     private Track? current;
     private CancellationTokenSource? catalogCancel,playCancel;
     private bool mini,exiting,updating,repeat,shuffle;
@@ -120,7 +136,15 @@ public sealed class MainWindow:Window
         testMode=smokeTest;
         library.MiniLayoutRevision=1;
         audio=new Playback(test:smokeTest,replayGain:library.ReplayGain){CrossfadeMilliseconds=Math.Clamp(library.CrossfadeMs,0,5000),FadeInMilliseconds=Math.Clamp(library.FadeInMs,0,3000),FadeOutMilliseconds=Math.Clamp(library.FadeOutMs,0,3000)};
-        current=library.LastTrack;resumePosition=Math.Max(0,library.LastPosition);if(current!=null){queue=library.LastQueue.ToList();if(!queue.Any(t=>t.Id==current.Id))queue.Insert(0,current);}
+        current=library.LastTrack;resumePosition=Math.Max(0,library.LastPosition);if(current!=null){
+            queue=library.LastQueue.ToList();
+            var restored=queue.Any(t=>t.Id==current.Id);
+            if(!restored)queue.Insert(0,current);
+            if(restored&&library.LastQueueCatalog is { } saved&&saved.Page is >=1 and <=100&&saved.Source!=Radio.Source&&
+               (saved.Source==Providers.AllSources||Providers.Names.Contains(saved.Source))&&saved.Sources is { Length:>0 }&&saved.Sources.All(x=>x!=Radio.Source&&Providers.Names.Contains(x))&&
+               queue.All(t=>saved.Sources.Contains(t.Source)))
+                queuePages=new QueuePageState(saved.Source,saved.Query??"",saved.Sources.Distinct().ToArray(),saved.Page,saved.Ended);
+        }
         Title="Sonora v0.2.7";Width=mainWidth;Height=mainHeight;MinWidth=440;MaxWidth=650;MinHeight=390;
         WindowStartupLocation=WindowStartupLocation.CenterScreen;WindowStyle=WindowStyle.None;
         WindowChrome.SetWindowChrome(this,new WindowChrome{CaptionHeight=0,ResizeBorderThickness=new Thickness(6),CornerRadius=new CornerRadius(12),GlassFrameThickness=new Thickness(0)});
@@ -559,24 +583,117 @@ public sealed class MainWindow:Window
     private void SetStatus(string text){status=text;if(statusText!=null)statusText.Text=text;}
     private async Task PersistAsync(){persistTimer.Stop();try{await library.SaveAsync();}catch(Exception e)when(e is IOException or UnauthorizedAccessException){if(!exiting)SetStatus("Не удалось сохранить настройки");}}
     private void Persist(){if(exiting)return;persistTimer.Stop();persistTimer.Start();}
+    private string[] SelectedCatalogSources(string selected)=>selected==Providers.AllSources?library.SearchSources.Where(x=>x!=Radio.Source&&Providers.Names.Contains(x)).Distinct().ToArray():new[]{selected};
+    private bool SameCatalog(QueuePageState state)=>catalogReady&&activeCatalog==state.Source&&activeQuery==state.Query&&loadedCatalogSources.SequenceEqual(state.Sources,StringComparer.Ordinal);
+    private void SaveQueueState()
+    {
+        library.LastQueue=queue.ToList();
+        library.LastQueueCatalog=queuePages is { } state?new QueueCatalogResume(state.Source,state.Query,state.Sources,state.Page,state.Ended):null;
+    }
+    private void CancelAdvance(){advanceEpoch++;waitingAdvance=false;}
+    private void ResetQueuePages()
+    {
+        var old=queuePages;queuePages=null;nextQueueCheck=0;
+        if(old==null)return;
+        old.Cancel.Cancel();if(old.Pending is Task pending)_=pending.ContinueWith(_=>old.Cancel.Dispose(),TaskScheduler.Default);else old.Cancel.Dispose();
+    }
+    private void StartQueuePages(Track selected)
+    {
+        ResetQueuePages();
+        if(section!="Каталог"||!catalogReady||activeCatalog!=source||activeQuery!=query||!catalog.Any(t=>t.Id==selected.Id)||source==Radio.Source||loadedCatalogSources.Length==0)return;
+        queuePages=new QueuePageState(source,query,loadedCatalogSources.ToArray(),page,endOfCatalog);
+    }
+    private void AppendVisibleQueue(List<Track> added)
+    {
+        if(added.Count==0)return;
+        if(section=="Очередь"&&list?.ItemsSource is ObservableCollection<Track> view){foreach(var track in added)view.Add(track);QueueVisibleRows(list);}
+        SaveQueueState();Persist();
+    }
+    private void AcceptQueuePage(QueuePageState state,int requested,List<Track> rows)
+    {
+        if(queuePages!=state||state.Page+1!=requested)return;
+        var added=QueueNavigation.AppendUnique(queue,rows);
+        state.Page=requested;state.RetryAt=0;state.LastError="";
+        state.EmptyPages=added.Count==0?state.EmptyPages+1:0;
+        // Some providers repeat their last page, and filtered searches can have
+        // empty intermediate pages. Bound consecutive empty pages, not track count.
+        if(state.Page>=100||state.EmptyPages>=(state.Query.Length==0?3:8))state.Ended=true;
+        AppendVisibleQueue(added);
+        if(added.Count==0){SaveQueueState();Persist();}
+    }
+    private Task<bool> FillQueue(QueuePageState state)
+    {
+        if(exiting||queuePages!=state||state.Ended||state.Blocked||Environment.TickCount64<state.RetryAt)return Task.FromResult(false);
+        if(state.Pending!=null)return state.Pending;
+        var token=state.Cancel.Token;
+        return state.Pending=FillQueueCore(state,token);
+    }
+    private async Task<bool> FillQueueCore(QueuePageState state,CancellationToken token)
+    {
+        await Task.Yield();
+        try{
+            while(!state.Ended&&!exiting&&queuePages==state){
+                token.ThrowIfCancellationRequested();
+                if(state.Page>=100){state.Ended=true;SaveQueueState();return false;}
+                var requested=state.Page+1;List<Track> rows;
+                if(state.Source==Providers.AllSources){
+                    var batch=await providers.SearchSelected(state.Sources,state.Query,requested,token);
+                    if(batch.Failed>=state.Sources.Length)throw new IOException("Все выбранные источники недоступны");
+                    rows=batch.Rows;
+                }else rows=await providers.Catalog(state.Source,state.Query,requested,token);
+                if(exiting||queuePages!=state||token.IsCancellationRequested)return false;
+                var before=queue.Count;
+                AcceptQueuePage(state,requested,rows);
+                // Keep the open catalog in sync without replacing or scrolling it.
+                if(SameCatalog(state)&&catalogCancel==null&&page+1==requested){
+                    var added=QueueNavigation.AppendUnique(catalog,rows);page=requested;endOfCatalog=state.Ended;
+                    if(section=="Каталог"&&list?.ItemsSource is ObservableCollection<Track> view){foreach(var track in added)view.Add(track);QueueVisibleRows(list);}
+                }
+                if(queue.Count>before)return true;
+                if(!state.Ended)await Task.Delay(250,token);
+            }
+            return false;
+        }catch(Exception e)when(e is IOException or HttpRequestException or System.Text.Json.JsonException or OperationCanceledException or TimeoutException){
+            if(!token.IsCancellationRequested&&!exiting&&queuePages==state){
+                state.LastError=SafeError(e);state.Blocked=!QueueNavigation.Transient(e);state.RetryAt=Environment.TickCount64+15_000;
+            }
+            return false;
+        }finally{state.Pending=null;}
+    }
+    private Track? QueueNext(string? id,int delta,bool paginated=true)
+    {
+        var state=queuePages;
+        if(!paginated||state==null||delta<0||state.Ended)return QueueNavigation.Next(queue,id,skippedTracks,delta,shuffle);
+        if(shuffle){var excluded=new HashSet<string>(skippedTracks);excluded.UnionWith(state.Played);if(id!=null)excluded.Add(id);return QueueNavigation.Next(queue,id,excluded,delta,true);}
+        return QueueNavigation.Next(queue,id,skippedTracks,delta,false,wrap:false);
+    }
+    private void PrefetchQueue()
+    {
+        if(testMode||exiting||repeat||current==null||queuePages is not { } state||state.Ended||state.Blocked||state.Pending!=null)return;
+        var now=Environment.TickCount64;if(now<nextQueueCheck||now<state.RetryAt)return;nextQueueCheck=now+2000;
+        if(SameCatalog(state)&&catalogCancel!=null&&page==state.Page)return;
+        if(QueueNavigation.Remaining(queue,current.Id,skippedTracks,shuffle?state.Played:null)<=10)_=FillQueue(state);
+    }
     private async Task LoadCatalog(bool more,bool refresh=false)
     {
         if(exiting)return;
         if(more&&(catalogCancel!=null||endOfCatalog||page>=100))return;
-        if(!more)endOfCatalog=false;
+        if(more&&queuePages is { } shared&&SameCatalog(shared)&&shared.Page==page&&shared.Pending is Task<bool> loading){await loading;return;}
+        if(!more){endOfCatalog=false;catalogReady=false;}
         catalogCancel?.Cancel();var cts=new CancellationTokenSource();catalogCancel=cts;
-        var selectedSource=source;var q=query;var requested=more?page+1:1;
+        var selectedSource=source;var q=query;var requested=more?page+1:1;var selectedSources=SelectedCatalogSources(selectedSource);
         if(!more&&(activeCatalog!=selectedSource||activeQuery!=q)){catalog.Clear();RefreshRows();}
         activeCatalog=selectedSource;activeQuery=q;
         SetStatus("Загрузка каталога · "+selectedSource);
         try
         {
             int failed=0;List<Track> rows;
-            if(selectedSource==Providers.AllSources){var result=await providers.SearchSelected(library.SearchSources.ToArray(),q,requested,cts.Token,refresh);rows=result.Rows;failed=result.Failed;}
+            if(selectedSource==Providers.AllSources){var result=await providers.SearchSelected(selectedSources,q,requested,cts.Token,refresh);rows=result.Rows;failed=result.Failed;}
             else rows=await providers.Catalog(selectedSource,q,requested,cts.Token,refresh,library.RadioCountry,library.RadioLanguage,library.RadioGenre);
             if(cts.IsCancellationRequested||exiting||catalogCancel!=cts)return;
             if(!more)catalog.Clear();
-            var known=catalog.Select(x=>x.Id).ToHashSet();var added=rows.Where(t=>known.Add(t.Id)).ToList();catalog.AddRange(added);page=requested;endOfCatalog=more&&added.Count==0&&failed==0&&q.Length==0;if(more&&(section is "Каталог" or "Радио")&&list?.ItemsSource is ObservableCollection<Track> visible){foreach(var track in added)visible.Add(track);UpdateVisibleRows();}else RefreshRows();
+            var added=QueueNavigation.AppendUnique(catalog,rows);page=requested;catalogReady=selectedSource!=Providers.AllSources||failed<selectedSources.Length;loadedCatalogSources=selectedSources;endOfCatalog=more&&added.Count==0&&failed==0&&q.Length==0;
+            if(more&&catalogReady&&queuePages is { } continuation&&SameCatalog(continuation)&&continuation.Pending==null&&continuation.Page+1==requested)AcceptQueuePage(continuation,requested,rows);if(more&&(section is "Каталог" or "Радио")&&list?.ItemsSource is ObservableCollection<Track> visible){foreach(var track in added)visible.Add(track);UpdateVisibleRows();}else RefreshRows();
             if(pendingScrollKey==ScrollKey()&&scrollPositions.TryGetValue(pendingScrollKey,out var saved)){var view=list;Dispatcher.BeginInvoke(DispatcherPriority.Loaded,new Action(()=>{if(view!=null&&list==view){Child<ScrollViewer>(view)?.ScrollToVerticalOffset(saved.Offset);view.SelectedItem=catalog.FirstOrDefault(t=>t.Id==saved.Id);}}));}pendingScrollKey=null;
             var stale=selectedSource==Providers.AllSources?library.SearchSources.Any(x=>providers.IsStaleCatalog(x,q,requested)):providers.IsStaleCatalog(selectedSource,q,requested);
             SetStatus(catalog.Count+" композиций · "+selectedSource+(stale?" · сохранённый каталог, временно нет связи":"")+(failed>0?" · недоступно источников: "+failed:"")+(q.Length>0&&selectedSource is "UKRtone" or "Зайцев.NET" or "Easy Apps UA" or "Музпортал" or Providers.AllSources?" · часть поиска по страницам каталога":""));
@@ -605,7 +722,7 @@ public sealed class MainWindow:Window
             var rows=await Task.Run(()=>{if(new FileInfo(path).Length>2_000_000)throw new IOException("Слишком большой HTML");return Providers.ImportZ3Metadata(File.ReadAllText(path));},cts.Token);
             if(exiting||catalogCancel!=cts||source!="Z3.FM"||section!="Каталог")return;
             if(rows.Count==0){SetStatus("В файле нет распознанных композиций Z3.FM");return;}
-            query="";if(search!=null)search.Text="";catalog.Clear();catalog.AddRange(rows);activeCatalog=source;activeQuery=query;page=1;endOfCatalog=true;RefreshRows();SetStatus(rows.Count+" композиций · импортированный каталог Z3.FM");
+            query="";if(search!=null)search.Text="";catalog.Clear();catalog.AddRange(rows);activeCatalog=source;activeQuery=query;page=1;endOfCatalog=true;catalogReady=false;RefreshRows();SetStatus(rows.Count+" композиций · импортированный каталог Z3.FM");
         }catch(Exception e){if(!cts.IsCancellationRequested&&!exiting)SetStatus("Импорт Z3.FM: "+SafeError(e));}
         finally{if(catalogCancel==cts)catalogCancel=null;cts.Dispose();}
     }
@@ -613,6 +730,7 @@ public sealed class MainWindow:Window
     private async void Play(Track t,bool preserveQueue=false,bool recovering=false,bool automatic=false)
     {
         if(exiting)return;
+        CancelAdvance();
         if(!recovering)
         {
             reconnect?.Cancel();reconnect=null;retries=0;
@@ -622,7 +740,7 @@ public sealed class MainWindow:Window
         preloadCancel?.Cancel();preloadAttempt=null;
         var previous=playCancel;previous?.Cancel();previous?.Dispose();
         var cts=new CancellationTokenSource();var token=cts.Token;playCancel=cts;pendingTrack=t;
-        if(!preserveQueue){queue=Rows().ToList();if(!queue.Any(x=>x.Id==t.Id))queue.Insert(0,t);}
+        if(!preserveQueue){queue=Rows().ToList();if(!queue.Any(x=>x.Id==t.Id))queue.Insert(0,t);StartQueuePages(t);SaveQueueState();}
         var acquired=false;Exception? failure=null;
         try
         {
@@ -644,7 +762,7 @@ public sealed class MainWindow:Window
     private void PlaybackStarted(CancellationTokenSource? attempt)
     {
         if(exiting||opening||failureHandled||stoppedForUnavailable||attempt==null||attempt!=playCancel||current==null)return;
-        SetStatus("Воспроизведение");transitionTimer.Start();
+        SetStatus("Воспроизведение");transitionTimer.Start();if(queuePages is { } continuation)continuation.Played.Add(current.Id);PrefetchQueue();
         if(resumePosition>0&&audio.Player.IsSeekable){var pos=resumePosition;resumePosition=0;_=SeekAsync(null,pos);}
         if(rememberedAttempt!=attempt)
         {
@@ -672,17 +790,18 @@ public sealed class MainWindow:Window
         if(!playerSnapshot.Playing){if(playerSnapshot.State is LibVLCSharp.Shared.VLCState.Stopped or LibVLCSharp.Shared.VLCState.Paused)transitionTimer.Stop();return;}
         var duration=audio.CrossfadeMilliseconds;
         if(current==null||current.Source==Radio.Source||queue.Count==0)return;
+        PrefetchQueue();
         var length=playerSnapshot.Length;var position=playerSnapshot.Time;
         if(duration<=0){
             if(library.SeamlessLocal&&!shuffle&&length>=5000&&position>=1000&&length-position is >0 and <=6000){
-                var candidate=repeat?current:QueueNavigation.Next(queue,current.Id,skippedTracks);
+                var candidate=repeat?current:QueueNext(current.Id,1);
                 if(candidate!=null){var local=QueueNavigation.PreferOffline(candidate,library.Downloads);if(local.Local&&preloadAttempt!=local.Id)_=PrepareNextLocal(local);}
             }
             return;
         }
         // Don't skip short clips, or start early when the duration is unknown.
         if(length<duration*3L||position<1000||length-position>duration+250||length-position<=0)return;
-        if(!repeat&&QueueNavigation.Next(queue,current.Id,skippedTracks,shuffle:shuffle)==null)return;
+        if(!repeat&&QueueNext(current.Id,1)==null)return;
         transitionTimer.Stop();Next(1,true);
     }
     private async Task PrepareNextLocal(Track track)
@@ -723,18 +842,15 @@ public sealed class MainWindow:Window
     private void SkipUnavailable(Track unavailable)
     {
         skippedTracks.Add(unavailable.Id);resumePosition=0;
-        var next=QueueNavigation.Next(queue,unavailable.Id,skippedTracks,shuffle:shuffle);
-        if(next==null){StopUnavailableQueue();return;}
         SetStatus("Пропущена недоступная композиция");
-        // Repeat never pins a failed recording. The same favorite is retained.
-        Play(next,true,automatic:true);
+        Next(1,true,fromFailure:true);
     }
-    private async void StopUnavailableQueue()
+    private async void StopUnavailableQueue(string message="В очереди нет доступных композиций")
     {
         if(stoppedForUnavailable)return;
         stoppedForUnavailable=true;failureHandled=true;
         var attempt=playCancel;attempt?.Cancel();
-        SetStatus("В очереди нет доступных композиций");
+        SetStatus(message);
         await playbackGate.WaitAsync();
         try{if(!exiting&&playCancel==attempt){opening=true;await Task.Run(audio.Stop);}}
         finally{opening=false;playbackGate.Release();UpdatePlayer();}
@@ -818,19 +934,44 @@ public sealed class MainWindow:Window
     private void TogglePlay()
     {
         if(exiting||opening)return;
+        if(waitingAdvance){CancelAdvance();if(!playerSnapshot.Playing){SetStatus("Ожидание следующей страницы отменено");return;}}
         if(reconnect!=null){reconnect.Cancel();reconnect=null;SetStatus("Восстановление отменено");return;}
         if(playerSnapshot.Playing){_=SmoothPause(false);return;}
         if(playerSnapshot.State==LibVLCSharp.Shared.VLCState.Paused){_=SmoothPause(true);return;}
         if(current!=null)Play(current,true);else if(Selected() is Track t)Play(t);
     }
-    private void Next(int delta,bool automatic=false)
+    private async void Next(int delta,bool automatic=false,bool fromFailure=false)
     {
         if(exiting)return;
-        if(queue.Count==0){queue=Rows().ToList();if(queue.Count==0)return;}
+        if(waitingAdvance&&delta>0)return;
+        CancelAdvance();
+        if(queue.Count==0){queue=Rows().ToList();if(queue.Count==0)return;ResetQueuePages();}
         transitionTimer.Stop();resumePosition=0;
         if(!automatic){skippedTracks.Clear();stoppedForUnavailable=false;}
-        if(automatic&&repeat&&current!=null&&!skippedTracks.Contains(current.Id)&&delta>0){Play(current,true,automatic:true);return;}
-        var next=QueueNavigation.Next(queue,pendingTrack?.Id??current?.Id,skippedTracks,delta,shuffle);
+        if(automatic&&!fromFailure&&repeat&&current!=null&&!skippedTracks.Contains(current.Id)&&delta>0){Play(current,true,automatic:true);return;}
+        var id=pendingTrack?.Id??current?.Id;
+        var next=QueueNext(id,delta);
+        if(next==null&&delta>0&&queuePages is { } state&&!state.Ended){
+            var ticket=advanceEpoch;waitingAdvance=true;
+            SetStatus("Подгружаются следующие композиции · "+state.Source);
+            try{
+                // Join an already-running prefetch. After a temporary failure,
+                // wait for its cooldown once, then retry without a tight loop.
+                for(int attempt=0;attempt<2&&!state.Ended&&!state.Blocked;attempt++){
+                    var delay=state.RetryAt-Environment.TickCount64;
+                    if(delay>0)await Task.Delay(TimeSpan.FromMilliseconds(delay),state.Cancel.Token);
+                    if(exiting||ticket!=advanceEpoch||queuePages!=state)return;
+                    await FillQueue(state);
+                    if(exiting||ticket!=advanceEpoch||queuePages!=state)return;
+                    next=QueueNext(id,delta);
+                    if(next!=null)break;
+                }
+            }catch(OperationCanceledException){return;}
+            finally{if(ticket==advanceEpoch)waitingAdvance=false;}
+            if(exiting||ticket!=advanceEpoch||queuePages!=state)return;
+            next??=QueueNext(id,delta);
+            if(next==null&&!state.Ended){StopUnavailableQueue("Не удалось продолжить каталог"+(state.LastError.Length>0?": "+state.LastError:""));return;}
+        }
         if(next==null){StopUnavailableQueue();return;}
         Play(next,true,automatic:automatic);
     }
@@ -857,7 +998,7 @@ public sealed class MainWindow:Window
     }
     private async void StopFromSystem()
     {
-        if(exiting)return;preloadCancel?.Cancel();reconnect?.Cancel();reconnect=null;var attempt=playCancel;
+        if(exiting)return;CancelAdvance();preloadCancel?.Cancel();reconnect?.Cancel();reconnect=null;var attempt=playCancel;
         if(opening){attempt?.Cancel();}
         resumePosition=0;
         await playbackGate.WaitAsync();
@@ -1073,7 +1214,7 @@ public sealed class MainWindow:Window
             if(files.Count==0){SetStatus("Поддерживаемые музыкальные файлы не найдены");return;}
             var rows=library.AddLocalBatch(files);Persist();
             if(!mini)SelectSection("Моя музыка");
-            if(play){queue=rows;Play(rows[0],true);}
+            if(play){ResetQueuePages();queue=rows;SaveQueueState();Play(rows[0],true);}
             SetStatus("Добавлено файлов: "+rows.Count);
         }catch(OperationCanceledException){}catch(Exception e){if(!exiting)SetStatus(SafeError(e));}
         finally{if(importCancel==cts)importCancel=null;cts.Dispose();}
@@ -1329,11 +1470,12 @@ public sealed class MainWindow:Window
     private async void Exit()
     {
         if(exiting)return;Microsoft.Win32.SystemEvents.UserPreferenceChanged-=SystemThemeChanged;
-        RememberMiniPosition();if(current!=null){library.LastTrack=current;library.LastQueue=queue.ToList();library.LastPosition=Math.Max(0,playerSnapshot.Time>0?playerSnapshot.Time:lastKnownPosition>0?lastKnownPosition:resumePosition);}
-        exiting=true;settingsWindow?.Close();if(navigationPopup!=null)navigationPopup.IsOpen=false;trayHoverTimer.Stop();CloseTrayPreview();spectrumWindow?.Close();StopSpectrum();timer.Stop();transitionTimer.Stop();miniHoverTimer.Stop();volumeSaveTimer.Stop();persistTimer.Stop();downloadUiTimer.Stop();importCancel?.Cancel();reconnect?.Cancel();catalogCancel?.Cancel();preloadCancel?.Cancel();playCancel?.Cancel();var downloads=activeDownloads.Values.Select(j=>j.Work).ToArray();CancelDownloads();
+        RememberMiniPosition();if(current!=null){library.LastTrack=current;SaveQueueState();library.LastPosition=Math.Max(0,playerSnapshot.Time>0?playerSnapshot.Time:lastKnownPosition>0?lastKnownPosition:resumePosition);}
+        exiting=true;CancelAdvance();var queueWork=queuePages?.Pending;ResetQueuePages();settingsWindow?.Close();if(navigationPopup!=null)navigationPopup.IsOpen=false;trayHoverTimer.Stop();CloseTrayPreview();spectrumWindow?.Close();StopSpectrum();timer.Stop();transitionTimer.Stop();miniHoverTimer.Stop();volumeSaveTimer.Stop();persistTimer.Stop();downloadUiTimer.Stop();importCancel?.Cancel();reconnect?.Cancel();catalogCancel?.Cancel();preloadCancel?.Cancel();playCancel?.Cancel();var downloads=activeDownloads.Values.Select(j=>j.Work).ToArray();CancelDownloads();
         var h=new System.Windows.Interop.WindowInteropHelper(this).Handle;foreach(var id in registeredKeys)UnregisterHotKey(h,id);registeredKeys.Clear();hotkeySource?.RemoveHook(HotkeyMessage);
         Persist();try{mediaControls?.Dispose();}catch(System.Runtime.InteropServices.COMException){}mediaControls=null;tray.Visible=false;tray.Dispose();trayIcon?.Dispose();Hide();
         await Task.WhenAll(downloads);
+        if(queueWork!=null)await queueWork;
         await PersistAsync();
         await playbackGate.WaitAsync();
         try{await Task.Run(audio.Dispose);playCancel?.Dispose();providers.Dispose();}
