@@ -28,6 +28,138 @@ class PlaybackService:MediaLibraryService(){
  private val io=Executors.newSingleThreadExecutor()
  private val handler=Handler(Looper.getMainLooper())
  private val recovery=PlaybackRecovery()
+ private val catalogWorker=Executors.newSingleThreadExecutor()
+ private val catalogCommand=SessionCommand(CatalogQueueScope.COMMAND,android.os.Bundle.EMPTY)
+ private var continuation:CatalogContinuation?=null
+ private var catalogWork:java.util.concurrent.Future<*>?=null
+ private var catalogBusy=false
+ private var catalogWaiting=false
+ private var catalogStartSerial=0L
+ private var catalogRetryAt=0L
+ private val catalogRetry=Runnable{maybeContinueCatalog()}
+ private fun clearCatalogQueue(){
+  catalogStartSerial++
+  continuation=null;catalogBusy=false;catalogWaiting=false;catalogRetryAt=0L
+  handler.removeCallbacks(catalogRetry)
+  catalogWork?.cancel(true);catalogWork=null
+ }
+ private fun queueCatalogItems(rows:List<Track>,language:String):List<MediaItem>{
+  val stored=dao.lookupTracks(rows.flatMap{listOf(it.id,LibraryLinks.offlineId(it.id))})
+  return rows.distinctBy{it.id}.mapNotNull{row->
+   val offline=stored[LibraryLinks.offlineId(row.id)]
+   if(!row.local&&offline!=null&&readableLocal(offline))offline.media().buildUpon().setMediaId(row.id).build()
+   else LazyCatalogPlayback.media(row,language)
+  }
+ }
+ private fun startCatalogQueue(args:android.os.Bundle):ListenableFuture<SessionResult>{
+  val scope=CatalogQueueScope.read(args)?:return Futures.immediateFuture(SessionResult(SessionError.ERROR_BAD_VALUE))
+  val ids=args.getStringArrayList("ids")?.take(Paging.MAX_ROWS)?.distinct().orEmpty()
+  val selected=args.getString("selected").orEmpty()
+  if(ids.isEmpty()||selected !in ids)return Futures.immediateFuture(SessionResult(SessionError.ERROR_BAD_VALUE))
+  clearCatalogQueue()
+  val serial=catalogStartSerial
+  val result=SettableFuture.create<SessionResult>()
+  val loaded=task{
+   val saved=dao.lookupTracks(ids)
+   queueCatalogItems(ids.mapNotNull{saved[it]},scope.language)
+  }
+  loaded.addListener({
+   if(destroyed||serial!=catalogStartSerial){result.set(SessionResult(SessionError.ERROR_BAD_VALUE));return@addListener}
+   val items=runCatching{loaded.get()}.getOrNull().orEmpty()
+   val index=items.indexOfFirst{it.mediaId==selected}
+   if(index<0){result.set(SessionResult(SessionError.ERROR_BAD_VALUE));return@addListener}
+   if(args.containsKey("shuffle"))player.shuffleModeEnabled=args.getBoolean("shuffle")
+   player.setMediaItems(items,index,0L)
+   continuation=CatalogContinuation(scope,items.map{it.mediaId})
+   player.prepare();player.play()
+   maybeContinueCatalog()
+   result.set(SessionResult(SessionResult.RESULT_SUCCESS))
+  },java.util.concurrent.Executor{handler.post(it)})
+  return result
+ }
+ private fun upcomingCount():Int{
+  val timeline=player.currentTimeline
+  if(timeline.isEmpty)return 0
+  var index=player.currentMediaItemIndex;var count=0
+  val seen=mutableSetOf(index)
+  while(index in 0 until player.mediaItemCount&&count<CatalogContinuation.PREFETCH){
+   index=timeline.getNextWindowIndex(index,Player.REPEAT_MODE_OFF,player.shuffleModeEnabled)
+   if(index !in 0 until player.mediaItemCount||!seen.add(index))break
+   if(!recovery.unavailable(player.getMediaItemAt(index).mediaId))count++
+  }
+  return count
+ }
+ private fun trimCatalogHistory(state:CatalogContinuation){
+  if(player.mediaItemCount<=200)return
+  val current=player.currentMediaItemIndex
+  if(!player.shuffleModeEnabled&&player.repeatMode==Player.REPEAT_MODE_OFF){
+   val remove=(current-CatalogContinuation.HISTORY).coerceAtLeast(0)
+   if(remove>0)player.removeMediaItems(0,remove)
+  }else if(player.repeatMode==Player.REPEAT_MODE_OFF){
+   val removable=state.removableHistory(CatalogContinuation.HISTORY)
+   for(i in player.mediaItemCount-1 downTo 0)if(i!=current&&player.getMediaItemAt(i).mediaId in removable)player.removeMediaItem(i)
+  }
+ }
+ private fun finishCatalogWait(){
+  if(!catalogWaiting)return
+  catalogWaiting=false
+  exhausted=true;player.pause();player.stop();persist();updateWidget()
+ }
+ private fun maybeContinueCatalog(){
+  val state=continuation?:return
+  if(destroyed||catalogBusy||!player.playWhenReady||player.repeatMode==Player.REPEAT_MODE_ONE)return
+  if(player.mediaItemCount==0){clearCatalogQueue();return}
+  val ended=player.playbackState==Player.STATE_ENDED
+  if(ended&&player.shuffleModeEnabled){
+   val next=(0 until player.mediaItemCount).firstOrNull{!state.hasPlayed(player.getMediaItemAt(it).mediaId)&&!recovery.unavailable(player.getMediaItemAt(it).mediaId)}
+   if(next!=null){player.seekTo(next,0L);player.prepare();return}
+  }
+  val cursor=state.cursor?:run{finishCatalogWait();return}
+  if(!ended&&!catalogWaiting&&upcomingCount()>=CatalogContinuation.PREFETCH)return
+  val delay=catalogRetryAt-android.os.SystemClock.elapsedRealtime()
+  if(delay>0){handler.removeCallbacks(catalogRetry);handler.postDelayed(catalogRetry,delay);return}
+  catalogBusy=true
+  val scope=state.scope
+  // Capture queue identity on the app thread; network and database work stay off it.
+  val existing=(0 until player.mediaItemCount).map{player.getMediaItemAt(it).mediaId}.toHashSet()
+  catalogWork=catalogWorker.submit{
+   val outcome=runCatching{
+    val page=Catalog.search(applicationContext,"music",scope.query,scope.mode,scope.provider,false,cursor,scope.language)
+    if(page.notice.contains("сохранённый каталог",true))throw java.io.IOException("Сохранённый каталог: следующая страница недоступна")
+    if(page.provider.isNotBlank()&&page.provider!=scope.provider)throw java.io.IOException("Источник очереди изменился")
+    val rows=page.rows.filter{it.id !in existing&&(scope.artist==null||ArtistQuery.matches(scope.artist,it.artist))}
+    dao.rememberAll(rows)
+    page.next to queueCatalogItems(rows,scope.language)
+   }
+   handler.post{
+    if(destroyed||continuation!==state)return@post
+    catalogWork=null
+    outcome.onSuccess{(next,items)->
+     val freshIds=state.accept(cursor,next,items.map{it.mediaId}).toHashSet()
+     val queued=(0 until player.mediaItemCount).map{player.getMediaItemAt(it).mediaId}.toHashSet()
+     val additions=items.filter{it.mediaId in freshIds&&it.mediaId !in queued}
+     val resume=player.playbackState==Player.STATE_ENDED||catalogWaiting
+     if(additions.isNotEmpty()){
+      val start=player.mediaItemCount
+      player.addMediaItems(additions)
+      if(resume&&player.playWhenReady){
+       catalogWaiting=false
+       player.seekTo(start,0L);player.prepare()
+      }
+      trimCatalogHistory(state)
+     }
+     catalogRetryAt=0L
+    }.onFailure{
+     val wait=state.failed()
+     android.util.Log.w("SonoraQueue","catalog continuation failed: "+it.javaClass.simpleName)
+     catalogRetryAt=if(wait==null)0L else android.os.SystemClock.elapsedRealtime()+wait
+    }
+    catalogBusy=false
+    if(state.cursor==null&&catalogWaiting)finishCatalogWait()
+    else if(player.playWhenReady)maybeContinueCatalog()
+   }
+  }
+ }
  private var recoverySerial=0L
  private var queueIds=emptyList<String>()
  private var exhausted=false
@@ -202,6 +334,8 @@ class PlaybackService:MediaLibraryService(){
   }
   val next=recovery.next(order)
   if(next==null){
+   continuation?.markPlayed(current.mediaId)
+   if(continuation?.cursor!=null&&player.repeatMode!=Player.REPEAT_MODE_ONE){catalogWaiting=true;maybeContinueCatalog();return}
    exhausted=true;player.pause();player.stop();persist();updateWidget();return
   }
   player.seekTo(next,0L);player.prepare()
@@ -220,7 +354,7 @@ class PlaybackService:MediaLibraryService(){
    val code=chain.filterIsInstance<androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException>().firstOrNull()?.responseCode
     ?:chain.filterIsInstance<CatalogHttp>().firstOrNull()?.code
    val scheme=item.localConfiguration?.uri?.scheme
-   val network=scheme=="https"||scheme=="http"
+   val network=scheme=="https"||scheme=="http"||scheme==LazyCatalogPlayback.SCHEME
    val transient=network&&PlaybackRecovery.temporary(code,
     error.errorCode in setOf(PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT)
      ||chain.any{it is java.io.InterruptedIOException||it is java.net.SocketException||it is java.net.UnknownHostException})
@@ -269,7 +403,7 @@ class PlaybackService:MediaLibraryService(){
      val target=uri.buildUpon().apply{if((alternateStreams[path]?:0L)>now)authority("discoveryprovider.audius.co");if(key.isNotBlank()&&uri.getQueryParameter("api_key")==null)appendQueryParameter("api_key",key)}.build()
      return spec.withUri(target)
     }
-    return StreamResolver.resolve(this@PlaybackService,spec)
+    return if(uri.scheme==LazyCatalogPlayback.SCHEME)LazyCatalogPlayback.resolve(this@PlaybackService,spec) else StreamResolver.resolve(this@PlaybackService,spec)
    }
   })
   val renderers=object:DefaultRenderersFactory(this){
@@ -312,10 +446,11 @@ class PlaybackService:MediaLibraryService(){
    override fun onConnect(session:MediaSession,controller:MediaSession.ControllerInfo):MediaSession.ConnectionResult{
     val result=super.onConnect(session,controller)
     if(controller.packageName!=packageName)return if(controller.isTrusted)result else MediaSession.ConnectionResult.reject()
-    return MediaSession.ConnectionResult.AcceptedResultBuilder(session).setAvailableSessionCommands(result.availableSessionCommands.buildUpon().add(sleepCommand).add(eqCommand).build()).setAvailablePlayerCommands(result.availablePlayerCommands).build()
+    return MediaSession.ConnectionResult.AcceptedResultBuilder(session).setAvailableSessionCommands(result.availableSessionCommands.buildUpon().add(sleepCommand).add(eqCommand).add(catalogCommand).build()).setAvailablePlayerCommands(result.availablePlayerCommands).build()
    }
    override fun onCustomCommand(session:MediaSession,controller:MediaSession.ControllerInfo,customCommand:SessionCommand,args:android.os.Bundle):ListenableFuture<SessionResult>{
     if(controller.packageName!=packageName)return Futures.immediateFuture(SessionResult(SessionError.ERROR_PERMISSION_DENIED))
+    if(customCommand.customAction==catalogCommand.customAction)return startCatalogQueue(args)
     if(customCommand.customAction==eqCommand.customAction){
      val result=runCatching{equalizerRequest(args)}.getOrElse{clearEqualizer();SessionResult(SessionError.ERROR_NOT_SUPPORTED)}
      return Futures.immediateFuture(result)
@@ -340,6 +475,10 @@ class PlaybackService:MediaLibraryService(){
     require(tracks.isNotEmpty()){ "Нет сохранённой очереди" };val index=tracks.indexOfFirst{it.first>=oldIndex}.let{if(it<0)0 else it};val position=if(tracks[index].first==oldIndex)resumePrefs.getLong("position",0).coerceAtLeast(0)else 0L
     MediaSession.MediaItemsWithStartPosition(tracks.map{it.second},index,position)
    }
+   override fun onSetMediaItems(session:MediaSession,controller:MediaSession.ControllerInfo,mediaItems:List<MediaItem>,startIndex:Int,startPositionMs:Long):ListenableFuture<MediaSession.MediaItemsWithStartPosition>{
+    clearCatalogQueue()
+    return super.onSetMediaItems(session,controller,mediaItems,startIndex,startPositionMs)
+   }
    override fun onAddMediaItems(session:MediaSession,controller:MediaSession.ControllerInfo,mediaItems:List<MediaItem>):ListenableFuture<List<MediaItem>> = task{
     val stored=itemsFor(mediaItems.map{it.mediaId})
     mediaItems.mapNotNull{stored[it.mediaId]}
@@ -352,7 +491,7 @@ class PlaybackService:MediaLibraryService(){
    override fun onTimelineChanged(timeline:Timeline,reason:Int){
     if(reason!=Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED)return
     val ids=(0 until player.mediaItemCount).map{player.getMediaItemAt(it).mediaId}
-    if(ids!=queueIds){queueIds=ids;recovery.reset();recoverySerial++;exhausted=false}
+    if(ids!=queueIds){queueIds=ids;if(continuation==null){recovery.reset();recoverySerial++;exhausted=false}else if(ids.isEmpty())clearCatalogQueue()}
    }
    override fun onPlayWhenReadyChanged(playWhenReady:Boolean,reason:Int){
     if(!playWhenReady)recoverySerial++
@@ -361,6 +500,7 @@ class PlaybackService:MediaLibraryService(){
    override fun onMediaItemTransition(mediaItem:MediaItem?,reason:Int){
     recoverySerial++
     lastPlayedId=null
+    if(player.isPlaying)mediaItem?.mediaId?.let{continuation?.markPlayed(it)}
     if(mediaItem!=null&&reason in setOf(Player.MEDIA_ITEM_TRANSITION_REASON_AUTO,Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT)&&recovery.unavailable(mediaItem.mediaId)){
      val serial=recoverySerial
      handler.post{if(!destroyed&&serial==recoverySerial&&player.currentMediaItem==mediaItem&&player.playWhenReady)skipUnavailable()}
@@ -370,6 +510,7 @@ class PlaybackService:MediaLibraryService(){
     if(!isPlaying)return
     val id=player.currentMediaItem?.mediaId?:return
     recoverySerial++;recovery.recovered(id);exhausted=false
+    continuation?.markPlayed(id)
     if(lastPlayedId!=id){lastPlayedId=id;io.execute{dao.played(id,System.currentTimeMillis())}}
    }
    override fun onEvents(p:Player,events:Player.Events){
@@ -380,10 +521,11 @@ class PlaybackService:MediaLibraryService(){
      (events.contains(Player.EVENT_IS_PLAYING_CHANGED)&&!p.isPlaying)||
      (events.contains(Player.EVENT_PLAYBACK_STATE_CHANGED)&&p.playbackState==Player.STATE_ENDED))persist()
     if(events.containsAny(Player.EVENT_IS_PLAYING_CHANGED,Player.EVENT_PLAYBACK_STATE_CHANGED,Player.EVENT_MEDIA_ITEM_TRANSITION,Player.EVENT_MEDIA_METADATA_CHANGED))updateWidget()
+    if(events.containsAny(Player.EVENT_TIMELINE_CHANGED,Player.EVENT_MEDIA_ITEM_TRANSITION,Player.EVENT_PLAY_WHEN_READY_CHANGED,Player.EVENT_PLAYBACK_STATE_CHANGED,Player.EVENT_REPEAT_MODE_CHANGED,Player.EVENT_SHUFFLE_MODE_ENABLED_CHANGED))maybeContinueCatalog()
    }
   })
  }
  override fun onGetSession(controllerInfo:MediaSession.ControllerInfo):MediaLibrarySession=session
  private fun updateWidget(){val signature=listOf(player.mediaMetadata.title,player.mediaMetadata.artist,player.isPlaying).joinToString("|");if(signature==widgetSignature)return;widgetSignature=signature;val prefs=getSharedPreferences("widget",MODE_PRIVATE);prefs.edit().putString("title",player.mediaMetadata.title?.toString()?:"Sonora").putString("artist",player.mediaMetadata.artist?.toString()?:"").putBoolean("playing",player.isPlaying).apply();MusicWidget.updateAll(this)}
- override fun onDestroy(){destroyed=true;recoverySerial++;uiPrefs.unregisterOnSharedPreferenceChangeListener(replayGainListener);persist();handler.removeCallbacksAndMessages(null);session.release();runCatching{equalizer?.release()};equalizer=null;player.release();io.shutdown();super.onDestroy()}
+ override fun onDestroy(){destroyed=true;clearCatalogQueue();catalogWorker.shutdownNow();recoverySerial++;uiPrefs.unregisterOnSharedPreferenceChangeListener(replayGainListener);persist();handler.removeCallbacksAndMessages(null);session.release();runCatching{equalizer?.release()};equalizer=null;player.release();io.shutdown();super.onDestroy()}
 }
