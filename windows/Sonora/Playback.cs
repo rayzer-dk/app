@@ -156,16 +156,19 @@ public sealed class Playback : IDisposable
         }
         ct.ThrowIfCancellationRequested();
         if(!slot.Player.Play(slot.Media))throw new IOException("Не удалось запустить аудиодвижок");
+        var verifyProgress=track.Local&&Path.GetExtension(track.LocalFile).Equals(".ape",StringComparison.OrdinalIgnoreCase);
         var wait=Stopwatch.StartNew();
         while(wait.ElapsedMilliseconds<18000)
         {
             ct.ThrowIfCancellationRequested();
             var state=slot.Player.State;
-            if(state==VLCState.Playing&&slot.Player.Time>=0){lock(mixLock)ApplyGain(slot,force:true);return;}
+            if(state==VLCState.Playing&&slot.Player.Time>=(verifyProgress?100:0)){
+                lock(mixLock)ApplyGain(slot,force:true);return;
+            }
             if(state is VLCState.Error or VLCState.Ended)throw new IOException("Аудиопоток недоступен");
             await Task.Delay(35,ct).ConfigureAwait(false);
         }
-        throw new TimeoutException("Аудиопоток не начал воспроизведение");
+        throw new TimeoutException(verifyProgress?"APE: декодер не начал воспроизведение":"Аудиопоток не начал воспроизведение");
     }
     internal static double Ease(double fraction){var x=Math.Clamp(fraction,0,1);return x*x*(3-2*x);}
     internal static (double Incoming,double Outgoing) Mix(double fraction)
