@@ -22,6 +22,15 @@ import java.util.concurrent.TimeUnit
 class EasyAppsLiveTest {
  @Test fun russianCatalogAudio(){verify("ru")}
  @Test fun ukrainianCatalogAudio(){verify("uk")}
+ @Test fun ukrainianCatalogArtworkDecodes(){
+  val c=InstrumentationRegistry.getInstrumentation().targetContext
+  val catalog=LiveNetworkRetry.dns{Catalog.search(c,"music","","all","easyapps",true,language="uk")}
+  assertFalse("Cached catalog is not a live check",catalog.notice.contains("сохранённый каталог"))
+  val covers=catalog.rows.map{it.artwork}.filter{it.isNotBlank()}.distinct()
+  assertTrue("No Ukrainian cover URLs survived parsing",covers.isNotEmpty())
+  val candidates=covers.take(3)
+  assertTrue("No publicly accessible image decoded; hosts="+candidates.map{android.net.Uri.parse(it).host},candidates.any{OfflineArtwork.remote(it)!=null})
+ }
  private fun verify(language:String){
   val provider="easyapps";val source="Easy Apps"
   val ins=InstrumentationRegistry.getInstrumentation()
