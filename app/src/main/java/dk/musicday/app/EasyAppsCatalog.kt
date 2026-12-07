@@ -48,7 +48,27 @@ internal object EasyAppsCatalog {
   providerPath&&if(forDownload)Rules.archiveAudioName(path)else
    (ukrainianStream||Rules.supportedAudio("",path)||path.substringAfterLast('/').let{part->part.isNotBlank()&&!part.contains('.')})
  }
- private fun image(s:String)=safe(s)?.takeIf{it.host in setOf("static.hitmcdn.com","hitmcdn.com","labs.easyapps.kz")&&it.encodedPath.substringAfterLast('.',"").lowercase(java.util.Locale.ROOT) in setOf("jpg","jpeg","png","webp")}?.toString().orEmpty()
+ private val coverHosts=setOf("static.hitmcdn.com","hitmcdn.com","labs.easyapps.kz","eu.hitmotop.com")
+ internal fun image(s:String,language:String):String{
+  val raw=s.trim()
+  if(raw.isBlank()||raw.length>4096||raw.startsWith("http://",true))return ""
+  val base=(BASE+if(language=="uk")"uk/" else "data/").toHttpUrlOrNull()!!
+  val resolved=if(raw.startsWith("//"))safe("https:"+raw)else if(raw.startsWith("https://",true))safe(raw)else if(raw.startsWith("/")||raw.startsWith("images/")||raw.startsWith("covers/")||raw.startsWith("img/"))base.resolve(raw)?.let{safe(it.toString())}else null
+  return resolved?.takeIf{it.host in coverHosts&&it.encodedPath!="/"&&
+   (it.host!="labs.easyapps.kz"||it.encodedPath.startsWith("/apps/z3/"))&&
+   !Rules.archiveAudioName(it.encodedPath)&&!it.encodedPath.endsWith(".html",true)}?.toString().orEmpty()
+ }
+ private fun artwork(o:JSONObject,language:String):String{
+  val fields=listOf("image","cover","artwork","imageUrl","image_url","coverUrl","cover_url","artwork_url","thumbnail","picture","photo")
+  return fields.asSequence().flatMap{key->
+   val value=o.opt(key)
+   when(value){
+    is String->sequenceOf(value)
+    is JSONObject->sequenceOf("url","src","large","medium","small").map{value.text(it)}
+    else->emptySequence()
+   }
+  }.map{image(it,language)}.firstOrNull{it.isNotBlank()}.orEmpty()
+ }
  fun playable(t:Track)=t.source==SOURCE&&t.playbackBasis==BASIS&&t.id.startsWith("easyapps:")&&t.sourcePage==BASE&&audio(t.uri)!=null
  private fun publicFile(s:String)=safe(s)?.takeIf{u->
   val route=u.encodedPath
@@ -91,7 +111,7 @@ internal object EasyAppsCatalog {
     o.opt("downloadAllowed")==true&&o.text("downloadUrl").isNotBlank()->audio(o.text("downloadUrl"),true)?.toString().orEmpty()
     else->publicFile(stream)?.toString().orEmpty()
    }
-   Track("easyapps:$language:$id",title,artist,stream,SOURCE,artwork=image(o.text("image")),
+   Track("easyapps:$language:$id",title,artist,stream,SOURCE,artwork=artwork(o,language),
     sourcePage=BASE,downloadUrl=download,durationLabel=o.text("duration").take(16),playbackBasis=BASIS,album=o.text("album").take(300))
   }.distinctBy{it.id}
  }
