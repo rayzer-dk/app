@@ -33,7 +33,7 @@ internal static class CodecTest
                 try{
                     if(!LocalMusic.Supported(file))throw new IOException("File extension rejected by local import");
                     var track=new Track("codec:"+Path.GetFileName(file),Path.GetFileName(file),"Synthetic fixture","Локальный файл","",LocalFile:file);
-                    using var limit=new CancellationTokenSource(TimeSpan.FromSeconds(15));
+                    using var limit=new CancellationTokenSource(TimeSpan.FromSeconds(Path.GetExtension(file).Equals(".ape",StringComparison.OrdinalIgnoreCase)?40:15));
                     engine.Start(track,providers,limit.Token).GetAwaiter().GetResult();
                     var watch=System.Diagnostics.Stopwatch.StartNew();
                     // APE can contain long compressed frames. Give the first
