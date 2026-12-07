@@ -405,6 +405,23 @@ Rnnyp58XRStJ
     {
         return Nodes(row,".//img[@src or @data-src or @data-lazy-src or @data-original or @data-cover]").SelectMany(n=>new[]{"data-src","data-lazy-src","data-original","data-cover","src"}.Select(a=>Attr(n,a))).Where(a=>!string.IsNullOrWhiteSpace(a)).Select(a=>Uri.TryCreate(page,a,out var u)?Artwork.Allowed(u.AbsoluteUri):"").FirstOrDefault(a=>a.Length>0)??"";
     }
+    private static string UkrCoverAddress(Uri page,string raw)
+    {
+        if(!Uri.TryCreate(page,raw,out var u)||u.Host is not ("ukrtone.com" or "www.ukrtone.com"))return "";
+        if(Regex.IsMatch(Uri.UnescapeDataString(u.AbsolutePath),@"(^|[/_.-])(logo|default|placeholder|noimage|no-image|favicon|banner|ukrtone)([/_.-]|$)",RegexOptions.IgnoreCase))return "";
+        return Artwork.Allowed(u.AbsoluteUri);
+    }
+    private static bool ExactUkrLabel(string label,string artist,string title)
+    {
+        var normalized=Norm(label);
+        return normalized.Length>0&&(normalized==Norm(artist+" "+title)||normalized==Norm(title+" "+artist));
+    }
+    private static string UkrRowArtwork(HtmlNode row,Uri page,string artist,string title)
+    {
+        return Nodes(row,".//img").Where(n=>ExactUkrLabel(Attr(n,"alt"),artist,title)||ExactUkrLabel(Attr(n,"title"),artist,title))
+            .SelectMany(n=>new[]{"data-src","data-lazy-src","data-original","data-cover","src"}.Select(a=>UkrCoverAddress(page,Attr(n,a))))
+            .FirstOrDefault(a=>a.Length>0)??"";
+    }
     internal static string ExactPageArtwork(Track track,string html,Uri actual)
     {
         if(!Uri.TryCreate(track.Page,UriKind.Absolute,out var expected)||!IsPage(track.Source,expected)||!IsPage(track.Source,actual)||expected.AbsolutePath.TrimEnd('/')!=actual.AbsolutePath.TrimEnd('/'))return "";
@@ -413,6 +430,17 @@ Rnnyp58XRStJ
         var heading=Text(root.SelectSingleNode("//h1"));var subheading=Text(root.SelectSingleNode("//h2"));
         var name=Norm(track.Title);var artist=Norm(track.Artist);
         if(name.Length==0||artist.Length==0||!new[]{title,heading+" "+subheading}.Any(t=>Norm(t).Contains(name,StringComparison.Ordinal)&&Norm(t).Contains(artist,StringComparison.Ordinal)))return "";
+        if(track.Source=="UKRtone"){
+            // A matching song page is not enough to trust arbitrary images.
+            // Prefer a labelled recording image, excluding recommendation rows.
+            var exact=Nodes(root,"//img").Where(n=>ExactUkrLabel(Attr(n,"alt"),track.Artist,track.Title)||ExactUkrLabel(Attr(n,"title"),track.Artist,track.Title))
+                .SelectMany(n=>new[]{"data-src","data-lazy-src","data-original","data-cover","src"}.Select(a=>UkrCoverAddress(actual,Attr(n,a))))
+                .FirstOrDefault(x=>x.Length>0);
+            if(exact!=null)return exact;
+            if(!ExactUkrLabel(title,track.Artist,track.Title))return "";
+            return Nodes(root,"//meta[@property='og:image' or @property='og:image:secure_url' or @name='twitter:image' or @itemprop='image']")
+                .Select(n=>UkrCoverAddress(actual,Attr(n,"content"))).FirstOrDefault(x=>x.Length>0)??"";
+        }
         var pictures=Nodes(root,"//meta[@property='og:image' or @property='og:image:secure_url' or @name='twitter:image' or @itemprop='image']")
             .Select(n=>Attr(n,"content")).Where(x=>x.Length>0).Select(x=>Uri.TryCreate(actual,x,out var u)?Artwork.Allowed(u.AbsoluteUri):"").Where(x=>x.Length>0).Distinct().ToArray();
         return pictures.FirstOrDefault()??"";
@@ -484,7 +512,7 @@ Rnnyp58XRStJ
                 artist=Clean(timeMatch.Success?rest[..timeMatch.Index]:rest);
             }
             if(artist.Length==0||title.Length==0||artist==title)continue;
-            results.Add(new Track(source+":"+p.AbsolutePath,title,artist,source,p.AbsoluteUri,Regex.Match(Text(row),@"\b\d{1,3}:[0-5]\d\b").Value,ArtworkUrl:RowArtwork(row,actual)));
+            results.Add(new Track(source+":"+p.AbsolutePath,title,artist,source,p.AbsoluteUri,Regex.Match(Text(row),@"\b\d{1,3}:[0-5]\d\b").Value,ArtworkUrl:source=="UKRtone"?UkrRowArtwork(row,actual,artist,title):RowArtwork(row,actual)));
         }
         return results.DistinctBy(x=>x.Id).Take(200).ToList();
     }
@@ -706,6 +734,28 @@ Rnnyp58XRStJ
             return await DownloadCore(t,folder,progress,ct).ConfigureAwait(false);
         }
     },ct);
+    internal static string DownloadBaseName(Track t)
+    {
+        var name=Regex.Replace(string.Join(" - ",new[]{t.Artist,t.Title}.Where(x=>!string.IsNullOrWhiteSpace(x))),@"[<>:""/\\|?*\x00-\x1f]","_").Trim(' ','.');
+        name=Regex.Replace(name,@"\s+"," ");
+        if(name.Length>100){name=name[..100];if(char.IsHighSurrogate(name[^1]))name=name[..^1];}
+        name=name.TrimEnd(' ','.');
+        if(name.Length==0)name="Sonora";
+        if(Regex.IsMatch(name.Split('.')[0],@"^(CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])$",RegexOptions.IgnoreCase))name="_"+name;
+        return name;
+    }
+    internal static string PublishDownloadedFile(string temporary,string folder,Track track)
+    {
+        var name=DownloadBaseName(track);
+        // Atomic no-overwrite move protects other concurrent downloads and
+        // files that were created by the user between naming and publication.
+        for(int n=1;n<=10000;n++){
+            var target=Path.Combine(folder,name+(n==1?"":" ("+n+")")+".mp3");
+            try{File.Move(temporary,target,false);return target;}
+            catch(IOException)when(File.Exists(target)||Directory.Exists(target)){}
+        }
+        throw new IOException("Слишком много файлов с одинаковым названием");
+    }
     private async Task<string> DownloadCore(Track t,string folder,IProgress<double> progress,CancellationToken ct)
     {
         var userToken=ct;using var limit=CancellationTokenSource.CreateLinkedTokenSource(ct);limit.CancelAfter(TimeSpan.FromMinutes(3));ct=limit.Token;
@@ -723,14 +773,12 @@ Rnnyp58XRStJ
         }
         else if(r.StatusCode!=HttpStatusCode.OK)throw new IOException("Неполный ответ");
         Directory.CreateDirectory(folder);
-        var name=Regex.Replace(t.Artist+" - "+t.Title,@"[<>:""/\\|?*\x00-\x1f]","_").Trim(' ','.');
-        if(name.Length>100)name=name[..100];if(name.Length==0)name="Sonora";
-        var target=Path.Combine(folder,name+"-"+Guid.NewGuid().ToString("N")[..8]+".mp3");var tmp=target+".part.mp3";
+        var tmp=Path.Combine(folder,".sonora-"+Guid.NewGuid().ToString("N")+".part.mp3");
         try
         {
             progress.Report(length.HasValue?0:-1);
             using var input=await r.Content.ReadAsStreamAsync(ct);
-            await using(var output=File.Create(tmp))
+            await using(var output=new FileStream(tmp,FileMode.CreateNew,FileAccess.Write,FileShare.None,65536,true))
             {
                 byte[] head=new byte[64];int n=0;
                 while(n<head.Length){var k=await input.ReadAsync(head.AsMemory(n),ct);if(k==0)break;n+=k;}
@@ -743,7 +791,7 @@ Rnnyp58XRStJ
             progress.Report(100);
             userToken.ThrowIfCancellationRequested();
             await DownloadTags.Apply(tmp,t,userToken,token=>FindCover(t,token)).ConfigureAwait(false);
-            userToken.ThrowIfCancellationRequested();File.Move(tmp,target);return target;
+            userToken.ThrowIfCancellationRequested();return PublishDownloadedFile(tmp,folder,t);
         }
         finally{if(File.Exists(tmp))File.Delete(tmp);}
     }
