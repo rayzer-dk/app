@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Media.Imaging;
@@ -12,6 +13,7 @@ internal static class DownloadTags
     internal static async Task<bool> Apply(string path,Track track,CancellationToken ct,Func<CancellationToken,Task<string>>? alternateArtwork=null,Func<string,CancellationToken,Task<BitmapSource?>>? imageLoader=null)
     {
         var copy=path+".tag.mp3";
+        var preferVerifiedCover=track.Source=="UKRtone"&&alternateArtwork!=null;
         try
         {
             ct.ThrowIfCancellationRequested();
@@ -21,7 +23,7 @@ internal static class DownloadTags
                 if((!string.IsNullOrWhiteSpace(tag.Title)||string.IsNullOrWhiteSpace(track.Title))&&
                    (tag.Performers.Length>0||string.IsNullOrWhiteSpace(track.Artist))&&
                    (!string.IsNullOrWhiteSpace(tag.Album)||string.IsNullOrWhiteSpace(track.Album))&&
-                   (tag.Pictures.Length>0||(Artwork.Allowed(track.ArtworkUrl).Length==0&&alternateArtwork==null)))return true;
+                   (!preferVerifiedCover&&(tag.Pictures.Length>0||(Artwork.Allowed(track.ArtworkUrl).Length==0&&alternateArtwork==null))))return true;
             }
             File.Copy(path,copy,true);
             using(var file=TagLib.File.Create(copy))
@@ -30,13 +32,21 @@ internal static class DownloadTags
                 if(string.IsNullOrWhiteSpace(tag.Title)&&!string.IsNullOrWhiteSpace(track.Title))tag.Title=track.Title;
                 if(tag.Performers.Length==0&&!string.IsNullOrWhiteSpace(track.Artist))tag.Performers=new[]{track.Artist};
                 if(string.IsNullOrWhiteSpace(tag.Album)&&!string.IsNullOrWhiteSpace(track.Album))tag.Album=track.Album;
-                if(tag.Pictures.Length==0)
+                if(tag.Pictures.Length==0||preferVerifiedCover)
                 {
                     var load=imageLoader??Artwork.ForTag;
-                    var image=await load(track.ArtworkUrl,ct).ConfigureAwait(false);
-                    if(image==null&&alternateArtwork!=null){
-                        var alternate=await alternateArtwork(ct).ConfigureAwait(false);
-                        if(alternate.Length>0&&!string.Equals(alternate,track.ArtworkUrl,StringComparison.Ordinal))image=await load(alternate,ct).ConfigureAwait(false);
+                    BitmapSource? image=null;
+                    if(preferVerifiedCover){
+                        // The embedded image can be UKRtone branding. Replace it
+                        // only after the exact recording page supplies a valid image.
+                        var alternate=await alternateArtwork!(ct).ConfigureAwait(false);
+                        if(alternate.Length>0)image=await load(alternate,ct).ConfigureAwait(false);
+                    }else{
+                        image=await load(track.ArtworkUrl,ct).ConfigureAwait(false);
+                        if(image==null&&alternateArtwork!=null){
+                            var alternate=await alternateArtwork(ct).ConfigureAwait(false);
+                            if(alternate.Length>0&&!string.Equals(alternate,track.ArtworkUrl,StringComparison.Ordinal))image=await load(alternate,ct).ConfigureAwait(false);
+                        }
                     }
                     if(image!=null)
                     {
@@ -46,7 +56,10 @@ internal static class DownloadTags
                             var encoder=new JpegBitmapEncoder{QualityLevel=quality};encoder.Frames.Add(BitmapFrame.Create(image));encoder.Save(data);
                             if(data.Length<=256_000)break;
                         }
-                        if(data.Length<=256_000)tag.Pictures=new TagLib.IPicture[]{new TagLib.Picture(new TagLib.ByteVector(data.ToArray())){MimeType="image/jpeg",Type=TagLib.PictureType.FrontCover,Description="Обложка"}};
+                        if(data.Length<=256_000){
+                            var front=new TagLib.Picture(new TagLib.ByteVector(data.ToArray())){MimeType="image/jpeg",Type=TagLib.PictureType.FrontCover,Description="Обложка"};
+                            tag.Pictures=new TagLib.IPicture[]{front}.Concat(tag.Pictures.Where(p=>p.Type!=TagLib.PictureType.FrontCover&&p.Type!=TagLib.PictureType.Other)).ToArray();
+                        }
                     }
                 }
                 ct.ThrowIfCancellationRequested();file.Save();
