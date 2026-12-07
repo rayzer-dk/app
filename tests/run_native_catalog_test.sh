@@ -33,7 +33,7 @@ run_check SearchResetTest search-reset.txt 3
 run_check CompactPlayerTest compact-player.txt 2
 run_check NativeOnlyPlaybackTest native-only.txt 1
 run_check DownloadStorageTest download-storage.txt 2
-run_check UkrToneArtworkTest ukrtone-artwork.txt 3
+run_check UkrToneArtworkTest ukrtone-artwork.txt 5
 run_check OfflineArtworkTest offline-artwork.txt 1
 run_check RadioBrowserAcceptanceTest radio-browser.txt 2
 run_check LibraryCollectionsTest library-collections.txt 6
