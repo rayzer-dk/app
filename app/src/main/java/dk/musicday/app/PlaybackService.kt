@@ -68,6 +68,7 @@ class PlaybackService:MediaLibraryService(){
    val items=runCatching{loaded.get()}.getOrNull().orEmpty()
    val index=items.indexOfFirst{it.mediaId==selected}
    if(index<0){result.set(SessionResult(SessionError.ERROR_BAD_VALUE));return@addListener}
+   recovery.reset();recoverySerial++;exhausted=false
    if(args.containsKey("shuffle"))player.shuffleModeEnabled=args.getBoolean("shuffle")
    player.setMediaItems(items,index,0L)
    continuation=CatalogContinuation(scope,items.map{it.mediaId})
@@ -116,6 +117,7 @@ class PlaybackService:MediaLibraryService(){
   }
   val cursor=state.cursor?:run{finishCatalogWait();return}
   if(!ended&&!catalogWaiting&&upcomingCount()>=CatalogContinuation.PREFETCH)return
+  if(!ended&&!catalogWaiting&&player.repeatMode==Player.REPEAT_MODE_ALL&&player.mediaItemCount>=Paging.MAX_ROWS)return
   val delay=catalogRetryAt-android.os.SystemClock.elapsedRealtime()
   if(delay>0){handler.removeCallbacks(catalogRetry);handler.postDelayed(catalogRetry,delay);return}
   catalogBusy=true
@@ -142,7 +144,7 @@ class PlaybackService:MediaLibraryService(){
      if(additions.isNotEmpty()){
       val start=player.mediaItemCount
       player.addMediaItems(additions)
-      if(resume&&player.playWhenReady){
+      if(resume){
        catalogWaiting=false
        player.seekTo(start,0L);player.prepare()
       }
@@ -319,6 +321,7 @@ class PlaybackService:MediaLibraryService(){
   if(destroyed||!player.playWhenReady)return
   val current=player.currentMediaItem?:return
   recovery.skip(current.mediaId)
+  continuation?.markPlayed(current.mediaId)
   recoverySerial++
   val timeline=player.currentTimeline
   val count=player.mediaItemCount
