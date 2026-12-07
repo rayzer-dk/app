@@ -16,7 +16,7 @@ internal data class CatalogQueueScope(val provider:String,val query:String,val m
    val cursor=b.getString("cursor").orEmpty()
    val q=b.getString("query").orEmpty();val mode=b.getString("mode").orEmpty()
    val artist=b.getString("artist")
-   val lang=b.getString("language","all")
+   val lang=b.getString("language","all")?:"all"
    if(p !in providers||cursor.isBlank()||cursor.length>8192||q.length>300||mode.length>300||(artist?.length?:0)>300||lang !in setOf("all","ru","uk","international"))return null
    return CatalogQueueScope(p,q,mode,lang,artist,cursor)
   }
