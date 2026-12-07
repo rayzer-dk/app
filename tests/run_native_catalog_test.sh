@@ -9,7 +9,7 @@ TEST=app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 test -s "$APP"
 test -s "$TEST"
 adb wait-for-device
-trap 'adb logcat -d -s MusicDayZ3:I MusicDayCatalog:I SonoraProvider:D ExoPlayerImplInternal:E > z3-native-diagnostics.txt || true' EXIT
+trap 'adb logcat -d -s MusicDayZ3:I MusicDayCatalog:I SonoraProvider:D SonoraExternal:W SonoraQueue:W AndroidRuntime:E ExoPlayerImplInternal:E > z3-native-diagnostics.txt || true' EXIT
 adb install -r -t "$APP"
 adb install -r -t "$TEST"
 adb shell pm list instrumentation | grep -F 'dk.musicday.app.test/androidx.test.runner.AndroidJUnitRunner'
