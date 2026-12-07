@@ -30,6 +30,7 @@ class PlaybackService:MediaLibraryService(){
  private val recovery=PlaybackRecovery()
  private val catalogWorker=Executors.newSingleThreadExecutor()
  private val catalogCommand=SessionCommand(CatalogQueueScope.COMMAND,android.os.Bundle.EMPTY)
+ private val restoreCommand=SessionCommand("dk.musicday.RESTORE_QUEUE",android.os.Bundle.EMPTY)
  private var continuation:CatalogContinuation?=null
  private var catalogWork:java.util.concurrent.Future<*>?=null
  private var catalogBusy=false
@@ -157,6 +158,7 @@ class PlaybackService:MediaLibraryService(){
      catalogRetryAt=if(wait==null)0L else android.os.SystemClock.elapsedRealtime()+wait
     }
     catalogBusy=false
+    persist()
     if(state.cursor==null&&catalogWaiting)finishCatalogWait()
     else if(player.playWhenReady)maybeContinueCatalog()
    }
@@ -260,6 +262,10 @@ class PlaybackService:MediaLibraryService(){
  private val replayGainListener=SharedPreferences.OnSharedPreferenceChangeListener{_,key->
   if(key=="replay_gain"||key==null)updateReplayGain()
   else if(key=="track_fade")updateFadeSchedule()
+  else if(key=="resume_playback"){
+   if(!uiPrefs.getBoolean("resume_playback",true)){handler.removeCallbacks(saveTick);lastResumeState=null;resumePrefs.edit().remove("queue").remove("last_id").remove("catalog_scope").remove("index").remove("position").apply()}
+   else scheduleResumeSave()
+  }
  }
  @Suppress("DEPRECATION") // The 1.6.1 Vorbis class extends this type for legacy extractor output.
  private fun updateReplayGain(startNewTrack:Boolean=false){
@@ -294,15 +300,81 @@ class PlaybackService:MediaLibraryService(){
   updateFadeSchedule()
  }
  private var widgetSignature=""
- private data class ResumeState(val ids:List<String>,val index:Int,val position:Long)
+ private data class ResumeState(val ids:List<String>,val index:Int,val position:Long,val scope:CatalogQueueScope?,val shuffle:Boolean,val repeat:Int)
+ private data class Restored(val items:List<MediaItem>,val index:Int,val position:Long,val scope:CatalogQueueScope?,val shuffle:Boolean,val repeat:Int)
  private var lastResumeState:ResumeState?=null
+ private val saveTick=Runnable{scheduleResumeSave()}
+ private fun scheduleResumeSave(){
+  handler.removeCallbacks(saveTick)
+  if(destroyed)return
+  persist()
+  if(player.isPlaying&&uiPrefs.getBoolean("resume_playback",true))handler.postDelayed(saveTick,15_000L)
+ }
  private fun persist(){
-  if(!::player.isInitialized||player.mediaItemCount==0)return
-  val state=ResumeState((0 until player.mediaItemCount).map{player.getMediaItemAt(it).mediaId},player.currentMediaItemIndex,player.currentPosition.coerceAtLeast(0))
+  if(!::player.isInitialized||player.mediaItemCount==0||!uiPrefs.getBoolean("resume_playback",true))return
+  val index=player.currentMediaItemIndex
+  val position=if(player.isCurrentMediaItemLive||player.currentMediaItem?.mediaId?.startsWith("radio:")==true)0L else player.currentPosition.coerceAtLeast(0)
+  val state=ResumeState((0 until player.mediaItemCount).map{player.getMediaItemAt(it).mediaId},index,position,continuation?.snapshot(),player.shuffleModeEnabled,player.repeatMode)
   if(lastResumeState==state)return
-  lastResumeState=state
-  val encoded=org.json.JSONArray(state.ids).toString()
-  resumePrefs.edit().putString("queue",encoded).putInt("index",state.index).putLong("position",state.position).apply()
+  val previous=lastResumeState;lastResumeState=state
+  val edit=resumePrefs.edit().putInt("index",state.index).putString("last_id",state.ids.getOrNull(index).orEmpty()).putLong("position",state.position).putBoolean("shuffle",state.shuffle).putInt("repeat",state.repeat)
+  if(previous?.ids!=state.ids)edit.putString("queue",org.json.JSONArray(state.ids).toString())
+  if(previous==null||previous.scope!=state.scope){
+   val scope=state.scope
+   if(scope==null)edit.remove("catalog_scope")
+   else edit.putString("catalog_scope",org.json.JSONObject().put("provider",scope.provider).put("query",scope.query).put("mode",scope.mode).put("language",scope.language).put("artist",scope.artist).put("cursor",scope.cursor).toString())
+  }
+  edit.apply()
+ }
+ private fun readResume():Restored?{
+  if(!uiPrefs.getBoolean("resume_playback",true))return null
+  val snapshot=resumePrefs.all
+  val arr=runCatching{org.json.JSONArray(snapshot["queue"] as? String?:"[]")}.getOrNull()?:return null
+  val ids=(0 until minOf(arr.length(),Paging.MAX_ROWS+200)).map{arr.optString(it)}
+  if(ids.isEmpty())return null
+  val selected=snapshot["last_id"] as? String
+  val oldIndex=ids.indexOf(selected).takeIf{it>=0}?:((snapshot["index"] as? Int)?:0).coerceIn(0,ids.lastIndex)
+  val scope=runCatching{
+   val json=org.json.JSONObject(snapshot["catalog_scope"] as? String?:"{}")
+   CatalogQueueScope.read(android.os.Bundle().apply{for(key in listOf("provider","query","mode","language","artist","cursor"))if(!json.isNull(key))putString(key,json.optString(key))})
+  }.getOrNull()
+  val stored=dao.lookupTracks(ids.flatMap{listOf(it,LibraryLinks.offlineId(it))})
+  val indexed=ids.mapIndexedNotNull{i,id->
+   val row=stored[id]?:return@mapIndexedNotNull null
+   val local=stored[LibraryLinks.offlineId(id)]
+   val item=when{
+    !row.local&&local!=null&&readableLocal(local)->local.media().buildUpon().setMediaId(id).build()
+    row.local->row.takeIf{readableLocal(it)}?.media()
+    Rules.playable(row)->row.media()
+    scope!=null->LazyCatalogPlayback.media(row,scope.language)
+    else->null
+   }?:return@mapIndexedNotNull null
+   i to item
+  }
+  if(indexed.isEmpty())return null
+  val index=indexed.indexOfFirst{it.first>=oldIndex}.takeIf{it>=0}?:0
+  val position=if(indexed[index].first==oldIndex&&!indexed[index].second.mediaId.startsWith("radio:"))((snapshot["position"] as? Long)?:0L).coerceAtLeast(0L)else 0L
+  return Restored(indexed.map{it.second},index,position,scope,(snapshot["shuffle"] as? Boolean)?:false,((snapshot["repeat"] as? Int)?:0).coerceIn(0,2))
+ }
+ private fun restoreQueue():ListenableFuture<SessionResult>{
+  if(player.mediaItemCount>0||!uiPrefs.getBoolean("resume_playback",true))return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+  val serial=++catalogStartSerial
+  val result=SettableFuture.create<SessionResult>()
+  val loaded=task{readResume()}
+  loaded.addListener({
+   if(!destroyed&&serial==catalogStartSerial&&player.mediaItemCount==0&&uiPrefs.getBoolean("resume_playback",true)){
+    val saved=runCatching{loaded.get()}.getOrNull()
+    if(saved!=null){
+     player.playWhenReady=false
+     player.shuffleModeEnabled=saved.shuffle;player.repeatMode=saved.repeat
+     player.setMediaItems(saved.items,saved.index,saved.position)
+     continuation=saved.scope?.let{CatalogContinuation(it,saved.items.map{m->m.mediaId})}
+     persist();updateWidget()
+    }
+   }
+   result.set(SessionResult(SessionResult.RESULT_SUCCESS))
+  },java.util.concurrent.Executor{handler.post(it)})
+  return result
  }
  // A downloaded file is matched by its original library ID, never by title.
  // Check only on the IO executor; do not open files on the player thread.
@@ -449,11 +521,12 @@ class PlaybackService:MediaLibraryService(){
    override fun onConnect(session:MediaSession,controller:MediaSession.ControllerInfo):MediaSession.ConnectionResult{
     val result=super.onConnect(session,controller)
     if(controller.packageName!=packageName)return if(controller.isTrusted)result else MediaSession.ConnectionResult.reject()
-    return MediaSession.ConnectionResult.AcceptedResultBuilder(session).setAvailableSessionCommands(result.availableSessionCommands.buildUpon().add(sleepCommand).add(eqCommand).add(catalogCommand).build()).setAvailablePlayerCommands(result.availablePlayerCommands).build()
+    return MediaSession.ConnectionResult.AcceptedResultBuilder(session).setAvailableSessionCommands(result.availableSessionCommands.buildUpon().add(sleepCommand).add(eqCommand).add(catalogCommand).add(restoreCommand).build()).setAvailablePlayerCommands(result.availablePlayerCommands).build()
    }
    override fun onCustomCommand(session:MediaSession,controller:MediaSession.ControllerInfo,customCommand:SessionCommand,args:android.os.Bundle):ListenableFuture<SessionResult>{
     if(controller.packageName!=packageName)return Futures.immediateFuture(SessionResult(SessionError.ERROR_PERMISSION_DENIED))
     if(customCommand.customAction==catalogCommand.customAction)return startCatalogQueue(args)
+    if(customCommand.customAction==restoreCommand.customAction)return restoreQueue()
     if(customCommand.customAction==eqCommand.customAction){
      val result=runCatching{equalizerRequest(args)}.getOrElse{clearEqualizer();SessionResult(SessionError.ERROR_NOT_SUPPORTED)}
      return Futures.immediateFuture(result)
@@ -473,10 +546,18 @@ class PlaybackService:MediaLibraryService(){
     val start=(page.toLong().coerceAtLeast(0)*pageSize.coerceAtLeast(1)).coerceAtMost(items.size.toLong()).toInt()
     LibraryResult.ofItemList(items.drop(start).take(pageSize.coerceIn(1,500)),params)
    }
-   override fun onPlaybackResumption(session:MediaSession,controller:MediaSession.ControllerInfo):ListenableFuture<MediaSession.MediaItemsWithStartPosition> = task{
-    val arr=org.json.JSONArray(resumePrefs.getString("queue","[]"));val oldIndex=resumePrefs.getInt("index",0);val ids=(0 until arr.length()).map{i->arr.optString(i)};val saved=itemsFor(ids);val tracks=ids.mapIndexedNotNull{i,id->saved[id]?.let{i to it}}
-    require(tracks.isNotEmpty()){ "Нет сохранённой очереди" };val index=tracks.indexOfFirst{it.first>=oldIndex}.let{if(it<0)0 else it};val position=if(tracks[index].first==oldIndex)resumePrefs.getLong("position",0).coerceAtLeast(0)else 0L
-    MediaSession.MediaItemsWithStartPosition(tracks.map{it.second},index,position)
+   override fun onPlaybackResumption(session:MediaSession,controller:MediaSession.ControllerInfo):ListenableFuture<MediaSession.MediaItemsWithStartPosition>{
+    val serial=++catalogStartSerial
+    val result=SettableFuture.create<MediaSession.MediaItemsWithStartPosition>()
+    val loaded=task{readResume()}
+    loaded.addListener({
+     val saved=runCatching{loaded.get()}.getOrNull()
+     if(destroyed||serial!=catalogStartSerial||saved==null){result.setException(IllegalStateException("Нет сохранённой очереди"));return@addListener}
+     continuation=saved.scope?.let{CatalogContinuation(it,saved.items.map{m->m.mediaId})}
+     player.shuffleModeEnabled=saved.shuffle;player.repeatMode=saved.repeat
+     result.set(MediaSession.MediaItemsWithStartPosition(saved.items,saved.index,saved.position))
+    },java.util.concurrent.Executor{handler.post(it)})
+    return result
    }
    override fun onSetMediaItems(session:MediaSession,controller:MediaSession.ControllerInfo,mediaItems:List<MediaItem>,startIndex:Int,startPositionMs:Long):ListenableFuture<MediaSession.MediaItemsWithStartPosition>{
     clearCatalogQueue()
@@ -520,7 +601,8 @@ class PlaybackService:MediaLibraryService(){
     if(events.containsAny(Player.EVENT_MEDIA_ITEM_TRANSITION,Player.EVENT_TRACKS_CHANGED))
      updateReplayGain(startNewTrack=events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION))
     else if(events.containsAny(Player.EVENT_IS_PLAYING_CHANGED,Player.EVENT_PLAYBACK_STATE_CHANGED,Player.EVENT_POSITION_DISCONTINUITY,Player.EVENT_TIMELINE_CHANGED))updateFadeSchedule()
-    if(events.containsAny(Player.EVENT_TIMELINE_CHANGED,Player.EVENT_MEDIA_ITEM_TRANSITION,Player.EVENT_POSITION_DISCONTINUITY)||
+    if(events.containsAny(Player.EVENT_IS_PLAYING_CHANGED,Player.EVENT_PLAY_WHEN_READY_CHANGED))scheduleResumeSave()
+    if(events.containsAny(Player.EVENT_TIMELINE_CHANGED,Player.EVENT_MEDIA_ITEM_TRANSITION,Player.EVENT_POSITION_DISCONTINUITY,Player.EVENT_REPEAT_MODE_CHANGED,Player.EVENT_SHUFFLE_MODE_ENABLED_CHANGED)||
      (events.contains(Player.EVENT_IS_PLAYING_CHANGED)&&!p.isPlaying)||
      (events.contains(Player.EVENT_PLAYBACK_STATE_CHANGED)&&p.playbackState==Player.STATE_ENDED))persist()
     if(events.containsAny(Player.EVENT_IS_PLAYING_CHANGED,Player.EVENT_PLAYBACK_STATE_CHANGED,Player.EVENT_MEDIA_ITEM_TRANSITION,Player.EVENT_MEDIA_METADATA_CHANGED))updateWidget()
@@ -530,5 +612,5 @@ class PlaybackService:MediaLibraryService(){
  }
  override fun onGetSession(controllerInfo:MediaSession.ControllerInfo):MediaLibrarySession=session
  private fun updateWidget(){val signature=listOf(player.mediaMetadata.title,player.mediaMetadata.artist,player.isPlaying).joinToString("|");if(signature==widgetSignature)return;widgetSignature=signature;val prefs=getSharedPreferences("widget",MODE_PRIVATE);prefs.edit().putString("title",player.mediaMetadata.title?.toString()?:"Sonora").putString("artist",player.mediaMetadata.artist?.toString()?:"").putBoolean("playing",player.isPlaying).apply();MusicWidget.updateAll(this)}
- override fun onDestroy(){destroyed=true;clearCatalogQueue();catalogWorker.shutdownNow();recoverySerial++;uiPrefs.unregisterOnSharedPreferenceChangeListener(replayGainListener);persist();handler.removeCallbacksAndMessages(null);session.release();runCatching{equalizer?.release()};equalizer=null;player.release();io.shutdown();super.onDestroy()}
+ override fun onDestroy(){persist();destroyed=true;clearCatalogQueue();catalogWorker.shutdownNow();recoverySerial++;uiPrefs.unregisterOnSharedPreferenceChangeListener(replayGainListener);handler.removeCallbacksAndMessages(null);session.release();runCatching{equalizer?.release()};equalizer=null;player.release();io.shutdown();super.onDestroy()}
 }
