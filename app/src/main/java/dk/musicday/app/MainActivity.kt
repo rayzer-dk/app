@@ -115,6 +115,7 @@ class MainActivity:AppCompatActivity(){
  private var timeLabel:TextView?=null
  private var drag=false
  private var artKey=""
+ private var lastCommonsEmbedded:String?=null
  private var playerSource:LinearLayout?=null
  private var playerSourceId=""
  private var alternativeRequest=0
@@ -1247,11 +1248,31 @@ class MainActivity:AppCompatActivity(){
   choice(c,"Сайты музыкальных источников",R.drawable.lucide_external){d.dismiss();sourceWebsites()}
   choice(c,"Эквалайзер",R.drawable.lucide_settings){d.dismiss();equalizerDialog()}
  }
+ // Embedded cover data is already decoded by Media3; never download an
+ // additional audio stream just to inspect tags.
+ private fun rememberCommonsEmbedded(id:String?,bytes:ByteArray?){
+  if(id==null||!id.startsWith("commons:")||bytes==null||id==lastCommonsEmbedded)return
+  lastCommonsEmbedded=id
+  io.execute{
+   val track=dao.track(id)?.takeIf{it.source=="Wikimedia Commons"&&!it.local&&it.artwork.isBlank()}?:return@execute
+   val cover=OfflineArtwork.jpeg(bytes)?.let{OfflineArtwork.localUri(applicationContext,it)}?:return@execute
+   dao.rememberArtwork(track,cover)
+   ui.post{
+    if(isDestroyed)return@post
+    val index=displayed.indexOfFirst{it.id==id&&it.sourcePage==track.sourcePage&&it.artwork.isBlank()}
+    if(index>=0){
+     displayed=displayed.toMutableList().apply{this[index]=this[index].copy(artwork=cover)}
+     adapter?.submitList(displayed)
+    }
+   }
+  }
+ }
  private fun updatePlayer(){
   if(!::miniTitle.isInitialized)return;val p=controller;val md=p?.mediaMetadata
   val title=md?.title?.toString()?.takeIf{it.isNotBlank()}?:"Нет воспроизведения";val artist=md?.artist?.toString().orEmpty()
   miniTitle.text=title;miniArtist.text=artist;playerTitle?.text=title;playerArtist?.apply{text=artist;contentDescription="Песни исполнителя: "+artist}
   val a=md?.artworkUri?.toString().orEmpty();val embedded=md?.artworkData?.takeIf{it.size in 1..2_000_000};val artSignature=a+"|"+(embedded?.contentHashCode()?:0)
+  rememberCommonsEmbedded(p?.currentMediaItem?.mediaId,embedded)
   if(artSignature!=artKey){artKey=artSignature;setArt(miniArt,a,embedded);playerArt?.let{art->setArt(art,a,embedded);if(android.animation.ValueAnimator.areAnimatorsEnabled()){art.animate().cancel();art.alpha=.82f;art.animate().alpha(1f).setDuration(160).start()}}}else if(a.isBlank()&&embedded==null)playerArt?.setImageResource(R.drawable.ic_musicday)
   val res=if(p?.playWhenReady==true&&p.playbackState!=Player.STATE_ENDED)R.drawable.lucide_pause else R.drawable.lucide_play;icon(miniPlay,res,if(dark)bg else Color.WHITE);playerPlay?.let{icon(it,res,if(dark)bg else Color.WHITE,26)}
   adapter?.showNowPlaying(p?.currentMediaItem?.mediaId,p?.isPlaying==true)
