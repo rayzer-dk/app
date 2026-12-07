@@ -80,6 +80,17 @@ class EasyAppsContractTest {
   assertEquals("",EasyAppsCatalog.image("https://example.org/covers/test.jpg","uk"))
   assertTrue(Rules.canSave(row));assertTrue(Rules.playable(row))
  }
+ @Test fun ukrainianCatalogPreservesUkrToneArtworkWithoutChangingAudioGrants(){
+  val row=EasyAppsCatalog.decode(sample.replace("https://static.hitmcdn.com/covers/test.jpg","https://ukrtone.com/uploads/posts/fixture.jpg").replace("/data/stream.mp3","/uk/stream.php"),"uk").single()
+  assertEquals("https://ukrtone.com/uploads/posts/fixture.jpg",row.artwork)
+  assertEquals("https://labs.easyapps.kz/apps/z3/uk/stream.php?u=public-catalog-sample",row.uri)
+  assertTrue(Rules.playable(row));assertTrue(Rules.canSave(row));assertEquals(row.uri,row.downloadUrl)
+  assertEquals("https://ukrtone.com/uploads/posts/fixture.jpg",EasyAppsCatalog.image("http://ukrtone.com/uploads/posts/fixture.jpg","uk"))
+  assertEquals("https://www.ukrtone.com/images/fixture.webp",EasyAppsCatalog.image("//www.ukrtone.com/images/fixture.webp","uk"))
+  assertEquals("",EasyAppsCatalog.image("https://ukrtone.com/uploads/posts/fixture.jpg","ru"))
+  for(url in listOf("https://ukrtone.com.example.org/image.jpg","https://ukrtone.com:8443/image.jpg","https://ukrtone.com/images/track.mp3","https://user@ukrtone.com/image.jpg","https://ukrtone.com/index.php?do=download&id=1"))
+   assertEquals(url,"",EasyAppsCatalog.image(url,"uk"))
+ }
  @Test fun languageRoutesAndPagination(){
   assertEquals("/apps/z3/data/popular",EasyAppsCatalog.requestUrl("ru","all",2,"").encodedPath)
   assertEquals("2",EasyAppsCatalog.requestUrl("ru","all",2,"").queryParameter("page"))
