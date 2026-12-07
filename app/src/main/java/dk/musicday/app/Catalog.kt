@@ -282,7 +282,7 @@ object Catalog{
  private fun radio(q:String,mode:String,cursor:String?):Page{
   val offset=Paging.offset(cursor);val args=RadioBrowse.arguments(q,mode,offset)
   var error:Exception?=null
-  for(host in listOf("de1.api.radio-browser.info","nl1.api.radio-browser.info")){
+  for(host in RadioBrowse.apiHosts()){
    try{
     val arr=JSONArray(get("https://$host/json/stations/search?$args"))
     val rows=(0 until arr.length()).mapNotNull{i->val o=arr.optJSONObject(i)?:return@mapNotNull null;val uri=o.str("url_resolved").ifBlank{o.str("url")};if(!Rules.https(uri))return@mapNotNull null
@@ -291,7 +291,7 @@ object Catalog{
      Track("radio:$id",name,country,uri,"Радио",o.str("favicon"),sourcePage=o.str("homepage"))
     }.distinctBy{it.id}
     return Page(rows,Paging.nextOffset(offset,arr.length(),40))
-   }catch(e:Exception){error=e;if(e is CatalogHttp&&(e.code==403||e.code==429))throw e}
+   }catch(e:Exception){error=e;if(Thread.currentThread().isInterrupted||e is InterruptedException||e is CatalogHttp&&(e.code !in setOf(408,500,502,503,504)||(e.retryAfterMs?:0L)>1000L))throw e}
   };throw error?:IOException("Радио недоступно")
  }
 }
