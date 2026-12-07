@@ -333,7 +333,7 @@ class PlaybackService:MediaLibraryService(){
   val ids=(0 until minOf(arr.length(),Paging.MAX_ROWS+200)).map{arr.optString(it)}
   if(ids.isEmpty())return null
   val selected=snapshot["last_id"] as? String
-  val oldIndex=ids.indexOf(selected).takeIf{it>=0}?:((snapshot["index"] as? Int)?:0).coerceIn(0,ids.lastIndex)
+  val oldIndex=selected?.let{ids.indexOf(it)}?.takeIf{it>=0}?:((snapshot["index"] as? Int)?:0).coerceIn(0,ids.lastIndex)
   val scope=runCatching{
    val json=org.json.JSONObject(snapshot["catalog_scope"] as? String?:"{}")
    CatalogQueueScope.read(android.os.Bundle().apply{for(key in listOf("provider","query","mode","language","artist","cursor"))if(!json.isNull(key))putString(key,json.optString(key))})
@@ -575,7 +575,14 @@ class PlaybackService:MediaLibraryService(){
    override fun onTimelineChanged(timeline:Timeline,reason:Int){
     if(reason!=Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED)return
     val ids=(0 until player.mediaItemCount).map{player.getMediaItemAt(it).mediaId}
-    if(ids!=queueIds){queueIds=ids;if(continuation==null){recovery.reset();recoverySerial++;exhausted=false}else if(ids.isEmpty())clearCatalogQueue()}
+    if(ids!=queueIds){
+     queueIds=ids
+     if(ids.isEmpty()){
+      clearCatalogQueue();lastResumeState=null
+      resumePrefs.edit().remove("queue").remove("last_id").remove("catalog_scope").remove("index").remove("position").apply()
+     }
+     if(continuation==null){recovery.reset();recoverySerial++;exhausted=false}
+    }
    }
    override fun onPlayWhenReadyChanged(playWhenReady:Boolean,reason:Int){
     if(!playWhenReady)recoverySerial++
