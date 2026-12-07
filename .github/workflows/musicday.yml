@@ -181,6 +181,7 @@ jobs:
             native-instrumentation.txt
             native-playback.txt
             playback-recovery.txt
+            background-catalog-queue.txt
             remote-audio.txt
             openverse-download.txt
             commons-download.txt
