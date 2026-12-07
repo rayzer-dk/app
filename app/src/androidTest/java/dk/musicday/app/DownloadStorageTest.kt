@@ -12,6 +12,23 @@ import java.io.File
 @RunWith(AndroidJUnit4::class)
 @SdkSuppress(minSdkVersion=29)
 class DownloadStorageTest {
+ @Test fun readableNamesOnlyUseSuffixForActualCollision(){
+  val c=InstrumentationRegistry.getInstrumentation().targetContext
+  val dir=File(c.cacheDir,"filename-test-"+java.util.UUID.randomUUID())
+  check(dir.mkdirs())
+  try{
+   val t=Track("test","Пісня","Виконавець",uri="",source="Fixture")
+   val name=Downloads.displayName(t)
+   assertEquals("Виконавець - Пісня.mp3",name)
+   val first=Downloads.reserveNamedFile(dir,name)
+   first.writeText("original")
+   val second=Downloads.reserveNamedFile(dir,name)
+   assertEquals(name,first.name)
+   assertEquals("Виконавець - Пісня (2).mp3",second.name)
+   assertEquals("original",first.readText())
+   assertEquals("Виконавець - Пісня.flac",Downloads.displayName(t,"flac"))
+  }finally{dir.deleteRecursively()}
+ }
  @Test fun savesValidatedFileToSharedDownloadsWithoutNetwork(){
   val i=InstrumentationRegistry.getInstrumentation()
   val c=i.targetContext
@@ -35,7 +52,7 @@ class DownloadStorageTest {
    assertEquals("media",output.authority)
    resolver.query(output,arrayOf("_display_name","relative_path"),null,null,null)?.use{cur->
     assertTrue(cur.moveToFirst())
-    assertTrue(cur.getString(0).endsWith(".mp3"))
+    assertEquals("Fixture - Public MP3 sample.mp3",cur.getString(0))
     assertTrue(cur.getString(1).startsWith("Download/Sonora"))
    }?:fail("The save did not create a MediaStore row")
    assertEquals(output.toString(),dao.track("download:"+t.id)?.uri)
