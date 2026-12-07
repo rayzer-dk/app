@@ -808,8 +808,41 @@ class MainActivity:AppCompatActivity(){
   }
  }
  private fun play(t:Track){if(tab=="library"){playLibrary(null,t);return};if(t.source=="Easy Apps"&&!Rules.playable(t)){val(d,c)=dialog(t.title);wide(c,label("Сервер не предоставил поддерживаемый аудиопоток",13,muted),6);choice(c,"Найти эту песню в другом источнике",R.drawable.lucide_search){d.dismiss();searchExactAlternative(t)};choice(c,"Обновить каталог",R.drawable.lucide_refresh){d.dismiss();load(true)};return};if(!Rules.playable(t)){findInPlayableSources(t);return};playResolved(t)}
- private fun playResolved(t:Track,shuffle:Boolean?=null){alternativeRequest++;if(t.id!=controller?.currentMediaItem?.mediaId)lastAlternativeId="";if(!Rules.playable(t)){toast("Аудиопоток недоступен");return};val p=controller?:run{toast("Подключение плеера");return};val list=if(displayed.any{it.id==t.id})displayed.map{if(it.id==t.id)t else it}.filter{Rules.playable(it)} else listOf(t);val index=list.indexOfFirst{it.id==t.id}.coerceAtLeast(0);val playRequest=alternativeRequest
-  io.execute{val result=runCatching{dao.rememberAll(list);list.map{it.media()}};ui.post{if(!visible||controller!==p||playRequest!=alternativeRequest)return@post;result.onSuccess{items->if(shuffle!=null)p.shuffleModeEnabled=shuffle;p.setMediaItems(items,index,0);p.prepare();p.play()}.onFailure{toast("Не удалось открыть очередь")}}}
+ private fun playResolved(t:Track,shuffle:Boolean?=null){
+  alternativeRequest++
+  if(t.id!=controller?.currentMediaItem?.mediaId)lastAlternativeId=""
+  if(!Rules.playable(t)){toast("Аудиопоток недоступен");return}
+  val p=controller?:run{toast("Подключение плеера");return}
+  val inCatalog=displayed.any{it.id==t.id}
+  val scope=nextCursor?.takeIf{tab=="music"&&inCatalog&&pageProvider.isNotBlank()}?.let{
+   CatalogQueueScope(pageProvider,query,catalogMode(),musicLanguage,artistFilter,it)
+  }
+  val list=if(inCatalog)displayed.map{if(it.id==t.id)t else it}.filter{Rules.playable(it)||(scope!=null&&LazyCatalogPlayback.eligible(it))}else listOf(t)
+  val index=list.indexOfFirst{it.id==t.id}.coerceAtLeast(0)
+  val playRequest=alternativeRequest
+  io.execute{
+   val result=runCatching{dao.rememberAll(list);list.map{it.media()}}
+   ui.post{
+    if(!visible||controller!==p||playRequest!=alternativeRequest)return@post
+    result.onSuccess{items->
+     if(scope!=null){
+      val args=scope.bundle().apply{
+       putStringArrayList("ids",ArrayList(list.map{it.id}));putString("selected",t.id)
+       if(shuffle!=null)putBoolean("shuffle",shuffle)
+      }
+      val command=p.sendCustomCommand(SessionCommand(CatalogQueueScope.COMMAND,Bundle.EMPTY),args)
+      command.addListener({
+       if(!isDestroyed&&visible&&controller===p&&playRequest==alternativeRequest){
+        if(runCatching{command.get().resultCode}.getOrNull()!=0)toast("Не удалось открыть очередь")
+       }
+      },ContextCompat.getMainExecutor(this))
+     }else{
+      if(shuffle!=null)p.shuffleModeEnabled=shuffle
+      p.setMediaItems(items,index,0);p.prepare();p.play()
+     }
+    }.onFailure{toast("Не удалось открыть очередь")}
+   }
+  }
  }
  private fun toggle(){alternativeRequest++;val p=controller?:return;if(p.playWhenReady)p.pause() else{if(p.mediaItemCount>0&&p.playbackState==Player.STATE_IDLE)p.prepare();p.play()}}
  private fun favoriteIcon(button:MaterialButton,selected:Boolean){
