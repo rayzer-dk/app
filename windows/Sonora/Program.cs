@@ -111,6 +111,22 @@ internal static class SelfTest
 
             var uk=Providers.Parse("UKRtone","""<main><div><a href="/123-example/"><span>Test artist</span><span>Test song</span></a><span>3:21</span></div></main>""",new Uri("https://ukrtone.com/ukrainska-muzyka/"));
             Check(uk.Count==1&&uk[0].Artist=="Test artist","UKRtone fixture");
+            var ukCoverHtml="""<main><div><a href="/123-example/"><span>Test artist</span><span>Test song</span></a><span>3:21</span><img src="/img/logo.png" alt="UKRtone"><img src="/img/placeholder.png" data-src="/covers/song.jpg" alt="Test artist - Test song"></div></main>""";
+            Check(Providers.Parse("UKRtone",ukCoverHtml,new Uri("https://ukrtone.com/ukrainska-muzyka/")).Single().ArtworkUrl=="https://ukrtone.com/covers/song.jpg","UKRtone exact lazy cover, not logo");
+            Check(Providers.Parse("UKRtone",ukCoverHtml.Replace("alt=\"Test artist - Test song\"","alt=\"Other recording\""),new Uri("https://ukrtone.com/ukrainska-muzyka/")).Single().ArtworkUrl=="","Reject unrelated UKRtone image");
+            var nameTrack=new Track("name-fixture","БІТ ТРЕМБІТ","Нікіта Кісельов","Fixture","");
+            Check(Providers.DownloadBaseName(nameTrack)=="Нікіта Кісельов - БІТ ТРЕМБІТ","Readable Unicode name");
+            Check(Providers.DownloadBaseName(nameTrack with{Artist="",Title="CON"})=="_CON","Windows reserved filename");
+            Check(Providers.DownloadBaseName(nameTrack with{Artist="",Title="a/b:c?"})=="a_b_c_","Invalid filename characters");
+            var namingFolder=Path.Combine(Path.GetTempPath(),"sonora-names-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(namingFolder);
+            try{
+                var first=Path.Combine(namingFolder,"first.tmp");var second=Path.Combine(namingFolder,"second.tmp");var third=Path.Combine(namingFolder,"third.tmp");
+                File.WriteAllText(first,"first");File.WriteAllText(second,"second");File.WriteAllText(third,"third");
+                var p1=Providers.PublishDownloadedFile(first,namingFolder,nameTrack);
+                var p2=Providers.PublishDownloadedFile(second,namingFolder,nameTrack);
+                var p3=Providers.PublishDownloadedFile(third,namingFolder,nameTrack);
+                Check(Path.GetFileName(p1)=="Нікіта Кісельов - БІТ ТРЕМБІТ.mp3"&&Path.GetFileName(p2)=="Нікіта Кісельов - БІТ ТРЕМБІТ (2).mp3"&&Path.GetFileName(p3)=="Нікіта Кісельов - БІТ ТРЕМБІТ (3).mp3"&&File.ReadAllText(p1)=="first"&&File.ReadAllText(p2)=="second"&&File.ReadAllText(p3)=="third","No overwrite and numbered collisions");
+            }finally{Directory.Delete(namingFolder,true);}
             foreach(var (source,page,cover) in new[]{
                 ("Z3.FM","https://z3.fm/song/123","https://z3.fm/images/cover.jpg"),
                 ("Зайцев.NET","https://zaycev.net/pages/1/123.shtml","https://cdnimg.zaycev.net/cover.jpg"),
@@ -120,6 +136,7 @@ internal static class SelfTest
                 var html="<meta property='og:title' content='Test artist - Test song'><meta property='og:image' content='"+cover+"'>";
                 Check(Providers.ExactPageArtwork(song,html,new Uri(page))==cover,"Exact recording cover "+source);
                 Check(Providers.ExactPageArtwork(song with{Title="Wrong recording"},html,new Uri(page))=="","Reject unrelated cover "+source);
+                if(source=="UKRtone")Check(Providers.ExactPageArtwork(song,html.Replace(cover,"https://ukrtone.com/img/logo.png"),new Uri(page))=="","Reject UKRtone site logo");
             }
             Check(!Radio.PublicAddress(System.Net.IPAddress.Parse("127.0.0.1"))&&!Radio.PublicAddress(System.Net.IPAddress.Parse("192.168.1.1"))&&!Radio.PublicAddress(System.Net.IPAddress.Parse("::1")),"Radio rejects private IP");
             Check(Radio.PublicAddress(System.Net.IPAddress.Parse("8.8.8.8")),"Public IPv4");
@@ -271,6 +288,11 @@ internal static class SelfTest
                 Check(Artwork.Local(mp3,96).GetAwaiter().GetResult()!=null,"Read embedded cover offline");
                 Check(DownloadTags.Apply(mp3,metadata,CancellationToken.None).GetAwaiter().GetResult(),"Preserve existing cover");
                 using(var file=TagLib.File.Create(mp3))Check(file.Tag.Pictures.Length==1,"Cover preserved");
+                var ukMetadata=metadata with{Source="UKRtone"};
+                Check(DownloadTags.Apply(mp3,ukMetadata,CancellationToken.None,_=>System.Threading.Tasks.Task.FromResult(""),(url,_)=>System.Threading.Tasks.Task.FromResult<System.Windows.Media.Imaging.BitmapSource?>(null)).GetAwaiter().GetResult(),"Unavailable replacement preserves original image");
+                using(var file=TagLib.File.Create(mp3))Check(file.Tag.Pictures.Length==1&&file.Tag.Pictures[0].MimeType=="image/png","Original cover retained when replacement unavailable");
+                Check(DownloadTags.Apply(mp3,ukMetadata,CancellationToken.None,_=>System.Threading.Tasks.Task.FromResult("https://ukrtone.com/covers/song.jpg"),(url,_)=>System.Threading.Tasks.Task.FromResult<System.Windows.Media.Imaging.BitmapSource?>(url.EndsWith("/covers/song.jpg")?image:null)).GetAwaiter().GetResult(),"Verified UKRtone cover replaces branding");
+                using(var file=TagLib.File.Create(mp3))Check(file.Tag.Pictures.Length==1&&file.Tag.Pictures[0].MimeType=="image/jpeg"&&file.Tag.Title==metadata.Title,"Replacement cover and preserved song metadata");
             }finally{if(File.Exists(mp3))File.Delete(mp3);}
             var fft=new SpectrumAnalysis();var pcm=new short[4096];
             for(int i=0;i<2048;i++)pcm[i*2]=pcm[i*2+1]=(short)(16000*Math.Sin(2*Math.PI*1000*i/44100));
@@ -295,7 +317,7 @@ internal static class SelfTest
             window.TestQueuePagination();perf.Add("PASS: automatic queue paging 50→51, 100→101, 150→151; duplicate filtering, empty pages, original search context, mini mode, single-flight and bounded retry");
             benchClock.Restart();window.SmokeTestViews();benchClock.Stop();perfProcess.Refresh();
             perf.Add($"UI smoke scenarios: {benchClock.Elapsed.TotalMilliseconds:F1} ms; combined constructor+UI CPU {(perfProcess.TotalProcessorTime-cpuStart).TotalMilliseconds:F1} ms; process working set {perfProcess.WorkingSet64/1048576.0:F1} MiB; peak working set {perfProcess.PeakWorkingSet64/1048576.0:F1} MiB");
-            File.WriteAllText(report,"PASS: static ReplayGain configuration, constant playback envelope, equal-power transitions and fade migration, Easy Apps cover variants and source settings, grant separation, MP3 signature, Z3/UKRtone parsing, LibVLC local WAV playback, equalizer, main/mini window and themes, safe radio, HTTP range seeking, artwork URL validation, missing-track skip, offline fallback, all-unavailable stop interrupted-stream detection, Muzportal catalog, local M3U/M3U8 import/export, Lucide vectors, compact row templates and recursive local audio import and same-user Explorer IPC, ID3 Unicode round-trip, preservation, embedded offline artwork, PCM FFT and actual two-player overlap with local WAV."+Environment.NewLine+string.Join(Environment.NewLine,perf)+Environment.NewLine);
+            File.WriteAllText(report,"PASS: human-readable download names, numbered collisions, exact UKRtone cover selection and replacement, static ReplayGain configuration, constant playback envelope, equal-power transitions and fade migration, Easy Apps cover variants and source settings, grant separation, MP3 signature, Z3/UKRtone parsing, LibVLC local WAV playback, equalizer, main/mini window and themes, safe radio, HTTP range seeking, artwork URL validation, missing-track skip, offline fallback, all-unavailable stop interrupted-stream detection, Muzportal catalog, local M3U/M3U8 import/export, Lucide vectors, compact row templates and recursive local audio import and same-user Explorer IPC, ID3 Unicode round-trip, preservation, embedded offline artwork, PCM FFT and actual two-player overlap with local WAV."+Environment.NewLine+string.Join(Environment.NewLine,perf)+Environment.NewLine);
             return 0;
         }
         catch(Exception e){File.WriteAllText(report,"FAIL: "+e.GetType().Name+" "+e.Message);return 1;}
