@@ -36,17 +36,64 @@ internal object UkrToneCatalog {
   val p=clean(text).split(Regex("\\s*[-–—]\\s+|\\s+[-–—]\\s*"),limit=2)
   return p.takeIf{it.size==2&&it.all{v->v.isNotBlank()}}?.let{it[0] to it[1]}
  }
- /** Only exact recording artwork; never use a neighbouring song or a site banner. */
- private fun trackArtwork(scope:Element,artist:String,title:String):String{
+ /** Keep artwork within the exact song card. Attribute names and lazy
+  * images vary; a missing alt label does not make a card image unrelated. */
+ private val genericArt=Regex("(^|[/_.-])(logo|default|placeholder|noimage|no-image|no-cover|nocover|favicon|banner|avatar|sprite|loading|blank|pixel|spacer|icon)([/_.-]|$)",RegexOption.IGNORE_CASE)
+ private val coverClass=Regex("(^|[\\s_-])(cover|artwork|poster|thumb|thumbnail|track-image|track-img|track-photo|song-image|song-img|song-photo|music-cover|album-cover)([\\s_-]|$)",RegexOption.IGNORE_CASE)
+ private fun coverUrl(raw:String,base:String):String?{
+  val value=raw.trim()
+  if(value.isEmpty()||value.length>4096)return null
+  val url=base.toHttpUrlOrNull()?.resolve(value)?:return null
+  // Image-only host policy; never relax the audio/download allowlist.
+  val https=if(!url.isHttps&&url.scheme=="http"&&url.port==80&&url.host in hosts)url.newBuilder().scheme("https").port(443).build() else url
+  return safe(https.toString())?.takeIf{
+   it.encodedPath.substringAfterLast('.',"").lowercase(java.util.Locale.ROOT) in setOf("jpg","jpeg","png","webp","avif","gif")&&!genericArt.containsMatchIn(it.encodedPath)
+  }?.toString()
+ }
+ private fun trackArtwork(scope:Element,artist:String,title:String,allowUnlabelled:Boolean=true):String{
   val expected=SearchFusion.normalize(artist+" "+title)
-  val candidates=scope.select("img").filter{img->
+  fun exact(label:String)=label.isNotBlank()&&SearchFusion.normalize(label)==expected
+  fun explicitlyOther(label:String)=pair(label)?.let{SearchFusion.normalize(it.first+" "+it.second)!=expected}==true
+  fun imageUrls(img:Element):List<String>{
+   val attrs=listOf("data-src","data-original","data-lazy-src","data-lazy","data-image","data-cover","src")
+   val raw=attrs.map{img.attr(it)}+
+    listOf("data-srcset","srcset").flatMap{attr->img.attr(attr).split(',').map{it.trim().substringBefore(' ')}}
+   return raw.mapNotNull{coverUrl(it,img.baseUri())}.distinct()
+  }
+  val images=scope.select("img")
+  images.firstNotNullOfOrNull{img->
    val label=img.attr("alt").ifBlank{img.attr("title")}
-   SearchFusion.normalize(label)==expected||pair(label)?.let{SearchFusion.normalize(it.first+" "+it.second)==expected}==true
-  }.flatMap{img->listOf("data-src","data-original","data-lazy-src","src").mapNotNull{safe(img.absUrl(it))}}
-   .filter{u->u.encodedPath.substringAfterLast('.',"").lowercase() in setOf("jpg","jpeg","png","webp")&&
-    !Regex("(^|[/_.-])(logo|default|placeholder|noimage|no-image|favicon|banner)([/_.-]|$)",RegexOption.IGNORE_CASE).containsMatchIn(u.encodedPath)}
-   .distinct()
-  return candidates.firstOrNull()?.toString().orEmpty()
+   if(exact(label))imageUrls(img).firstOrNull() else null
+  }?.let{return it}
+  if(!allowUnlabelled)return ""
+  val structural=images.filter{img->
+   !explicitlyOther(img.attr("alt").ifBlank{img.attr("title")})&&
+    generateSequence(img){it.parent()}.takeWhile{it!==scope}.take(4).any{coverClass.containsMatchIn(it.className())}
+  }.mapNotNull{imageUrls(it).firstOrNull()}.distinct()
+  if(structural.size==1)return structural.single()
+  val backgrounds=scope.select("[data-cover],[data-image],[data-background],[style*=background-image]").filter{e->coverClass.containsMatchIn(e.className())}.mapNotNull{e->
+   val raw=listOf(e.attr("data-cover"),e.attr("data-image"),e.attr("data-background"),
+    Regex("""url\(\s*['"]?([^'")]+)['"]?\s*\)""",RegexOption.IGNORE_CASE).find(e.attr("style"))?.groupValues?.get(1).orEmpty())
+   raw.firstNotNullOfOrNull{coverUrl(it,e.baseUri())}
+  }.distinct()
+  if(backgrounds.size==1)return backgrounds.single()
+  // Only a single real image in the isolated exact-song card can be inferred.
+  // Multiple images are ambiguous, so leave artwork blank rather than guess.
+  val unique=images.filter{!explicitlyOther(it.attr("alt").ifBlank{it.attr("title")})}.mapNotNull{imageUrls(it).firstOrNull()}.distinct()
+  return unique.singleOrNull().orEmpty()
+ }
+ private fun pageArtwork(doc:org.jsoup.nodes.Document,scope:Element,t:Track):String{
+  val exact=trackArtwork(scope,t.artist,t.title,false)
+  if(exact.isNotBlank())return exact
+  val expected=SearchFusion.normalize(t.artist+" "+t.title)
+  val pageTitle=doc.selectFirst("meta[property=og:title]")?.attr("content").orEmpty()
+  val matches=SearchFusion.normalize(pageTitle)==expected||pair(pageTitle)?.let{SearchFusion.normalize(it.first+" "+it.second)==expected}==true
+  if(matches){
+   val cover=doc.select("meta[property=og:image:secure_url],meta[property=og:image],meta[name=twitter:image]")
+    .firstNotNullOfOrNull{coverUrl(it.attr("content"),doc.baseUri())}
+   if(cover!=null)return cover
+  }
+  return t.artwork.ifBlank{trackArtwork(scope,t.artist,t.title)}
  }
  private fun catalogUrl(mode:String,page:Int):String{
   val section=if(mode=="new")"novynky-muzyky" else "ukrainska-muzyka"
@@ -135,7 +182,7 @@ internal object UkrToneCatalog {
   val downloadable=scope.select("a[href]").filter{a->visible(a)&&(a.hasAttr("download")||sequenceOf(a.text(),a.attr("aria-label"),a.attr("title")).any{clean(it).lowercase() in setOf("скачати","завантажити","скачать","download")})}
    .mapNotNull{download(it.absUrl("href"))}.distinct().singleOrNull()
   if(stream==null&&downloadable==null)return null
-  val art=trackArtwork(scope,t.artist,t.title).ifBlank{t.artwork}
+  val art=pageArtwork(doc,scope,t)
   return t.copy(uri=stream?.toString().orEmpty(),downloadUrl=downloadable?.toString().orEmpty(),artwork=art,playbackBasis=BASIS,license="",licenseUrl="")
  }
  fun resolve(t:Track):Track?{
