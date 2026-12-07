@@ -57,7 +57,7 @@ internal object EasyAppsCatalog {
   return resolved?.takeIf{it.host in coverHosts&&it.encodedPath!="/"&&
    (it.host!="labs.easyapps.kz"||it.encodedPath.startsWith("/apps/z3/"))&&
    !Rules.supportedAudio("",it.encodedPath)&&!it.encodedPath.contains("/get/music/")&&!it.encodedPath.endsWith("/stream.php",true)&&
-   (it.encodedPath.substringAfterLast('.', "").lowercase(java.util.Locale.ROOT) in setOf("jpg","jpeg","png","webp","avif","gif")||it.host in setOf("static.hitmcdn.com","hitmcdn.com")||Regex("(?i)(?:^|/)(?:images?|covers?|artwork|thumbs?|thumbnails?|img|photos?)(?:/|\\\\.|$)").containsMatchIn(it.encodedPath))}?.toString().orEmpty()
+   (it.encodedPath.substringAfterLast('.', "").lowercase(java.util.Locale.ROOT) in setOf("jpg","jpeg","png","webp","avif","gif")||it.host in setOf("static.hitmcdn.com","hitmcdn.com")||Regex("(?i)(?:^|/)(?:images?|covers?|artwork|thumbs?|thumbnails?|img|photos?)(?:/|[.]|$)").containsMatchIn(it.encodedPath))}?.toString().orEmpty()
  }
  private fun artwork(o:JSONObject,language:String):String{
   val fields=listOf("image","cover","artwork","imageUrl","image_url","coverUrl","cover_url","artwork_url","thumbnail","picture","photo")
