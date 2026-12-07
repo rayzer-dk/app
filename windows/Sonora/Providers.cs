@@ -190,7 +190,7 @@ Rnnyp58XRStJ
     internal bool IsStaleCatalog(string source,string query,int page){lock(cacheLock)return staleCatalogs.Contains((source,query.Trim(),page));}
     private static string CatalogFile((string Source,string Query,int Page) key)
     {
-        var hash=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new[]{key.Source,key.Query,key.Page.ToString(System.Globalization.CultureInfo.InvariantCulture)}))));
+        var hash=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new[]{key.Source,key.Query,key.Page.ToString(System.Globalization.CultureInfo.InvariantCulture),key.Source.StartsWith("Easy Apps",StringComparison.Ordinal)?"covers-v2":""}))));
         return Path.Combine(Library.DataFolder,"catalog-cache",hash+".json");
     }
     private static SavedCatalog? ReadSaved((string Source,string Query,int Page) key)
@@ -255,7 +255,7 @@ Rnnyp58XRStJ
             var uk=source.EndsWith("UA",StringComparison.Ordinal);
             var u=new Uri("https://labs.easyapps.kz/apps/z3/"+(uk?$"uk/popular/page/{page}":query.Length==0?$"data/popular?page={page}":$"data/searchTracks/{Uri.EscapeDataString(query)}/page/{page}"));
             var (json,_)=await GetText(source,u,ct);using var doc=EasyAppsJson(json);
-            return doc.RootElement.EnumerateArray().Take(500).Select(e=>new Track(source+":"+TextField(e,"id"),TextField(e,"title"),TextField(e,"singer"),source,u.AbsoluteUri,TextField(e,"duration"),ArtworkUrl:Artwork.Allowed(TextField(e,"image")),Album:TextField(e,"album"))).Where(t=>t.Title.Length>0&&t.Artist.Length>0&&(!uk||Matches(t,query))).DistinctBy(t=>t.Id).ToList();
+            return doc.RootElement.EnumerateArray().Take(500).Select(e=>new Track(source+":"+TextField(e,"id"),TextField(e,"title"),TextField(e,"singer"),source,u.AbsoluteUri,TextField(e,"duration"),ArtworkUrl:EasyAppsArtwork(e,uk),Album:TextField(e,"album"))).Where(t=>t.Title.Length>0&&t.Artist.Length>0&&(!uk||Matches(t,query))).DistinctBy(t=>t.Id).ToList();
         }
         var url=source switch
         {
@@ -278,6 +278,29 @@ Rnnyp58XRStJ
         if(parsed.Count==0&&source=="Z3.FM"&&!html.Contains("не найдено",StringComparison.OrdinalIgnoreCase)&&!html.Contains("нет результатов",StringComparison.OrdinalIgnoreCase))throw new IOException("Z3.FM: каталог не распознан");
         if(parsed.Count==0&&source=="UKRtone")throw new IOException("UKRtone: не распознаны карточки каталога");
         return parsed.Where(t=>source=="Z3.FM"||Matches(t,query)).ToList();
+    }
+    internal static string EasyAppsImage(string? raw,bool ukrainian)
+    {
+        raw=raw?.Trim()??"";if(raw.Length==0||raw.Length>2048)return "";
+        var basis=new Uri("https://labs.easyapps.kz/apps/z3/"+(ukrainian?"uk/":"data/"));
+        Uri? resolved;
+        if(raw.StartsWith("//",StringComparison.Ordinal)){if(!Uri.TryCreate("https:"+raw,UriKind.Absolute,out resolved))return "";}
+        else if(raw.StartsWith("https://",StringComparison.OrdinalIgnoreCase)){if(!Uri.TryCreate(raw,UriKind.Absolute,out resolved))return "";}
+        else if(raw.StartsWith("/",StringComparison.Ordinal)||new[]{"images/","covers/","img/"}.Any(p=>raw.StartsWith(p,StringComparison.Ordinal))){if(!Uri.TryCreate(basis,raw,out resolved))return "";}
+        else return "";
+        if(resolved.Host is not ("static.hitmcdn.com" or "hitmcdn.com" or "labs.easyapps.kz" or "eu.hitmotop.com"))return "";
+        return Artwork.Allowed(resolved.AbsoluteUri);
+    }
+    internal static string EasyAppsArtwork(JsonElement row,bool ukrainian)
+    {
+        foreach(var field in new[]{"image","cover","artwork","imageUrl","image_url","coverUrl","cover_url","artwork_url","thumbnail","picture","photo"}){
+            if(!row.TryGetProperty(field,out var value))continue;
+            if(value.ValueKind==JsonValueKind.String){var url=EasyAppsImage(value.GetString(),ukrainian);if(url.Length>0)return url;}
+            if(value.ValueKind==JsonValueKind.Object)
+                foreach(var name in new[]{"url","src","large","medium","small"})
+                    if(value.TryGetProperty(name,out var v)&&v.ValueKind==JsonValueKind.String){var url=EasyAppsImage(v.GetString(),ukrainian);if(url.Length>0)return url;}
+        }
+        return "";
     }
     private static JsonDocument EasyAppsJson(string raw)
     {
@@ -385,7 +408,7 @@ Rnnyp58XRStJ
             if(track.Source.StartsWith("Easy Apps",StringComparison.Ordinal)){
                 using var json=EasyAppsJson(content);
                 var rows=json.RootElement.EnumerateArray().Where(e=>track.Id==track.Source+":"+TextField(e,"id")&&Same(track,TextField(e,"singer"),TextField(e,"title"))).ToArray();
-                return rows.Length==1?Artwork.Allowed(TextField(rows[0],"image")):"";
+                return rows.Length==1?EasyAppsArtwork(rows[0],track.Source.EndsWith("UA",StringComparison.Ordinal)):"";
             }
             return ExactPageArtwork(track,content,actual);
         }catch(Exception e)when(!ct.IsCancellationRequested&&(e is IOException or HttpRequestException or JsonException or OperationCanceledException or ArgumentException)){return "";}
