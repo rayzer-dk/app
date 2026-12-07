@@ -36,6 +36,18 @@ internal object UkrToneCatalog {
   val p=clean(text).split(Regex("\\s*[-–—]\\s+|\\s+[-–—]\\s*"),limit=2)
   return p.takeIf{it.size==2&&it.all{v->v.isNotBlank()}}?.let{it[0] to it[1]}
  }
+ /** Only exact recording artwork; never use a neighbouring song or a site banner. */
+ private fun trackArtwork(scope:Element,artist:String,title:String):String{
+  val expected=SearchFusion.normalize(artist+" "+title)
+  val candidates=scope.select("img").filter{img->
+   val label=img.attr("alt").ifBlank{img.attr("title")}
+   SearchFusion.normalize(label)==expected||pair(label)?.let{SearchFusion.normalize(it.first+" "+it.second)==expected}==true
+  }.flatMap{img->listOf("data-src","data-original","data-lazy-src","src").mapNotNull{safe(img.absUrl(it))}}
+   .filter{u->u.encodedPath.substringAfterLast('.',"").lowercase() in setOf("jpg","jpeg","png","webp")&&
+    !Regex("(^|[/_.-])(logo|default|placeholder|noimage|no-image|favicon|banner)([/_.-]|$)",RegexOption.IGNORE_CASE).containsMatchIn(u.encodedPath)}
+   .distinct()
+  return candidates.firstOrNull()?.toString().orEmpty()
+ }
  private fun catalogUrl(mode:String,page:Int):String{
   val section=if(mode=="new")"novynky-muzyky" else "ukrainska-muzyka"
   return "https://ukrtone.com/$section/"+if(page==1)"" else "page/$page/"
@@ -53,7 +65,9 @@ internal object UkrToneCatalog {
    val labels=a.children().map{clean(it.text())}.filter{it.isNotBlank()&&!time.matches(it)}.distinct()
    val names=explicit?:pair(a.text())?:row.select("img[alt]").asSequence().mapNotNull{pair(it.attr("alt"))}.firstOrNull()
     ?:labels.takeIf{it.size==2&&it[0]!=it[1]}?.let{it[0] to it[1]}?:return@mapNotNull null
-   val art=row.select("img[src],img[data-src]").asSequence().flatMap{sequenceOf(it.absUrl("data-src"),it.absUrl("src"))}.mapNotNull{safe(it)}.firstOrNull{it.encodedPath.substringAfterLast('.',"").lowercase() in setOf("jpg","jpeg","png","webp")}?.toString().orEmpty()
+   val art=generateSequence(row){it.parent()}.take(4).takeWhile{scope->
+    scope.tagName() !in setOf("html","body")&&scope.select("a[href]").mapNotNull{trackPage(it.absUrl("href"))?.encodedPath?.trimEnd('/')}.distinct().all{it==link.encodedPath.trimEnd('/')}
+   }.map{trackArtwork(it,names.first,names.second)}.firstOrNull{it.isNotBlank()}.orEmpty()
    Track("ukrtone:"+link.encodedPath,names.second,names.first,"","UKRtone",artwork=art,sourcePage=link.toString(),durationLabel=time.find(row.text())?.value.orEmpty())
   }.distinctBy{it.id}.take(100).toList()
   if(rows.isEmpty())throw IOException("UKRtone: не распознаны карточки каталога")
@@ -121,7 +135,8 @@ internal object UkrToneCatalog {
   val downloadable=scope.select("a[href]").filter{a->visible(a)&&(a.hasAttr("download")||sequenceOf(a.text(),a.attr("aria-label"),a.attr("title")).any{clean(it).lowercase() in setOf("скачати","завантажити","скачать","download")})}
    .mapNotNull{download(it.absUrl("href"))}.distinct().singleOrNull()
   if(stream==null&&downloadable==null)return null
-  return t.copy(uri=stream?.toString().orEmpty(),downloadUrl=downloadable?.toString().orEmpty(),playbackBasis=BASIS,license="",licenseUrl="")
+  val art=trackArtwork(scope,t.artist,t.title).ifBlank{t.artwork}
+  return t.copy(uri=stream?.toString().orEmpty(),downloadUrl=downloadable?.toString().orEmpty(),artwork=art,playbackBasis=BASIS,license="",licenseUrl="")
  }
  fun resolve(t:Track):Track?{
   val url=trackPage(t.sourcePage)?:return null
@@ -148,9 +163,10 @@ internal object UkrToneCatalog {
  /** User explicitly requests the current song. Refresh its public page;
   * accept the public download control or a file the audio host itself
   * explicitly offers as an attachment. Never reuse a URL from a trace. */
- fun copyDownload(t:Track,out:java.io.OutputStream,checkNetwork:()->Unit):Long{
+ fun copyDownload(t:Track,out:java.io.OutputStream,onResolved:(Track)->Unit={},checkNetwork:()->Unit):Long{
   checkNetwork()
   val row=resolve(t)?:throw IOException("UKRtone: не найдена ссылка композиции")
+  onResolved(row)
   val target=download(row.downloadUrl)?:throw IOException("UKRtone: нет доступного файла")
   val transfer=client.newBuilder().callTimeout(120,TimeUnit.SECONDS).build()
   val req=Request.Builder().url(target).header("Range","bytes=0-")
