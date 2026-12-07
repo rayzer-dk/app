@@ -10,13 +10,24 @@ import java.nio.ByteOrder
 @androidx.annotation.OptIn(UnstableApi::class)
 internal class MusicLoudnessAudioProcessor : BaseAudioProcessor() {
     // The player app thread posts policy; the audio thread alone handles PCM and gain state.
-    private class Mode(val enabled: Boolean)
-    @Volatile private var requestedMode = Mode(false)
+    private class Mode(val enabled: Boolean, val trackId: String?)
+    @Volatile private var requestedMode = Mode(false, null)
     private var currentMode = requestedMode
     private val leveling = AdaptiveLoudness()
 
-    fun setAdaptive(enabled: Boolean, startNewTrack: Boolean) {
-        if (requestedMode.enabled != enabled || startNewTrack) requestedMode = Mode(enabled)
+    private val knownGains = object : LinkedHashMap<String, Float>(128, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Float>?) = size > 128
+    }
+
+    fun setAdaptive(enabled: Boolean, startNewTrack: Boolean, trackId: String? = null) {
+        if (requestedMode.enabled != enabled || requestedMode.trackId != trackId || startNewTrack)
+            requestedMode = Mode(enabled, trackId)
+    }
+
+    private fun resetEstimate(rate: Int, channels: Int) {
+        val mode = requestedMode
+        currentMode = mode
+        leveling.reset(rate, channels, if (mode.enabled) mode.trackId?.let { knownGains[it] } else null)
     }
 
     override fun onConfigure(inputAudioFormat: AudioFormat): AudioFormat =
@@ -25,7 +36,7 @@ internal class MusicLoudnessAudioProcessor : BaseAudioProcessor() {
         ) inputAudioFormat else AudioFormat.NOT_SET
 
     override fun onFlush() {
-        leveling.reset(inputAudioFormat.sampleRate, inputAudioFormat.channelCount)
+        resetEstimate(inputAudioFormat.sampleRate, inputAudioFormat.channelCount)
     }
 
     override fun queueInput(inputBuffer: ByteBuffer) {
@@ -37,8 +48,7 @@ internal class MusicLoudnessAudioProcessor : BaseAudioProcessor() {
         val channels = inputAudioFormat.channelCount
         val rate = inputAudioFormat.sampleRate
         if (mode !== currentMode) {
-            currentMode = mode
-            leveling.reset(rate, channels)
+            resetEstimate(rate, channels)
         }
         if (!mode.enabled) {
             output.put(inputBuffer)
@@ -52,6 +62,7 @@ internal class MusicLoudnessAudioProcessor : BaseAudioProcessor() {
                     leveling.observe(sample, rate)
                 }
             }
+            mode.trackId?.let { id -> leveling.settledGain?.let { knownGains[id] = it } }
             // Media3 PCM is frame-aligned; preserve any unexpected trailing bytes unchanged.
             output.put(inputBuffer)
         }
