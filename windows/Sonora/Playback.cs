@@ -31,6 +31,7 @@ public sealed class Playback : IDisposable
     internal bool ReadFailed=>selected.Input?.ReadFailed==true;
     internal event Action? EndReached,EncounteredError,Playing,Paused,Stopped;
     internal event Action<long>? TimeChanged;
+    internal Action<string,string>? NativeDiagnostic;
     private sealed class Slot : IDisposable
     {
         internal readonly MediaPlayer Player;
@@ -67,7 +68,9 @@ public sealed class Playback : IDisposable
         // Decode to PCM for ordinary desktop playback; do not negotiate encoded passthrough.
         options.Add("--no-spdif");
         if(test)options.Add("--aout=dummy");
-        vlc=new LibVLC(options.ToArray());first=new Slot(vlc);selected=first;Bind(first);
+        vlc=new LibVLC(options.ToArray());
+        if(test)vlc.Log+=(_,e)=>NativeDiagnostic?.Invoke(e.Module??"vlc",e.Message??"");
+        first=new Slot(vlc);selected=first;Bind(first);
     }
     private void Bind(Slot slot)
     {
