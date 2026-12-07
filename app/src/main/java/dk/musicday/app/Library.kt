@@ -16,7 +16,7 @@ data class Track(
 ){
  fun media():MediaItem {
   val meta=MediaMetadata.Builder().setTitle(title).setArtist(artist.ifBlank{source}).setIsPlayable(true).setIsBrowsable(false)
-  if(artwork.startsWith("https://")||(local&&artwork.startsWith("content://dk.musicday.app.provider.audio/covers/")))meta.setArtworkUri(Uri.parse(artwork))
+  if(artwork.startsWith("https://")||((local||source=="Wikimedia Commons")&&artwork.startsWith("content://dk.musicday.app.provider.audio/covers/")))meta.setArtworkUri(Uri.parse(artwork))
   if(album.isNotBlank())meta.setAlbumTitle(album)
   return MediaItem.Builder().setMediaId(id).setUri(uri).setMediaMetadata(meta.build()).apply{if(source=="SoundCloud")setMimeType(androidx.media3.common.MimeTypes.APPLICATION_M3U8) else if(!local&&(ZaycevPublicAudio.playable(this@Track)||UkrToneCatalog.playable(this@Track)))setMimeType(androidx.media3.common.MimeTypes.AUDIO_MPEG)}.build()
  }
@@ -52,7 +52,7 @@ data class Track(
  @Query("UPDATE tracks SET artwork=:artwork WHERE id=:id AND artwork=:previous") fun updateArtwork(id:String,previous:String,artwork:String)
  @Query("UPDATE tracks SET lastPlayed=:now WHERE id=:id") fun played(id:String,now:Long)
  @Transaction fun rememberArtwork(t:Track,artwork:String){
-  if(t.source!="UKRtone"||t.local||!Rules.https(artwork))return
+  if(t.local||!(t.source=="UKRtone"&&Rules.https(artwork)||t.source=="Wikimedia Commons"&&OfflineArtwork.isLocal(artwork)))return
   val old=track(t.id)
   if(old==null){remember(t.copy(artwork=artwork));return}
   if(old.source==t.source&&old.sourcePage==t.sourcePage&&old.artwork.isBlank())updateArtwork(old.id,old.artwork,artwork)
@@ -104,7 +104,7 @@ internal fun LibraryDao.lookupTracks(ids:List<String>):Map<String,Track> =
  ids.distinct().chunked(400).flatMap{tracks(it)}.associateBy{it.id}
 
 internal fun Track.withLibraryState(old:Track?):Track =
- if(old==null)this else copy(favorite=old.favorite,local=old.local,lastPlayed=old.lastPlayed,savedAt=old.savedAt,artwork=artwork.ifBlank{if(source=="UKRtone"&&source==old.source&&sourcePage.isNotBlank()&&sourcePage==old.sourcePage)old.artwork else ""})
+ if(old==null)this else copy(favorite=old.favorite,local=old.local,lastPlayed=old.lastPlayed,savedAt=old.savedAt,artwork=artwork.ifBlank{if(source in setOf("UKRtone","Wikimedia Commons")&&source==old.source&&sourcePage.isNotBlank()&&sourcePage==old.sourcePage)old.artwork else ""})
 
 @Database(entities=[Track::class,Playlist::class,Entry::class],version=5,exportSchema=false)
 abstract class Library:RoomDatabase(){
