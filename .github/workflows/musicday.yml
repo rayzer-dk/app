@@ -216,6 +216,7 @@ jobs:
             native-only.txt
             download-storage.txt
             offline-artwork.txt
+            ukrtone-artwork.txt
             radio-browser.txt
             provider-adapter-test.txt
             easyapps-contract.txt
