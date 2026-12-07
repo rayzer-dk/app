@@ -68,46 +68,51 @@ object Downloads{
   val same=EasyAppsCatalog.publicSameFile(t)
   val url=if(t.source=="Jamendo"||AudiusDownload.canSave(t)||ProviderNetworkAdapter.canDownload(t)||UkrToneCatalog.downloadable(t)||EasyAppsCatalog.downloadable(t))t.downloadUrl else t.uri
   val ext=Uri.parse(url).lastPathSegment?.substringAfterLast('.', "audio")?.lowercase()?.takeIf{it in setOf("mp3","ogg","oga","wav","flac","m4a","m4b","opus","aac","mid","midi","mp2","amr","webm","mka")}?: "audio"
-  val filename=fileName(t)+(if(same||t.source in setOf("Jamendo","UKRtone"))"mp3" else ext)
+  // DownloadManager staging names are private and unique; the exported file has a readable name.
+  val filename=UUID.randomUUID().toString()+"."+(if(same||t.source in setOf("Jamendo","UKRtone"))"mp3" else ext)
   val request=DownloadManager.Request(Uri.parse(url)).setTitle(t.title).setDescription(t.artist.ifBlank{"Sonora · "+t.license}).setAllowedOverMetered(!wifiOnly).setAllowedOverRoaming(true).addRequestHeader("User-Agent","MusicDay/0.5.15 (Android)").setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED).setDestinationInExternalFilesDir(c,Environment.DIRECTORY_MUSIC,filename)
   val id=dm.enqueue(request);p.edit().putString(id.toString(),t.id).apply();return id
  }
- private fun fileName(t:Track)=listOf(t.artist,t.title).filter{it.isNotBlank()}.joinToString(" - ")
-  .replace(Regex("[^\\p{L}\\p{N} ._-]"),"_").take(100).trim(' ','.').ifBlank{"Sonora"}+"-"+UUID.randomUUID().toString().take(8)+"."
+ internal fun displayName(t:Track,extension:String="mp3"):String{
+  val base=listOf(t.artist,t.title).filter{it.isNotBlank()}.joinToString(" - ")
+   .replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"),"_").replace(Regex("\\s+")," ").take(100).trim(' ','.').ifBlank{"Sonora"}
+  return base+"."+extension
+ }
+
 
  // The original remains intact until a separately written file has been verified.
- private fun writeMp3(c:Context,from:Uri,to:Uri,t:Track,cover:ByteArray?){
+ private fun writeMp3(c:Context,from:Uri,to:Uri,t:Track,cover:ByteArray?,replaceCover:Boolean=false){
   val resolver=c.contentResolver
   fun copy(tagged:Boolean){
    requireNotNull(resolver.openInputStream(from)).use{src->
     requireNotNull(resolver.openOutputStream(to,"wt")).use{dest->
-     if(tagged)Mp3Tags.write(src,dest,t.title,t.artist,t.album,cover) else src.copyTo(dest)
+     if(tagged)Mp3Tags.write(src,dest,t.title,t.artist,t.album,cover,replaceCover) else src.copyTo(dest)
     }
    }
   }
   try{copy(true);check(verifyAudio(c,to))}catch(_:Exception){copy(false);check(verifyAudio(c,to))}
  }
- @RequiresApi(29) private fun publishMp3(c:Context,from:Uri,t:Track,cover:ByteArray?):Uri?{
+ @RequiresApi(29) private fun publishMp3(c:Context,from:Uri,t:Track,cover:ByteArray?,replaceCover:Boolean=false):Uri?{
   val resolver=c.contentResolver
   val output=runCatching{resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI,ContentValues().apply{
-   put(MediaStore.MediaColumns.DISPLAY_NAME,fileName(t)+"mp3")
+   put(MediaStore.MediaColumns.DISPLAY_NAME,displayName(t))
    put(MediaStore.MediaColumns.MIME_TYPE,"audio/mpeg")
    put(MediaStore.MediaColumns.RELATIVE_PATH,Environment.DIRECTORY_DOWNLOADS+"/Sonora")
    put(MediaStore.MediaColumns.IS_PENDING,1)
   })}.getOrNull()?:return null
   return runCatching{
-   writeMp3(c,from,output,t,cover)
+   writeMp3(c,from,output,t,cover,replaceCover)
    check(resolver.update(output,ContentValues().apply{put(MediaStore.MediaColumns.IS_PENDING,0)},null,null)==1)
    output
   }.getOrElse{runCatching{resolver.delete(output,null,null)};null}
  }
- private fun privateMp3(c:Context,from:Uri,t:Track,cover:ByteArray?):Uri?{
+ private fun privateMp3(c:Context,from:Uri,t:Track,cover:ByteArray?,replaceCover:Boolean=false):Uri?{
   val dir=java.io.File(c.filesDir,"provider-audio")
   if(!dir.isDirectory&&!dir.mkdirs())return null
   val file=java.io.File(dir,UUID.randomUUID().toString()+".mp3")
   return runCatching{
    val output=androidx.core.content.FileProvider.getUriForFile(c,c.packageName+".provider.audio",file)
-   writeMp3(c,from,output,t,cover);output
+   writeMp3(c,from,output,t,cover,replaceCover);output
   }.getOrElse{file.delete();null}
  }
  @Synchronized internal fun storeVerified(c:Context,track:Track,uri:Uri,mime:String,bytes:Long,publishMp3File:Boolean=false):Uri?{
@@ -117,13 +122,15 @@ object Downloads{
   dao.track("download:"+track.id)?.takeIf{it.local&&readableOffline(c,it)}?.let{return Uri.parse(it.uri)}
   val metadata=OfflineArtwork.read(c,uri)
   val enriched=track.copy(title=track.title.ifBlank{metadata.title},artist=track.artist.ifBlank{metadata.artist},album=metadata.album.ifBlank{track.album})
-  val cover=metadata.picture?.let(OfflineArtwork::jpeg)?:OfflineArtwork.remote(track.artwork)
+  val verifiedCover=if(track.source=="UKRtone")OfflineArtwork.remote(track.artwork) else null
+  val cover=verifiedCover?:metadata.picture?.let(OfflineArtwork::jpeg)?:OfflineArtwork.remote(track.artwork)
+  val replaceCover=verifiedCover!=null
   val art=cover?.let{OfflineArtwork.localUri(c,it)}?:track.artwork
   // Verify the actual container format, not a server filename or extension.
   val mp3=metadata.mime.substringBefore(';').lowercase(java.util.Locale.ROOT) in setOf("audio/mpeg","audio/mp3","audio/x-mp3")
   val shared=if(mp3&&bytes in 1..64L*1024*1024){
-   if(Build.VERSION.SDK_INT>=29)publishMp3(c,uri,enriched,cover)?:privateMp3(c,uri,enriched,cover)
-   else privateMp3(c,uri,enriched,cover)
+   if(Build.VERSION.SDK_INT>=29)publishMp3(c,uri,enriched,cover,replaceCover)?:privateMp3(c,uri,enriched,cover,replaceCover)
+   else privateMp3(c,uri,enriched,cover,replaceCover)
   }else null
   try{
    val saved=enriched.copy(id="download:"+track.id,uri=(shared?:uri).toString(),artwork=art,source="Офлайн",local=true,favorite=false)
