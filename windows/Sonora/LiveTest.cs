@@ -30,6 +30,17 @@ internal static class LiveTest
                     results.Add(source+" catalog artwork URLs "+rows.Count(t=>!string.IsNullOrWhiteSpace(t.ArtworkUrl))+"/"+rows.Count);
                 }
                 catch(Exception e){results.Add(source+" catalog FAIL "+Describe(e));failed=true;File.WriteAllLines(report,results);continue;}
+                if(source.StartsWith("Easy Apps",StringComparison.Ordinal)){
+                    var covers=rows.Where(t=>!string.IsNullOrWhiteSpace(t.ArtworkUrl)).Take(3).ToArray();
+                    var loaded=0;
+                    using var artworkLimit=new CancellationTokenSource(TimeSpan.FromSeconds(45));
+                    foreach(var item in covers){
+                        try{if(await Artwork.Get(item.ArtworkUrl,96).WaitAsync(artworkLimit.Token)!=null)loaded++;}
+                        catch(OperationCanceledException){break;}
+                    }
+                    results.Add(source+" catalog artwork decode "+(loaded>0?"PASS":covers.Length>0?"FAIL":"UNVERIFIED")+" ("+loaded+"/"+covers.Length+" sampled; public cover URLs "+rows.Count(t=>!string.IsNullOrWhiteSpace(t.ArtworkUrl))+"/"+rows.Count+")");
+                    if(covers.Length>0&&loaded==0)failed=true;
+                }
                 if(source!=Radio.Source){
                     try{
                         using var nextPageLimit=new CancellationTokenSource(TimeSpan.FromSeconds(65));
