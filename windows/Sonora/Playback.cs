@@ -64,6 +64,8 @@ public sealed class Playback : IDisposable
     {
         var options=new List<string>{"--no-video","--network-caching=2500"};
         options.AddRange(LoudnessOptions(replayGain));
+        // Decode to PCM for ordinary desktop playback; do not negotiate encoded passthrough.
+        options.Add("--no-spdif");
         if(test)options.Add("--aout=dummy");
         vlc=new LibVLC(options.ToArray());first=new Slot(vlc);selected=first;Bind(first);
     }
@@ -109,7 +111,25 @@ public sealed class Playback : IDisposable
     {
         lock(mixLock){bands=values.ToArray();preamp=level;var ok=ApplyEq(first);if(second!=null)ok=ApplyEq(second)&&ok;return ok;}
     }
+    internal static string? LocalDemux(string path)=>Path.GetExtension(path).ToLowerInvariant() switch
+    {
+        ".ape" or ".ac3" or ".eac3" or ".ec3" => "avformat",
+        _=>null
+    };
     private async Task Open(Slot slot,Track track,Providers providers,CancellationToken ct)
+    {
+        var demux=track.Local?LocalDemux(track.LocalFile):null;
+        try{await OpenCore(slot,track,providers,ct,demux).ConfigureAwait(false);}
+        catch(Exception e)when(demux!=null&&!ct.IsCancellationRequested&&(e is IOException or TimeoutException)){
+            // Some files carry an unexpected container despite their suffix.
+            // Allow one ordinary native detection attempt, local files only.
+            Debug.WriteLine("Explicit local demux failed: "+demux+" · "+e.Message);
+            slot.Stop();
+            lock(mixLock)ApplyGain(slot,force:true);
+            await OpenCore(slot,track,providers,ct,null).ConfigureAwait(false);
+        }
+    }
+    private async Task OpenCore(Slot slot,Track track,Providers providers,CancellationToken ct,string? demux)
     {
         // The lifetime of an already audible stream is separate from the
         // next command's cancellation. This allows it to finish its fade.
@@ -120,6 +140,7 @@ public sealed class Playback : IDisposable
         {
             if(!File.Exists(track.LocalFile))throw new IOException("Файл удалён или перемещён");
             slot.Media=new Media(vlc,new Uri(Path.GetFullPath(track.LocalFile)));
+            if(demux!=null)slot.Media.AddOption(":demux="+demux);
         }
         else
         {
