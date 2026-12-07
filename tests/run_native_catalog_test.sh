@@ -38,7 +38,7 @@ run_check RadioBrowserAcceptanceTest radio-browser.txt 2
 run_check LibraryCollectionsTest library-collections.txt 6
 adb pull /sdcard/Android/data/dk.musicday.app/files/musicday-favorites.png favorites-ui.png || true
 run_check ProviderNetworkAdapterTest provider-adapter-test.txt 7
-run_check EasyAppsContractTest easyapps-contract.txt 7
+run_check EasyAppsContractTest easyapps-contract.txt 8
 run_check EasyAppsCacheTest easyapps-cache.txt 1
 run_check CatalogDownloadVisibilityTest catalog-download-visibility.txt 3
 run_check EasyAppsLiveTest easyapps-live.txt 2
@@ -47,6 +47,7 @@ run_check Z3LiveCatalogTest native-instrumentation.txt 1
 run_check NativePlaybackTest native-playback.txt 1
 run_check PlaybackRecoveryAcceptanceTest playback-recovery.txt 3
 run_check BackgroundCatalogQueueTest background-catalog-queue.txt 1
+run_check ResumeQueueTest resume-queue.txt 1
 run_check MusicLoudnessAudioProcessorTest music-loudness-processor.txt 2
 run_check LocalAudioFormatsTest local-audio-formats.txt 5
 run_check RemoteAudioAcceptanceTest remote-audio.txt 1
