@@ -10,7 +10,9 @@ import java.nio.ByteOrder
 @androidx.annotation.OptIn(UnstableApi::class)
 internal class MusicLoudnessAudioProcessor : BaseAudioProcessor() {
     // The player app thread posts policy; the audio thread alone handles PCM and gain state.
-    private class Mode(val enabled: Boolean, val trackId: String?)
+    private class Mode(val enabled: Boolean, val trackId: String?, val boost: Boolean = false, val attenuate: Boolean = true) {
+        fun cacheKey() = trackId?.let { "$it|$boost|$attenuate" }
+    }
     @Volatile private var requestedMode = Mode(false, null)
     private var currentMode = requestedMode
     private val leveling = AdaptiveLoudness()
@@ -19,15 +21,15 @@ internal class MusicLoudnessAudioProcessor : BaseAudioProcessor() {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Float>?) = size > 128
     }
 
-    fun setAdaptive(enabled: Boolean, startNewTrack: Boolean, trackId: String? = null) {
-        if (requestedMode.enabled != enabled || requestedMode.trackId != trackId || startNewTrack)
-            requestedMode = Mode(enabled, trackId)
+    fun setAdaptive(enabled: Boolean, startNewTrack: Boolean, trackId: String? = null, boost: Boolean = false, attenuate: Boolean = true) {
+        if (requestedMode.enabled != enabled || requestedMode.trackId != trackId || requestedMode.boost != boost || requestedMode.attenuate != attenuate || startNewTrack)
+            requestedMode = Mode(enabled, trackId, boost, attenuate)
     }
 
     private fun resetEstimate(rate: Int, channels: Int) {
         val mode = requestedMode
         currentMode = mode
-        leveling.reset(rate, channels, if (mode.enabled) mode.trackId?.let { knownGains[it] } else null)
+        leveling.reset(rate, channels, if (mode.enabled) mode.cacheKey()?.let { knownGains[it] } else null, mode.boost, mode.attenuate)
     }
 
     override fun onConfigure(inputAudioFormat: AudioFormat): AudioFormat =
@@ -58,11 +60,11 @@ internal class MusicLoudnessAudioProcessor : BaseAudioProcessor() {
                 val gain = leveling.beginFrame()
                 for (channel in 0 until channels) {
                     val sample = inputBuffer.short
-                    output.putShort((sample * gain).toInt().toShort())
+                    output.putShort(AdaptiveLoudness.scale(sample, gain))
                     leveling.observe(sample, rate)
                 }
             }
-            mode.trackId?.let { id -> leveling.settledGain?.let { knownGains[id] = it } }
+            mode.cacheKey()?.let { id -> leveling.settledGain?.let { knownGains[id] = it } }
             // Media3 PCM is frame-aligned; preserve any unexpected trailing bytes unchanged.
             output.put(inputBuffer)
         }
