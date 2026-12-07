@@ -29,7 +29,7 @@ internal object Mp3Tags {
  private fun frame(id:String,payload:ByteArray,version:Int):ByteArray=
   id.toByteArray(Charsets.US_ASCII)+(if(version==4)syncSize(payload.size)else ByteBuffer.allocate(4).putInt(payload.size).array())+byteArrayOf(0,0)+payload
  private fun textFrame(id:String,value:String,version:Int)=frame(id,byteArrayOf(1)+value.take(500).toByteArray(Charsets.UTF_16),version)
- fun write(input:InputStream,output:OutputStream,title:String,artist:String,album:String,cover:ByteArray?){
+ fun write(input:InputStream,output:OutputStream,title:String,artist:String,album:String,cover:ByteArray?,replaceCover:Boolean=false){
   val prefix=exact(input,10)
   val tagged=prefix.copyOfRange(0,3).contentEquals("ID3".toByteArray(Charsets.US_ASCII))
   val version=if(tagged)prefix[3].toInt() and 255 else 3
@@ -43,7 +43,7 @@ internal object Mp3Tags {
    if(!id.matches(Regex("[A-Z0-9]{4}")))throw IOException("Unsupported ID3 frame")
    val n=size(body,at+4,version==4)
    if(n==0||n>body.size-at-10)throw IOException("Invalid ID3 frame size")
-   ids.add(id);frames.write(body,at,10+n);at+=10+n
+   if(!(id=="APIC"&&replaceCover&&cover!=null&&cover.size in 1..512*1024)){ids.add(id);frames.write(body,at,10+n)};at+=10+n
   }
   for((id,value) in listOf("TIT2" to title,"TPE1" to artist,"TALB" to album))
    if(id !in ids&&value.isNotBlank())frames.write(textFrame(id,value,version))
