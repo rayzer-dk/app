@@ -51,15 +51,17 @@ class ExternalAudioTest{
     try{
      val end=SystemClock.elapsedRealtime()+20_000
      var played=false
+     var observation=""
      while(!played&&SystemClock.elapsedRealtime()<end){
       ins.runOnMainSync{
        val id=p.currentMediaItem?.mediaId
        played=id?.startsWith("local:content://"+c.packageName+".provider.audio/imported_audio/")==true&&p.isPlaying&&p.currentPosition>250
+       observation="state="+p.playbackState+" playing="+p.isPlaying+" position="+p.currentPosition+" error="+p.playerError?.errorCodeName
        if(played)imported=id
       }
       if(!played)SystemClock.sleep(80)
      }
-     assertTrue("External recorder audio did not play",played)
+     assertTrue("External recorder audio did not play: "+observation,played)
     }finally{ins.runOnMainSync{p.pause();p.clearMediaItems();MediaController.releaseFuture(future)}}
    }
   }finally{
