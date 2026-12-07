@@ -19,8 +19,15 @@ class OpenCatalogDownloadTest {
  private fun verify(provider:String,source:String){
   val c=InstrumentationRegistry.getInstrumentation().targetContext
   val dao=Library.of(c).dao()
-  val rows=LiveNetworkRetry.dns{Catalog.search(c,"music","piano","all",provider,true)}.rows
-  val candidates=rows.filter{it.source==source&&Rules.canSave(it)&&(source=="Audius"||Rules.archiveAudioName(it.uri))}.take(3)
+  val candidates=if(provider in setOf("openverse","audius")){
+   val found=mutableListOf<Track>()
+   for(page in 1..3){
+    found.addAll(LiveNetworkRetry.dns{Catalog.downloadableCandidates(c,provider,"piano",page)})
+    if(found.distinctBy{it.id}.size>=3)break
+   }
+   found.distinctBy{it.id}.filter{it.source==source&&Rules.canSave(it)}.take(3)
+  }else LiveNetworkRetry.dns{Catalog.search(c,"music","piano","all",provider,true)}.rows
+   .filter{it.source==source&&Rules.canSave(it)}.take(3)
   assertTrue("No eligible file in "+source,candidates.isNotEmpty())
   val dm=c.getSystemService(DownloadManager::class.java)
   val diagnostics=mutableListOf<String>()
