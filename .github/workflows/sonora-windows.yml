@@ -186,12 +186,20 @@ jobs:
             ffprobe -v error -select_streams a:0 -show_entries stream=codec_name,channels,sample_rate:format=duration -of json $sample.FullName 2>&1 | Tee-Object -FilePath $fixtureReport -Append
             if ($LASTEXITCODE -ne 0) { throw "Invalid fixture: $($sample.Name)" }
           }
+          $apeReferenceOK=$true
+          if (Test-Path $ape) {
+            "APE SHA256: $((Get-FileHash $ape -Algorithm SHA256).Hash)" | Add-Content $fixtureReport
+            ffprobe -v error -select_streams a:0 -read_intervals '%+#3' -show_entries packet=pts_time,duration_time,size -of json $ape 2>&1 | Tee-Object -FilePath $fixtureReport -Append
+            ffmpeg -hide_banner -v error -xerror -i $ape -map 0:a:0 -f null NUL 2>&1 | Tee-Object -FilePath $fixtureReport -Append
+            $apeReferenceOK=($LASTEXITCODE -eq 0)
+            "Reference FFmpeg APE full decode: $apeReferenceOK" | Tee-Object -FilePath $fixtureReport -Append
+          }
           $report=Join-Path $pwd 'windows/codec-report.txt'
           $p=Start-Process -FilePath "$pwd/windows/publish/Sonora.exe" -ArgumentList @('--codec-test', ('"'+$folder+'"'), ('"'+$report+'"')) -PassThru
           if (-not $p.WaitForExit(360000)) { $p.Kill(); throw 'Codec test timed out' }
           if (-not (Test-Path $ape)) { Add-Content $report 'UNVERIFIED APE: public sample unavailable' }
           Get-Content $report
-          if ($p.ExitCode -ne 0) { throw 'One or more local codecs failed' }
+          if ($p.ExitCode -ne 0 -or -not $apeReferenceOK) { throw 'One or more local codecs or reference decode checks failed' }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
