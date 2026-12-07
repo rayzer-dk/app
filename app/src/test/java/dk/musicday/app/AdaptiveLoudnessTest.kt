@@ -29,6 +29,30 @@ class AdaptiveLoudnessTest {
   render(l,0,4)
   assertEquals(0.39810717f,l.settledGain!!,0f)
  }
+ @Test fun quietArchivesGainIsFixedAndLimitedToMeasuredHeadroom(){
+  val l=AdaptiveLoudness()
+  l.reset(8000,2,allowBoost=true,allowAttenuation=false)
+  fun sample(value:Short,seconds:Int):Int{
+   var output=0
+   repeat(8000*seconds){
+    output=AdaptiveLoudness.scale(value,l.beginFrame()).toInt()
+    l.observe(value,8000);l.observe(value,8000)
+   }
+   return output
+  }
+  assertTrue(sample(1200,8) in 4600..4640)
+  val gain=l.settledGain!!
+  assertTrue(gain in 3.8f..3.9f)
+  assertEquals((300*gain).toInt(),sample(300,3))
+  assertTrue(sample(32767,1) in 29490..32767)
+  assertTrue(sample(-32768,1) in -32767..-29490)
+  assertEquals(gain,l.settledGain!!,0f)
+  l.reset(8000,2,allowBoost=true,allowAttenuation=false)
+  assertEquals(12000,sample(12000,8))
+  l.reset(8000,2,allowBoost=true,allowAttenuation=false)
+  assertEquals(0,sample(0,14))
+  assertEquals(1f,l.settledGain!!,0f)
+ }
  @Test fun cachedGainStartsImmediatelyAndRemainsFixedAfterSeek(){
   val l=AdaptiveLoudness()
   l.reset(8000,2,0.5f)
