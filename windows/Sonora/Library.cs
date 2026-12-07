@@ -11,6 +11,7 @@ public sealed record Track(string Id,string Title,string Artist,string Source,st
     public bool Local => !string.IsNullOrEmpty(LocalFile);
     public string Subtitle => string.Join(" · ", new[]{Artist, Source, Duration}.Where(x=>!string.IsNullOrWhiteSpace(x)));
 }
+public sealed record QueueCatalogResume(string Source,string Query,string[] Sources,int Page,bool Ended);
 public sealed record EqualizerProfile(float[] Bands,float Preamp);
 public sealed class Library
 {
@@ -41,6 +42,7 @@ public sealed class Library
     public Dictionary<string,EqualizerProfile> EqualizerProfiles {get;set;}=new();
     public Track? LastTrack {get;set;}
     public List<Track> LastQueue {get;set;}=new();
+    public QueueCatalogResume? LastQueueCatalog {get;set;}
     public long LastPosition {get;set;}
     public string StartMode {get;set;}="window";
     public float[] EqualizerBands {get;set;}=new float[10];
