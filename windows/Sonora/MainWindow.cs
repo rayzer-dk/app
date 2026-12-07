@@ -146,7 +146,7 @@ public sealed class MainWindow:Window
                queue.All(t=>saved.Sources.Contains(t.Source)))
                 queuePages=new QueuePageState(saved.Source,saved.Query??"",saved.Sources.Distinct().ToArray(),saved.Page,saved.Ended);
         }
-        Title="Sonora v0.2.8";Width=mainWidth;Height=mainHeight;MinWidth=440;MaxWidth=650;MinHeight=390;
+        Title="Sonora v0.2.9";Width=mainWidth;Height=mainHeight;MinWidth=440;MaxWidth=650;MinHeight=390;
         WindowStartupLocation=WindowStartupLocation.CenterScreen;WindowStyle=WindowStyle.None;
         WindowChrome.SetWindowChrome(this,new WindowChrome{CaptionHeight=0,ResizeBorderThickness=new Thickness(6),CornerRadius=new CornerRadius(12),GlassFrameThickness=new Thickness(0)});
         UseLayoutRounding=true;SnapsToDevicePixels=true;Topmost=library.MainTopmost;
@@ -257,7 +257,7 @@ public sealed class MainWindow:Window
         g.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star)});g.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});
         var brand=Horizontal();var logo=new Border{Width=22,Height=22,CornerRadius=new CornerRadius(6),Background=B("Accent"),Child=new LucideGlyph{Icon="music",Width=15,Height=15,Foreground=B("AccentInk"),HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center}};
         brand.Children.Add(logo);var text=Label(compact?"Sonora":"Sonora",compact?13:15,false,true);text.Margin=new Thickness(6,0,0,0);brand.Children.Add(text);
-        if(!compact){var version=Label("v0.2.8",11,true);version.Margin=new Thickness(7,1,0,0);brand.Children.Add(version);}
+        if(!compact){var version=Label("v0.2.9",11,true);version.Margin=new Thickness(7,1,0,0);brand.Children.Add(version);}
 
         Add(g,brand,0);
         var buttons=Horizontal();
@@ -509,6 +509,7 @@ public sealed class MainWindow:Window
         if(rightPanel.Left!=626||leftPanel.Right!=1294||!area.Contains(rightPanel)||!area.Contains(leftPanel))throw new InvalidOperationException("Side settings bounds");
         if(Application.Current.TryFindResource(typeof(ToolTip)) is not Style tooltipStyle||tooltipStyle.Setters.Count<5)throw new InvalidOperationException("Theme tooltip style");
         if(!Descendants<TextBlock>(template).Any(t=>Equals(t.Tag,"artist-search")&&t.HorizontalAlignment==HorizontalAlignment.Left))throw new InvalidOperationException("Artist search hit area");
+        if(SourceSettings() is not Expander {Content:StackPanel sourcePanel}||sourcePanel.Children.Count!=Providers.SourceLinks.Length+Providers.ExternalLinks.Length+1)throw new InvalidOperationException("Source settings links");
         if(!RadioCountries().Any(c=>c.Value=="DK")||!RadioCountries().Any(c=>c.Value=="UA")||RadioCountries().Length<100)throw new InvalidOperationException("Country selector");
         Measure(new Size(520,660));Arrange(new Rect(0,0,520,660));UpdateLayout();
         mini=true;Build();Measure(new Size(370,31));Arrange(new Rect(0,0,370,31));UpdateLayout();
@@ -1394,6 +1395,27 @@ public sealed class MainWindow:Window
         var bounds=SidePanelBounds(new Rect(Left,Top,Width,Height),area,330);
         w.Width=bounds.Width;w.Height=bounds.Height;w.Left=bounds.Left;w.Top=bounds.Top;
     }
+    private FrameworkElement SourceSettings()
+    {
+        var stack=new StackPanel{Margin=new Thickness(0,4,0,9)};
+        void AddLink(Providers.SourceLink entry){
+            var grid=new Grid{Margin=new Thickness(0,2,0,2)};grid.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star)});grid.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});
+            var labels=new StackPanel{Margin=new Thickness(0,0,5,0)};
+            labels.Children.Add(Label(entry.Name,12,false,true));
+            var detail=Label(entry.Description,10,true);detail.TextWrapping=TextWrapping.Wrap;labels.Children.Add(detail);
+            var address=Label(new Uri(entry.Address).Host,10,true);address.ToolTip=entry.Address;labels.Children.Add(address);
+            Add(grid,labels,0);
+            var button=MiniIcon("arrow-up-right",entry.Action+" · "+entry.Address,()=>{
+                try{System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(entry.Address){UseShellExecute=true});}
+                catch(Exception e)when(e is System.ComponentModel.Win32Exception or InvalidOperationException){SetStatus("Не удалось открыть сайт: "+SafeError(e));}
+            });button.VerticalAlignment=VerticalAlignment.Center;Add(grid,button,0,1);
+            stack.Children.Add(Card(grid,6,4));
+        }
+        foreach(var entry in Providers.SourceLinks)AddLink(entry);
+        stack.Children.Add(Label("Дополнительные сайты",12,false,true));
+        foreach(var entry in Providers.ExternalLinks)AddLink(entry);
+        return new Expander{Header="Источники музыки и сайты",Content=stack,Foreground=B("Fg"),Margin=new Thickness(0,0,0,10),IsExpanded=false};
+    }
     private void SettingsDialog()
     {
         if(settingsWindow!=null){settingsWindow.Close();return;}
@@ -1402,6 +1424,7 @@ public sealed class MainWindow:Window
         var w=new Window{Title="Настройки Sonora",Owner=this,Width=330,Height=590,ShowInTaskbar=false,WindowStartupLocation=WindowStartupLocation.Manual,Background=B("Panel"),Foreground=B("Fg"),ResizeMode=ResizeMode.NoResize};
         settingsWindow=w;w.Closed+=(_,_)=>{if(settingsWindow==w)settingsWindow=null;};PositionSettings();
         var s=new StackPanel{Margin=new Thickness(10)};
+        s.Children.Add(SourceSettings());
         s.Children.Add(Label("Устройство вывода",15,false,true));
         var devices=new List<(string Id,string Name)>{("","По умолчанию Windows")};devices.AddRange(audio.Devices());
         var output=new ComboBox{ItemsSource=devices.Select(x=>x.Name).ToList(),SelectedIndex=Math.Max(0,devices.FindIndex(x=>x.Id==library.OutputDevice)),Margin=new Thickness(0,6,0,12)};s.Children.Add(output);
