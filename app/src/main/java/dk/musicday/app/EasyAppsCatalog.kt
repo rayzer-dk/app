@@ -51,12 +51,13 @@ internal object EasyAppsCatalog {
  private val coverHosts=setOf("static.hitmcdn.com","hitmcdn.com","labs.easyapps.kz","eu.hitmotop.com")
  internal fun image(s:String,language:String):String{
   val raw=s.trim()
-  if(raw.isBlank()||raw.length>4096||raw.startsWith("http://",true))return ""
+  if(raw.isBlank()||raw.length>4096)return ""
   val base=(BASE+if(language=="uk")"uk/" else "data/").toHttpUrlOrNull()!!
-  val resolved=if(raw.startsWith("//"))safe("https:"+raw)else if(raw.startsWith("https://",true))safe(raw)else if(raw.startsWith("/")||raw.startsWith("images/")||raw.startsWith("covers/")||raw.startsWith("img/"))base.resolve(raw)?.let{safe(it.toString())}else null
+  val resolved=if(raw.startsWith("//"))safe("https:"+raw)else if(raw.startsWith("https://",true))safe(raw)else if(raw.startsWith("http://",true))raw.toHttpUrlOrNull()?.takeIf{it.host in coverHosts&&it.port==80&&it.username.isEmpty()&&it.password.isEmpty()&&it.fragment==null}?.newBuilder()?.scheme("https")?.port(443)?.build() else if(raw.startsWith("/")||raw.startsWith("images/")||raw.startsWith("covers/")||raw.startsWith("img/"))base.resolve(raw)?.let{safe(it.toString())}else null
   return resolved?.takeIf{it.host in coverHosts&&it.encodedPath!="/"&&
    (it.host!="labs.easyapps.kz"||it.encodedPath.startsWith("/apps/z3/"))&&
-   !Rules.archiveAudioName(it.encodedPath)&&!it.encodedPath.endsWith(".html",true)}?.toString().orEmpty()
+   !Rules.supportedAudio("",it.encodedPath)&&!it.encodedPath.contains("/get/music/")&&!it.encodedPath.endsWith("/stream.php",true)&&
+   (it.encodedPath.substringAfterLast('.', "").lowercase(java.util.Locale.ROOT) in setOf("jpg","jpeg","png","webp","avif","gif")||it.host in setOf("static.hitmcdn.com","hitmcdn.com")||Regex("(?i)(?:^|/)(?:images?|covers?|artwork|thumbs?|thumbnails?|img|photos?)(?:/|\\\\.|$)").containsMatchIn(it.encodedPath))}?.toString().orEmpty()
  }
  private fun artwork(o:JSONObject,language:String):String{
   val fields=listOf("image","cover","artwork","imageUrl","image_url","coverUrl","cover_url","artwork_url","thumbnail","picture","photo")
