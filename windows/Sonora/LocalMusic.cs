@@ -7,7 +7,9 @@ using System.Threading;
 namespace Sonora;
 internal static class LocalMusic
 {
-    private static readonly HashSet<string> Extensions=new(StringComparer.OrdinalIgnoreCase){".mp3",".flac",".ogg",".opus",".wav",".m4a",".aac",".wma",".mp4",".aiff",".aif",".ape",".alac",".wv",".mka",".m4b"};
+    internal static readonly string[] AudioExtensions={".mp3",".mp2",".mpa",".flac",".ogg",".oga",".opus",".spx",".wav",".wave",".bwf",".rf64",".m4a",".m4b",".m4r",".aac",".adts",".alac",".wma",".asf",".aiff",".aif",".aifc",".ape",".wv",".tta",".tak",".mpc",".mpp",".mp+",".dsf",".dff",".ac3",".eac3",".ec3",".dts",".dtshd",".mka",".mp4",".mov",".amr",".awb",".3ga",".3gp",".3g2",".caf",".au",".snd",".voc",".ra",".rm",".mod",".xm",".s3m",".it",".mtm"};
+    private static readonly HashSet<string> Extensions=new(AudioExtensions,StringComparer.OrdinalIgnoreCase);
+    internal static string FileFilter=>"Аудиофайлы|"+string.Join(";",AudioExtensions.Select(x=>"*"+x))+"|Все файлы|*.*";
     internal static bool Supported(string path)=>Extensions.Contains(Path.GetExtension(path));
     internal static List<string> Collect(IEnumerable<string> inputs,CancellationToken ct)
     {
