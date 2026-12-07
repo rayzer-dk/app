@@ -135,6 +135,20 @@ jobs:
           if (-not (Test-Path $shortcut)) { throw 'Desktop shortcut missing' }
           $link=(New-Object -ComObject WScript.Shell).CreateShortcut($shortcut)
           if ($link.TargetPath -ne $exe) { throw 'Incorrect shortcut target' }
+          $localMusic=Get-Content windows/Sonora/LocalMusic.cs -Raw
+          $decl=[regex]::Match($localMusic,'AudioExtensions=\{([^}]+)\}').Groups[1].Value
+          $extensions=[regex]::Matches($decl,'"([^"]+)"') | ForEach-Object {$_.Groups[1].Value}
+          if ($extensions.Count -lt 50) { throw 'Incomplete format registry' }
+          if ((Get-ItemProperty 'HKCU:\Software\RegisteredApplications' -Name Sonora).Sonora -ne 'Software\Sonora\Capabilities') { throw 'Default-app registration missing' }
+          foreach ($ext in $extensions) {
+            $assoc=Get-Item "HKCU:\Software\Sonora\Capabilities\FileAssociations"
+            $open=Get-Item "HKCU:\Software\Classes\$ext\OpenWithProgids"
+            $types=Get-Item 'HKCU:\Software\Classes\Applications\Sonora.exe\SupportedTypes'
+            if ($assoc.GetValue($ext) -ne 'Sonora.Audio' -or 'Sonora.Audio' -notin $open.GetValueNames() -or $ext -notin $types.GetValueNames()) { throw "Association missing: $ext" }
+          }
+          $command=(Get-Item 'HKCU:\Software\Classes\Sonora.Audio\shell\open\command').GetValue('')
+          if ($command -ne ('"'+$exe+'" "%1"')) { throw 'Association command incorrect' }
+          Write-Host "PASS: $($extensions.Count) Windows file associations; RegisteredApplications, SupportedTypes, open command"
           $report=Join-Path $pwd 'windows/installed-self-test.txt'
           $p=Start-Process -FilePath $exe -ArgumentList @('--self-test', ('"' + $report + '"')) -PassThru
           if (-not $p.WaitForExit(60000)) { $p.Kill(); throw 'Installed self-test timed out' }
@@ -145,6 +159,37 @@ jobs:
           name: Sonora_Windows_v${{ env.SONORA_VERSION }}_Setup
           path: windows/installer/output/*.exe
           if-no-files-found: error
+      - name: Test real local audio formats
+        shell: pwsh
+        run: |
+          if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) {
+            choco install ffmpeg -y --no-progress
+            if ($LASTEXITCODE -ne 0) { throw 'FFmpeg fixture generator unavailable' }
+            $env:Path += ";C:\ProgramData\chocolatey\bin"
+          }
+          $folder=Join-Path $env:RUNNER_TEMP 'sonora-codecs'
+          python windows/codec-fixtures.py $folder
+          if ($LASTEXITCODE -ne 0) { throw 'Audio fixture generation failed' }
+          # Public FFmpeg regression sample, used only inside CI. Not bundled.
+          $ape=Join-Path $folder 'monkeys-audio.ape'
+          try {
+            Invoke-WebRequest -Uri 'https://samples.ffmpeg.org/monkeyaudio/sh3.ape' -OutFile $ape -TimeoutSec 30
+            if ((Get-Item $ape).Length -gt 5000000 -or (Get-Item $ape).Length -lt 1000) { throw 'Unexpected APE fixture size' }
+          } catch {
+            Remove-Item $ape -ErrorAction SilentlyContinue
+            Write-Warning 'APE sample unavailable; APE decoder not verified in this run'
+          }
+          $report=Join-Path $pwd 'windows/codec-report.txt'
+          $p=Start-Process -FilePath "$pwd/windows/publish/Sonora.exe" -ArgumentList @('--codec-test', ('"'+$folder+'"'), ('"'+$report+'"')) -PassThru
+          if (-not $p.WaitForExit(360000)) { $p.Kill(); throw 'Codec test timed out' }
+          if (-not (Test-Path $ape)) { Add-Content $report 'UNVERIFIED APE: public sample unavailable' }
+          Get-Content $report
+          if ($p.ExitCode -ne 0) { throw 'One or more local codecs failed' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Sonora_Windows_Codec_Report
+          path: windows/codec-report.txt
       - name: Live Windows provider acceptance checks
         shell: pwsh
         run: |
