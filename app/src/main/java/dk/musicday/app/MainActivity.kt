@@ -111,6 +111,31 @@ class MainActivity:AppCompatActivity(){
  private var playerSource:LinearLayout?=null
  private var playerSourceId=""
  private var alternativeRequest=0
+ private var pendingExternal:Pair<List<Uri>,Int>?=null
+ private fun acceptExternal(i:Intent?){
+  val incoming=ExternalAudio.incoming(i)
+  if(incoming.isNotEmpty()){pendingExternal=incoming to (i?.flags?:0);i?.action=null;i?.data=null;i?.clipData=null;i?.removeExtra(Intent.EXTRA_STREAM)}
+ }
+ private fun openExternal(){
+  val p=controller?:return
+  val (uris,flags)=pendingExternal?:return
+  pendingExternal=null
+  val request=++alternativeRequest
+  io.execute{
+   val rows=uris.mapNotNull{uri->runCatching{
+    val name=ExternalAudio.name(this,uri)
+    require(Downloads.verifyAudio(this,uri)||LocalAudioFormats.recognized(this,uri,name)){"Аудиофайл не распознан"}
+    val stable=ExternalAudio.retain(this,uri,flags)
+    val row=localTrack(stable,name);dao.remember(row);row
+   }.getOrNull()}.distinctBy{it.id}
+   ui.post{
+    if(isDestroyed||!visible||controller!==p||request!=alternativeRequest)return@post
+    if(rows.isEmpty()){toast("Не удалось открыть аудиофайл");return@post}
+    p.shuffleModeEnabled=false;p.repeatMode=Player.REPEAT_MODE_OFF;p.setMediaItems(rows.map{it.media()},0,0L);p.prepare();p.play()
+    if(rows.size<uris.size)toast("Открыто: "+rows.size+" из "+uris.size)
+   }
+  }
+ }
  private var lastAlternativeId=""
 
  private val playerListener=object:Player.Listener{
@@ -193,15 +218,15 @@ class MainActivity:AppCompatActivity(){
  private fun download(t:Track){
   io.execute{val result=runCatching{Downloads.enqueue(this,if(t.source=="Audius")Catalog.refreshAudiusDownload(this,t) else t,prefs.getBoolean("wifi_download",false))};ui.post{if(!isDestroyed)toast(if(result.isSuccess)"Загрузка добавлена в шторку" else "Ошибка загрузки: ${result.exceptionOrNull()?.message}")}}
  }
- override fun onCreate(state:Bundle?){super.onCreate(state);tab=state?.getString("tab")?: "music";collection=state?.getString("collection")?:"favorites";category=state?.getString("category")?:"all";if(category in setOf("ru","uk")){if(!prefs.contains("content_language"))prefs.edit().putString("content_language",category).apply();category="all"};query=state?.getString("query").orEmpty();artistFilter=state?.getString("artistFilter");val migrated=prefs.getBoolean("zk_primary_v1",false);provider=ZkSourceSelection.initial(prefs.getString("provider",null),migrated);if(!migrated)prefs.edit().putString("provider",provider).putBoolean("zk_primary_v1",true).apply();readMediaSearch(intent);render()}
- override fun onNewIntent(intent:Intent){super.onNewIntent(intent);setIntent(intent);if(readMediaSearch(intent))render()}
+ override fun onCreate(state:Bundle?){super.onCreate(state);tab=state?.getString("tab")?: "music";collection=state?.getString("collection")?:"favorites";category=state?.getString("category")?:"all";if(category in setOf("ru","uk")){if(!prefs.contains("content_language"))prefs.edit().putString("content_language",category).apply();category="all"};query=state?.getString("query").orEmpty();artistFilter=state?.getString("artistFilter");val migrated=prefs.getBoolean("zk_primary_v1",false);provider=ZkSourceSelection.initial(prefs.getString("provider",null),migrated);if(!migrated)prefs.edit().putString("provider",provider).putBoolean("zk_primary_v1",true).apply();readMediaSearch(intent);if(state==null)acceptExternal(intent);render()}
+ override fun onNewIntent(intent:Intent){super.onNewIntent(intent);setIntent(intent);if(readMediaSearch(intent))render();acceptExternal(intent);openExternal()}
  private fun readMediaSearch(i:Intent?):Boolean{
   if(i?.action!="android.media.action.MEDIA_PLAY_FROM_SEARCH")return false
   artistFilter=null;query=i.getStringExtra(android.app.SearchManager.QUERY).orEmpty().trim().take(100);tab="music";category="all";return true
  }
  override fun onSaveInstanceState(out:Bundle){out.putString("tab",tab);out.putString("collection",collection);out.putString("category",category);out.putString("query",query);out.putString("artistFilter",artistFilter);super.onSaveInstanceState(out)}
  override fun onStart(){super.onStart();visible=true;ContextCompat.registerReceiver(this,downloadEvents,IntentFilter(android.app.DownloadManager.ACTION_DOWNLOAD_COMPLETE),ContextCompat.RECEIVER_EXPORTED);syncDownloads();val f=MediaController.Builder(this,SessionToken(this,ComponentName(this,PlaybackService::class.java))).buildAsync();controllerFuture=f
-  f.addListener({if(controllerFuture===f&&visible)runCatching{controller=f.get();controller?.addListener(playerListener);updatePlayer();controller?.let{p->if(p.mediaItemCount==0&&prefs.getBoolean("resume_playback",true))p.sendCustomCommand(SessionCommand("dk.musicday.RESTORE_QUEUE",Bundle.EMPTY),Bundle.EMPTY)}}.onFailure{toast("Плеер недоступен")}},ContextCompat.getMainExecutor(this))
+  f.addListener({if(controllerFuture===f&&visible)runCatching{controller=f.get();controller?.addListener(playerListener);updatePlayer();controller?.let{p->if(pendingExternal!=null)openExternal() else if(p.mediaItemCount==0&&prefs.getBoolean("resume_playback",true))p.sendCustomCommand(SessionCommand("dk.musicday.RESTORE_QUEUE",Bundle.EMPTY),Bundle.EMPTY)}}.onFailure{toast("Плеер недоступен")}},ContextCompat.getMainExecutor(this))
  }
  override fun onStop(){visible=false;unregisterReceiver(downloadEvents);ui.removeCallbacks(progress);controller?.removeListener(playerListener);controller=null;controllerFuture?.let{MediaController.releaseFuture(it)};controllerFuture=null;super.onStop()}
  override fun onDestroy(){z3DownloadWorker.shutdown();generation++;folderGeneration++;folderWork?.cancel(true);folderWorker.shutdownNow();catalogWork?.cancel(true);ui.removeCallbacksAndMessages(null);sheet?.dismiss();io.shutdown();network.shutdownNow();super.onDestroy()}
@@ -731,10 +756,11 @@ class MainActivity:AppCompatActivity(){
    }
   }}
  }
- private fun localTrack(uri:Uri):Track{
-  require(Downloads.verifyAudio(this,uri)){"Файл не содержит распознаваемое аудио"}
+ private fun localTrack(uri:Uri,originalName:String?=null):Track{
+  require(Downloads.verifyAudio(this,uri)||LocalAudioFormats.recognized(this,uri,originalName?:ExternalAudio.name(this,uri))){"Файл не содержит распознаваемое аудио"}
   var name=uri.lastPathSegment?.substringAfterLast('/').orEmpty().ifBlank{"Аудиофайл"}
   contentResolver.query(uri,arrayOf(OpenableColumns.DISPLAY_NAME),null,null,null)?.use{if(it.moveToFirst())name=it.getString(0)?:name}
+  if(originalName!=null)name=LocalFolderCatalog.displayTitle(originalName)
   var artist="";val mr=MediaMetadataRetriever()
   try{mr.setDataSource(this,uri);name=mr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)?.takeIf{it.isNotBlank()}?:name;artist=mr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST).orEmpty()}catch(_:Exception){}finally{runCatching{mr.release()}}
   return Track("local:"+uri.toString(),name,artist,uri.toString(),"Локальный файл",local=true)
