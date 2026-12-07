@@ -33,6 +33,7 @@ internal class CatalogContinuation(val scope:CatalogQueueScope,initialIds:Collec
  private var emptyPages=0
  var failures=0
   private set
+ fun snapshot():CatalogQueueScope?=cursor?.let{scope.copy(cursor=it)}
  fun knows(id:String)=id in seen
  fun hasPlayed(id:String)=id in played
  fun markPlayed(id:String){played.add(id)}
