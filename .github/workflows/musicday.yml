@@ -52,6 +52,8 @@ jobs:
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$APK"
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | grep -F "package: name='dk.musicday.app' versionCode='$CODE' versionName='$VERSION'"
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | grep -Fx "application-label:'Sonora'"
+          unzip -Z1 "$APK" | grep -F "lib/arm64-v8a/libffmpegJNI.so"
+          unzip -Z1 "$APK" | grep -F "lib/x86_64/libffmpegJNI.so"
           BASE="Sonora_Android_v$VERSION"
           mkdir -p dist
           cp "$APK" "dist/$BASE.apk"
@@ -142,6 +144,8 @@ jobs:
         run: gradle --no-daemon :app:testDebugUnitTest --tests dk.musicday.app.LiveCatalogAcceptanceTest
       - name: Verify bundled synthetic playback fixtures
         run: sha256sum -c tests/musicday-fixtures.sha256
+      - name: Generate extended synthetic recorder and lossless format fixtures
+        run: bash tests/generate_extended_audio_fixtures.sh
       - name: Resolve Android test dependencies before starting emulator
         shell: bash
         run: |
@@ -217,6 +221,7 @@ jobs:
             easyapps-ci-host.txt
             library-collections.txt
             local-audio-formats.txt
+            external-audio.txt
             music-loudness-processor.txt
             favorites-ui.png
   publish:
