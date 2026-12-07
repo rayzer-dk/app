@@ -201,7 +201,7 @@ class MainActivity:AppCompatActivity(){
  }
  override fun onSaveInstanceState(out:Bundle){out.putString("tab",tab);out.putString("collection",collection);out.putString("category",category);out.putString("query",query);out.putString("artistFilter",artistFilter);super.onSaveInstanceState(out)}
  override fun onStart(){super.onStart();visible=true;ContextCompat.registerReceiver(this,downloadEvents,IntentFilter(android.app.DownloadManager.ACTION_DOWNLOAD_COMPLETE),ContextCompat.RECEIVER_EXPORTED);syncDownloads();val f=MediaController.Builder(this,SessionToken(this,ComponentName(this,PlaybackService::class.java))).buildAsync();controllerFuture=f
-  f.addListener({if(controllerFuture===f&&visible)runCatching{controller=f.get();controller?.addListener(playerListener);updatePlayer()}.onFailure{toast("Плеер недоступен")}},ContextCompat.getMainExecutor(this))
+  f.addListener({if(controllerFuture===f&&visible)runCatching{controller=f.get();controller?.addListener(playerListener);updatePlayer();controller?.let{p->if(p.mediaItemCount==0&&prefs.getBoolean("resume_playback",true))p.sendCustomCommand(SessionCommand("dk.musicday.RESTORE_QUEUE",Bundle.EMPTY),Bundle.EMPTY)}}.onFailure{toast("Плеер недоступен")}},ContextCompat.getMainExecutor(this))
  }
  override fun onStop(){visible=false;unregisterReceiver(downloadEvents);ui.removeCallbacks(progress);controller?.removeListener(playerListener);controller=null;controllerFuture?.let{MediaController.releaseFuture(it)};controllerFuture=null;super.onStop()}
  override fun onDestroy(){z3DownloadWorker.shutdown();generation++;folderGeneration++;folderWork?.cancel(true);folderWorker.shutdownNow();catalogWork?.cancel(true);ui.removeCallbacksAndMessages(null);sheet?.dismiss();io.shutdown();network.shutdownNow();super.onDestroy()}
@@ -222,7 +222,10 @@ class MainActivity:AppCompatActivity(){
  private fun iconButton(id:Int,description:String,action:()->Unit)=button("",id,action).apply{contentDescription=description;tooltipText=description}
  private fun addIcon(p:LinearLayout,id:Int,desc:String,action:()->Unit):MaterialButton=iconButton(id,desc,action).also{p.addView(it,LinearLayout.LayoutParams(dp(44),dp(44)))}
  private fun art(size:Int):ImageView=ImageView(this).apply{layoutParams=LinearLayout.LayoutParams(dp(size),dp(size));scaleType=ImageView.ScaleType.CENTER_CROP;background=glass(14,true);clipToOutline=true;setImageResource(R.drawable.ic_musicday)}
- private fun setArt(v:ImageView,url:String){if(Rules.https(url)||OfflineArtwork.isLocal(url))v.load(url){crossfade(false);placeholder(R.drawable.ic_musicday);error(R.drawable.ic_musicday)}else{v.load(R.drawable.ic_musicday)}}
+ private fun setArt(v:ImageView,url:String,embedded:ByteArray?=null){
+  val data:Any=embedded?.takeIf{it.size in 1..2_000_000}?:url.takeIf{Rules.https(it)||OfflineArtwork.isLocal(it)}?:R.drawable.ic_musicday
+  v.load(data){crossfade(false);placeholder(R.drawable.ic_musicday);error(R.drawable.ic_musicday)}
+ }
  private fun toast(t:String){Toast.makeText(this,t,Toast.LENGTH_SHORT).show()}
  private fun open(url:String){if(!Rules.https(url))return;runCatching{startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(url)))}.onFailure{toast("Браузер недоступен")}}
  private fun render(){
@@ -1103,6 +1106,17 @@ class MainActivity:AppCompatActivity(){
   policy("Скачивать только через Wi-Fi","wifi_download")
   wide(c,label("Загрузка через мобильную сеть и в роуминге разрешена. Учитывайте тариф своего оператора.",12,muted),4)
  }
+ private fun sourceWebsites(){
+  val(d,c)=dialog("Сайты музыкальных источников",closeAction={settings()})
+  wide(c,label("Sonora — независимый плеер. Музыка и каталоги предоставляются внешними сервисами. Ссылки открываются в браузере.",12,muted),8)
+  for((group,sites) in SourceWebsites.groups){
+   wide(c,label(group,12,muted,true),4)
+   for(site in sites){
+    choice(c,site.name+" · "+android.net.Uri.parse(site.url).host,R.drawable.lucide_external){open(site.url)}
+    if(site.note.isNotBlank())wide(c,label(site.note,11,muted),5)
+   }
+  }
+ }
  private fun settings(){
   val(d,c)=dialog("Настройки")
   wide(c,label(AppVersion.installedLabel(this),13,muted).apply{setOnClickListener{d.dismiss();sourceTools()};contentDescription="Версия и дополнительные настройки"},5)
@@ -1117,6 +1131,13 @@ class MainActivity:AppCompatActivity(){
    setOnCheckedChangeListener{_,value->prefs.edit().putBoolean("replay_gain",value).apply()}
   }
   wide(c,replayGain,4)
+  val resume=com.google.android.material.materialswitch.MaterialSwitch(theme()).apply{
+   text="Продолжать с последнего места"
+   setTextColor(fg);setPadding(dp(8),dp(6),dp(8),dp(6))
+   isChecked=prefs.getBoolean("resume_playback",true)
+   setOnCheckedChangeListener{_,value->prefs.edit().putBoolean("resume_playback",value).apply()}
+  }
+  wide(c,resume,4)
   val fade=com.google.android.material.materialswitch.MaterialSwitch(theme()).apply{
    text="Плавные переходы между песнями"
    setTextColor(fg);setPadding(dp(8),dp(6),dp(8),dp(6))
@@ -1125,13 +1146,15 @@ class MainActivity:AppCompatActivity(){
   }
   wide(c,fade,4)
   choice(c,"Источники музыки",R.drawable.lucide_library){d.dismiss();sources()}
+  choice(c,"Сайты музыкальных источников",R.drawable.lucide_external){d.dismiss();sourceWebsites()}
   choice(c,"Эквалайзер",R.drawable.lucide_settings){d.dismiss();equalizerDialog()}
  }
  private fun updatePlayer(){
   if(!::miniTitle.isInitialized)return;val p=controller;val md=p?.mediaMetadata
   val title=md?.title?.toString()?.takeIf{it.isNotBlank()}?:"Нет воспроизведения";val artist=md?.artist?.toString().orEmpty()
   miniTitle.text=title;miniArtist.text=artist;playerTitle?.text=title;playerArtist?.apply{text=artist;contentDescription="Песни исполнителя: "+artist}
-  val a=md?.artworkUri?.toString().orEmpty();if(a!=artKey){artKey=a;setArt(miniArt,a);playerArt?.let{art->setArt(art,a);if(android.animation.ValueAnimator.areAnimatorsEnabled()){art.animate().cancel();art.alpha=.82f;art.animate().alpha(1f).setDuration(160).start()}}}else if(a.isBlank())playerArt?.setImageResource(R.drawable.ic_musicday)
+  val a=md?.artworkUri?.toString().orEmpty();val embedded=md?.artworkData?.takeIf{it.size in 1..2_000_000};val artSignature=a+"|"+(embedded?.contentHashCode()?:0)
+  if(artSignature!=artKey){artKey=artSignature;setArt(miniArt,a,embedded);playerArt?.let{art->setArt(art,a,embedded);if(android.animation.ValueAnimator.areAnimatorsEnabled()){art.animate().cancel();art.alpha=.82f;art.animate().alpha(1f).setDuration(160).start()}}}else if(a.isBlank()&&embedded==null)playerArt?.setImageResource(R.drawable.ic_musicday)
   val res=if(p?.playWhenReady==true&&p.playbackState!=Player.STATE_ENDED)R.drawable.lucide_pause else R.drawable.lucide_play;icon(miniPlay,res,if(dark)bg else Color.WHITE);playerPlay?.let{icon(it,res,if(dark)bg else Color.WHITE,26)}
   adapter?.showNowPlaying(p?.currentMediaItem?.mediaId,p?.isPlaying==true)
   updateMiniActions();updatePlayerSource();updateFavoriteButton();updateDownloadButton();updatePosition();ui.removeCallbacks(progress);if(visible&&p?.isPlaying==true)ui.postDelayed(progress,1000)
