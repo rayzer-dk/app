@@ -20,9 +20,9 @@ public sealed class Playback : IDisposable
     private float[] bands=new float[10];
     private float preamp;
     private string device="";
-    internal int CrossfadeMilliseconds {get;set;}=1800;
-    internal int FadeInMilliseconds {get;set;}=350;
-    internal int FadeOutMilliseconds {get;set;}=500;
+    internal int CrossfadeMilliseconds {get;set;}=0;
+    internal int FadeInMilliseconds {get;set;}=0;
+    internal int FadeOutMilliseconds {get;set;}=0;
     private volatile bool overlapping;
     private Slot? prepared;
     private Track? preparedTrack;
@@ -50,9 +50,19 @@ public sealed class Playback : IDisposable
         }
         public void Dispose(){Stop();Player.Dispose();}
     }
+    internal static string[] LoudnessOptions(string replayGain)
+    {
+        var mode=replayGain is "album" or "none"?replayGain:"track";
+        // ReplayGain is a constant gain from the recording's tags. Do not
+        // inherit VLC's global compressor, normvol or other dynamic effects.
+        // Untagged tracks use unity gain, not a guessed correction.
+        return new[]{"--ignore-config","--audio-filter=","--audio-replay-gain-mode="+mode,
+            "--audio-replay-gain-preamp=0","--audio-replay-gain-default=0","--audio-replay-gain-peak-protection"};
+    }
     public Playback(bool test=false,string replayGain="track")
     {
-        var options=new List<string>{"--no-video","--network-caching=2500","--audio-replay-gain-mode="+(replayGain is "album" or "none"?replayGain:"track"),"--audio-replay-gain-default=0","--audio-replay-gain-peak-protection"};
+        var options=new List<string>{"--no-video","--network-caching=2500"};
+        options.AddRange(LoudnessOptions(replayGain));
         if(test)options.Add("--aout=dummy");
         vlc=new LibVLC(options.ToArray());first=new Slot(vlc);selected=first;Bind(first);
     }
@@ -73,10 +83,12 @@ public sealed class Playback : IDisposable
             return old==first?second:first;
         }
     }
-    private void ApplyGain(Slot slot)=>slot.Player.Volume=(int)Math.Round(volume*Math.Clamp(slot.Gain,0,1));
+    internal static int OutputVolume(int master,double envelope)=>(int)Math.Round(Math.Clamp(master,0,100)*Math.Clamp(envelope,0,1));
+    private void ApplyGain(Slot slot){var target=OutputVolume(volume,slot.Gain);if(slot.Player.Volume!=target)slot.Player.Volume=target;}
+    internal double CurrentEnvelope{get{lock(mixLock)return selected.Gain;}}
     public void SetVolume(int value)
     {
-        lock(mixLock){volume=Math.Clamp(value,0,100);ApplyGain(first);if(second!=null)ApplyGain(second);}
+        lock(mixLock){var target=Math.Clamp(value,0,100);if(volume==target)return;volume=target;ApplyGain(first);if(second!=null)ApplyGain(second);}
     }
     private void Gains(Slot incoming,double gain,Slot? outgoing=null,double oldGain=0)
     {
@@ -129,10 +141,16 @@ public sealed class Playback : IDisposable
         }
         throw new TimeoutException("Аудиопоток не начал воспроизведение");
     }
+    internal static double Ease(double fraction){var x=Math.Clamp(fraction,0,1);return x*x*(3-2*x);}
     internal static (double Incoming,double Outgoing) Mix(double fraction)
     {
-        var x=Math.Clamp(fraction,0,1);var eased=x*x*(3-2*x);
-        return (eased,1-eased);
+        var x=Ease(fraction);
+        if(x<=0)return (0,1);
+        if(x>=1)return (1,0);
+        // Equal-power crossfade for independently recorded music. The
+        // single-track envelope below is separate, not a normalization loop.
+        var angle=x*Math.PI/2;
+        return (Math.Sin(angle),Math.Cos(angle));
     }
     private async Task Ramp(Slot incoming,Slot? outgoing,int milliseconds,CancellationToken ct)
     {
@@ -141,9 +159,10 @@ public sealed class Playback : IDisposable
         while(true)
         {
             ct.ThrowIfCancellationRequested();
-            var mix=Mix(clock.Elapsed.TotalMilliseconds/milliseconds);
-            Gains(incoming,mix.Incoming,outgoing,mix.Outgoing);
-            if(mix.Incoming>=1)return;
+            var fraction=Math.Clamp(clock.Elapsed.TotalMilliseconds/milliseconds,0,1);
+            if(outgoing==null)Gains(incoming,Ease(fraction));
+            else{var mix=Mix(fraction);Gains(incoming,mix.Incoming,outgoing,mix.Outgoing);}
+            if(fraction>=1)return;
             await Task.Delay(30,ct).ConfigureAwait(false);
         }
     }
@@ -154,7 +173,7 @@ public sealed class Playback : IDisposable
         var clock=Stopwatch.StartNew();
         while(true){
             ct.ThrowIfCancellationRequested();
-            var x=Mix(clock.Elapsed.TotalMilliseconds/milliseconds).Incoming;
+            var x=Ease(clock.Elapsed.TotalMilliseconds/milliseconds);
             Gains(slot,initial+(target-initial)*x);
             if(x>=1)return;
             await Task.Delay(25,ct).ConfigureAwait(false);
@@ -207,24 +226,25 @@ public sealed class Playback : IDisposable
         var slot=prepared;prepared=null;preparedTrack=null;
         if(slot!=null&&slot!=selected){slot.Stop();Gains(slot,1);}
     }
-    public async Task Start(Track track,Providers providers,CancellationToken ct,bool seamless=false)
+    public async Task Start(Track track,Providers providers,CancellationToken ct,bool seamless=false,bool automatic=false,bool recovering=false)
     {
         var old=selected;
         var duration=Math.Clamp(CrossfadeMilliseconds,0,5000);
-        var overlap=duration>0&&old.Player.IsPlaying&&old.Media!=null;
+        var overlap=!recovering&&duration>0&&old.Player.IsPlaying&&old.Media!=null;
         var gapless=seamless&&duration==0&&!old.Player.IsPlaying&&old.Media!=null;
         var primed=gapless&&track.Local&&prepared!=null&&preparedTrack?.Id==track.Id&&preparedTrack.LocalFile==track.LocalFile&&prepared.Player.State==VLCState.Paused;
         var next=primed?prepared!:(overlap||gapless?Other(old):old);
         if(primed){prepared=null;preparedTrack=null;}else ClearPrepared();
         try
         {
-            if(!overlap&&old.Player.IsPlaying)await Fade(old,0,Math.Clamp(FadeOutMilliseconds,0,3000),ct).ConfigureAwait(false);
-            var fadeIn=gapless?0:Math.Clamp(FadeInMilliseconds,0,3000);
+            if(!overlap&&!automatic&&!recovering&&old.Player.IsPlaying)await Fade(old,0,Math.Clamp(FadeOutMilliseconds,0,3000),ct).ConfigureAwait(false);
+            var fadeIn=gapless||automatic||recovering?0:Math.Clamp(FadeInMilliseconds,0,3000);
             if(primed){
                 Gains(next,1);ct.ThrowIfCancellationRequested();next.Player.Play();
                 var wait=Stopwatch.StartNew();
                 while(next.Player.State!=VLCState.Playing&&wait.ElapsedMilliseconds<1000){ct.ThrowIfCancellationRequested();await Task.Delay(15,ct).ConfigureAwait(false);}
                 if(next.Player.State!=VLCState.Playing){next.Stop();await Open(next,track,providers,ct).ConfigureAwait(false);}
+                Gains(next,1);
             }else{
                 next.Stop();Gains(next,overlap||fadeIn>0?0:1);
                 await Open(next,track,providers,ct).ConfigureAwait(false);
