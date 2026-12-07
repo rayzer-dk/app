@@ -17,6 +17,20 @@ public sealed class Providers : IDisposable
 {
     public static readonly string[] Names={"Z3.FM","Зайцев.NET","UKRtone","Easy Apps RU","Easy Apps UA","Музпортал",Radio.Source};
     public const string AllSources="Общий поиск";
+    internal sealed record SourceLink(string Name,string Address,string Description,string Action);
+    internal static readonly SourceLink[] SourceLinks={
+        new("Z3.FM","https://z3.fm/","Публичный музыкальный сайт","Открыть сайт"),
+        new("Зайцев.NET","https://zaycev.net/","Публичный музыкальный сайт","Открыть сайт"),
+        new("UKRtone","https://ukrtone.com/","Украинский каталог; возможны региональные ограничения","Открыть сайт"),
+        new("Easy Apps RU (ZK)","https://labs.easyapps.kz/apps/z3/data/popular?page=1","Сервер каталога RU (JSON), не веб-плеер","Открыть каталог"),
+        new("Easy Apps UA (ZK)","https://labs.easyapps.kz/apps/z3/uk/popular/page/1","Сервер каталога UA (JSON), не веб-плеер","Открыть каталог"),
+        new("Музпортал","https://muzportal.net/","Публичный музыкальный сайт","Открыть сайт"),
+        new("Интернет-радио","https://www.radio-browser.info/","Общедоступная база радиостанций","Открыть сайт")
+    };
+    internal static readonly SourceLink[] ExternalLinks={
+        new("VK Музыка","https://music.vk.com/","Внешний сервис; не подключён к каталогу Sonora","Открыть сайт")
+    };
+
     private const int MaxText=2_000_000;
     private const long MaxFile=64L*1024*1024;
     private readonly HttpClient http=new(new SocketsHttpHandler{AllowAutoRedirect=false,ConnectTimeout=TimeSpan.FromSeconds(10),AutomaticDecompression=DecompressionMethods.GZip|DecompressionMethods.Deflate|DecompressionMethods.Brotli,UseCookies=false}){Timeout=Timeout.InfiniteTimeSpan};
