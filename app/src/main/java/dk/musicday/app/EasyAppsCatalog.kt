@@ -49,11 +49,13 @@ internal object EasyAppsCatalog {
    (ukrainianStream||Rules.supportedAudio("",path)||path.substringAfterLast('/').let{part->part.isNotBlank()&&!part.contains('.')})
  }
  private val coverHosts=setOf("static.hitmcdn.com","hitmcdn.com","labs.easyapps.kz","eu.hitmotop.com")
+ private val ukrainianCoverHosts=setOf("ukrtone.com","www.ukrtone.com")
  internal fun image(s:String,language:String):String{
+  val allowedHosts=if(language=="uk")coverHosts+ukrainianCoverHosts else coverHosts
   val raw=s.trim()
   if(raw.isBlank()||raw.length>4096)return ""
   val base=(BASE+if(language=="uk")"uk/" else "data/").toHttpUrlOrNull()!!
-  val resolved=if(raw.startsWith("//"))safe("https:"+raw)else if(raw.startsWith("https://",true))safe(raw)else if(raw.startsWith("http://",true))raw.toHttpUrlOrNull()?.takeIf{it.host in coverHosts&&it.port==80&&it.username.isEmpty()&&it.password.isEmpty()&&it.fragment==null}?.newBuilder()?.scheme("https")?.port(443)?.build() else if(raw.startsWith("/")||raw.startsWith("images/")||raw.startsWith("covers/")||raw.startsWith("img/"))base.resolve(raw)?.let{safe(it.toString())}else null
+  val resolved=if(raw.startsWith("//"))safe("https:"+raw)else if(raw.startsWith("https://",true))safe(raw)else if(raw.startsWith("http://",true))raw.toHttpUrlOrNull()?.takeIf{it.host in allowedHosts&&it.port==80&&it.username.isEmpty()&&it.password.isEmpty()&&it.fragment==null}?.newBuilder()?.scheme("https")?.port(443)?.build() else if(raw.startsWith("/")||raw.startsWith("images/")||raw.startsWith("covers/")||raw.startsWith("img/"))base.resolve(raw)?.let{safe(it.toString())}else null
   return resolved?.takeIf{it.host in coverHosts&&it.encodedPath!="/"&&
    (it.host!="labs.easyapps.kz"||it.encodedPath.startsWith("/apps/z3/"))&&
    !Rules.supportedAudio("",it.encodedPath)&&!it.encodedPath.contains("/get/music/")&&!it.encodedPath.endsWith("/stream.php",true)&&
@@ -135,9 +137,13 @@ internal object EasyAppsCatalog {
   lock.lockInterruptibly()
   try{
    val url=requestUrl(language,mode,page,query)
-   val key="easyapps-v1|"+url.toString();val now=System.currentTimeMillis()
-   val previous=Catalog.easyCached(context,key)
-   if(!force&&previous!=null&&now-previous.first<300000)return Fetch(previous.second)
+   val legacyKey="easyapps-v1|"+url.toString()
+   // Version only the Ukrainian image mapping. Preserve the old catalog for offline fallback.
+   val key=if(language=="uk")"easyapps-v2|"+url.toString() else legacyKey
+   val now=System.currentTimeMillis()
+   val current=Catalog.easyCached(context,key)
+   val previous=current?:if(key!=legacyKey)Catalog.easyCached(context,legacyKey)else null
+   if(!force&&current!=null&&now-current.first<300000)return Fetch(current.second)
    fun stale(error:IOException,allowed:Boolean):Fetch{
     if(allowed&&previous!=null&&previous.second.isNotEmpty())return Fetch(previous.second,true)
     throw error
