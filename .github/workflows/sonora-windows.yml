@@ -85,6 +85,7 @@ jobs:
           Write-Host "Publish bytes before: $before; after: $after"
           if (-not (Get-ChildItem $root -Recurse -Filter libvlc.dll)) { throw 'Native x64 audio runtime missing' }
       - name: Verify native playback, catalog contracts and UI smoke tests
+        id: native_selftest
         shell: pwsh
         run: |
           $report=Join-Path $pwd 'windows/self-test.txt'
@@ -179,6 +180,12 @@ jobs:
             Remove-Item $ape -ErrorAction SilentlyContinue
             Write-Warning 'APE sample unavailable; APE decoder not verified in this run'
           }
+          $fixtureReport=Join-Path $pwd 'windows/codec-fixtures-report.txt'
+          foreach ($sample in Get-ChildItem $folder -File) {
+            "Fixture: $($sample.Name)" | Add-Content $fixtureReport
+            ffprobe -v error -select_streams a:0 -show_entries stream=codec_name,channels,sample_rate:format=duration -of json $sample.FullName 2>&1 | Tee-Object -FilePath $fixtureReport -Append
+            if ($LASTEXITCODE -ne 0) { throw "Invalid fixture: $($sample.Name)" }
+          }
           $report=Join-Path $pwd 'windows/codec-report.txt'
           $p=Start-Process -FilePath "$pwd/windows/publish/Sonora.exe" -ArgumentList @('--codec-test', ('"'+$folder+'"'), ('"'+$report+'"')) -PassThru
           if (-not $p.WaitForExit(360000)) { $p.Kill(); throw 'Codec test timed out' }
@@ -189,8 +196,11 @@ jobs:
         if: always()
         with:
           name: Sonora_Windows_Codec_Report
-          path: windows/codec-report.txt
+          path: |
+            windows/codec-report.txt
+            windows/codec-fixtures-report.txt
       - name: Live Windows provider acceptance checks
+        if: ${{ always() && !cancelled() && steps.native_selftest.outcome == 'success' }}
         shell: pwsh
         run: |
           $report=Join-Path $pwd 'windows/live-test.txt'
