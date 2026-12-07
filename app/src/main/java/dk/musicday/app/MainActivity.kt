@@ -243,7 +243,7 @@ class MainActivity:AppCompatActivity(){
   when(tab){
    "music"->headerAction(iconButton(R.drawable.lucide_heart,"Открыть избранное"){showFavorites()})
    "radio"->headerAction(iconButton(R.drawable.lucide_list,"Жанры и сортировка радио"){genres()})
-   "library"->headerAction(iconButton(R.drawable.lucide_plus,"Добавить файлы"){importFiles.launch(arrayOf("audio/*"))})
+   "library"->headerAction(iconButton(R.drawable.lucide_plus,"Добавить файлы"){importFiles.launch(arrayOf("audio/*","application/ogg","application/x-flac","application/x-midi","video/3gpp","video/3gpp2"))})
   }
   headerAction(iconButton(R.drawable.lucide_more,"Другие действия"){compactActions()})
   wide(screen,header,2)
@@ -1123,7 +1123,7 @@ class MainActivity:AppCompatActivity(){
   wide(c,label(AppVersion.installedLabel(this),13,muted).apply{setOnClickListener{d.dismiss();sourceTools()};contentDescription="Версия и дополнительные настройки"},5)
   choice(c,"Язык музыки: "+MusicLanguage.label(musicLanguage),R.drawable.lucide_music){d.dismiss();musicLanguageDialog()}
   choice(c,if(dark)"Светлая тема" else "Тёмная тема",if(dark)R.drawable.lucide_sun else R.drawable.lucide_moon){prefs.edit().putBoolean("dark",!dark).apply();d.dismiss();render()}
-  choice(c,"Добавить файлы",R.drawable.lucide_plus){d.dismiss();importFiles.launch(arrayOf("audio/*"))}
+  choice(c,"Добавить файлы",R.drawable.lucide_plus){d.dismiss();importFiles.launch(arrayOf("audio/*","application/ogg","application/x-flac","application/x-midi","video/3gpp","video/3gpp2"))}
   choice(c,"Выбрать папку на телефоне",R.drawable.lucide_library){d.dismiss();chooseFolder()}
   val replayGain=com.google.android.material.materialswitch.MaterialSwitch(theme()).apply{
    text="Выравнивать громкость музыки"
