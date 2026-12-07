@@ -208,7 +208,7 @@ Rnnyp58XRStJ
     internal bool IsStaleCatalog(string source,string query,int page){lock(cacheLock)return staleCatalogs.Contains((source,query.Trim(),page));}
     private static string CatalogFile((string Source,string Query,int Page) key)
     {
-        var hash=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(JsonSerializer.Serialize(key.Source.StartsWith("Easy Apps",StringComparison.Ordinal)?new[]{key.Source,key.Query,key.Page.ToString(System.Globalization.CultureInfo.InvariantCulture),"covers-v2"}:new[]{key.Source,key.Query,key.Page.ToString(System.Globalization.CultureInfo.InvariantCulture)}))));
+        var hash=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(JsonSerializer.Serialize(key.Source.StartsWith("Easy Apps",StringComparison.Ordinal)?new[]{key.Source,key.Query,key.Page.ToString(System.Globalization.CultureInfo.InvariantCulture),"covers-v2"}:key.Source=="UKRtone"?new[]{key.Source,key.Query,key.Page.ToString(System.Globalization.CultureInfo.InvariantCulture),"exact-covers-v3"}:new[]{key.Source,key.Query,key.Page.ToString(System.Globalization.CultureInfo.InvariantCulture)}))));
         return Path.Combine(Library.DataFolder,"catalog-cache",hash+".json");
     }
     private static SavedCatalog? ReadSaved((string Source,string Query,int Page) key)
