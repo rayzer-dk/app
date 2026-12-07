@@ -17,6 +17,10 @@ public sealed class Providers : IDisposable
 {
     public static readonly string[] Names={"Z3.FM","Зайцев.NET","UKRtone","Easy Apps RU","Easy Apps UA","Музпортал",Radio.Source};
     public const string AllSources="Общий поиск";
+    internal const string VkWebSource="VK Музыка (браузер)";
+    internal static readonly string VkWebAddress="https://music.vk.com/";
+    internal static string[] CatalogChoices()=>new[]{AllSources}.Concat(Names.Where(x=>x!=Radio.Source)).Append(VkWebSource).ToArray();
+
     internal sealed record SourceLink(string Name,string Address,string Description,string Action);
     internal static readonly SourceLink[] SourceLinks={
         new("Z3.FM","https://z3.fm/","Публичный музыкальный сайт","Открыть сайт"),
@@ -28,7 +32,7 @@ public sealed class Providers : IDisposable
         new("Интернет-радио","https://www.radio-browser.info/","Общедоступная база радиостанций","Открыть сайт")
     };
     internal static readonly SourceLink[] ExternalLinks={
-        new("VK Музыка","https://music.vk.com/","Внешний сервис; не подключён к каталогу Sonora","Открыть сайт")
+        new("VK Музыка",VkWebAddress,"Воспроизведение в официальном веб-плеере; вход при необходимости","Открыть веб-плеер")
     };
 
     private const int MaxText=2_000_000;
