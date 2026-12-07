@@ -336,7 +336,7 @@ class PlaybackService:MediaLibraryService(){
   val oldIndex=selected?.let{ids.indexOf(it)}?.takeIf{it>=0}?:((snapshot["index"] as? Int)?:0).coerceIn(0,ids.lastIndex)
   val scope=runCatching{
    val json=org.json.JSONObject(snapshot["catalog_scope"] as? String?:"{}")
-   CatalogQueueScope.read(android.os.Bundle().apply{for(key in listOf("provider","query","mode","language","artist","cursor"))if(!json.isNull(key))putString(key,json.optString(key))})
+   CatalogQueueScope.read(android.os.Bundle().apply{for(key in listOf("provider","query","mode","language","artist","cursor"))if(!json.isNull(key))putString(key,json.optString(key))},allowEnded=true)
   }.getOrNull()
   val stored=dao.lookupTracks(ids.flatMap{listOf(it,LibraryLinks.offlineId(it))})
   val indexed=ids.mapIndexedNotNull{i,id->
