@@ -139,11 +139,11 @@ object Catalog{
   val jamendoClient=if(provider=="jamendo"&&source=="music")c.getSharedPreferences("ui",Context.MODE_PRIVATE).getString("jamendo_client","").orEmpty().trim() else ""
   if(provider=="jamendo"&&source=="music"&&jamendoClient.isBlank())throw IOException("Jamendo требует Client ID")
   val authScope=if(provider=="jamendo")diskKey(jamendoClient) else diskKey(audiusKey)
-  val schema=if(provider=="ukrtone")"v11" else "v10"
+  val schema=when(provider){"ukrtone"->"v11";"commons","auto"->"v12";else->"v10"}
   val key="$schema|$source|$provider|${if(provider in setOf("audius","auto","jamendo"))authScope else ""}|${q.trim().lowercase(Locale.ROOT)}|$mode|${cursor.orEmpty()}";val now=System.currentTimeMillis()
   val current=synchronized(lock){cache[key]}?:readDisk(c,key)
-  val previous=current?:if(provider=="ukrtone")readDisk(c,key.replaceFirst("v11|","v10|")) else if(provider=="z3")listOf("v9","v8","v7").firstNotNullOfOrNull{v->readDisk(c,key.replaceFirst("v10|",v+"|"))?.takeIf{it.provider=="z3"&&it.rows.isNotEmpty()}} else null
-  if(!force&&previous!=null&&(provider!="ukrtone"||current!=null)&&now-previous.at<300000)return@synchronized CatalogResult(previous.rows,if(previous.provider in setOf("z3","zaycev"))"Нажмите на песню для проверки прямого аудио" else if(PublicMusicCatalog.supports(previous.provider))"Поиск по загруженному каталогу" else "",provider=previous.provider,next=previous.next)
+  val previous=current?:if(schema!="v10")readDisk(c,key.replaceFirst("$schema|","v10|")) else if(provider=="z3")listOf("v9","v8","v7").firstNotNullOfOrNull{v->readDisk(c,key.replaceFirst("v10|",v+"|"))?.takeIf{it.provider=="z3"&&it.rows.isNotEmpty()}} else null
+  if(!force&&previous!=null&&(schema=="v10"||current!=null)&&now-previous.at<300000)return@synchronized CatalogResult(previous.rows,if(previous.provider in setOf("z3","zaycev"))"Нажмите на песню для проверки прямого аудио" else if(PublicMusicCatalog.supports(previous.provider))"Поиск по загруженному каталогу" else "",provider=previous.provider,next=previous.next)
   val order=if(source=="radio")listOf("radio") else when(provider){"z3","pisniua","muzportal","zaycev","ukrtone"->listOf(provider);"audius"->listOf("audius");"openverse"->listOf("openverse");"commons"->listOf("commons");"jamendo"->listOf("jamendo");"archive"->listOf("archive");else->listOf("openverse","commons","archive","audius")}
   val notes=mutableListOf<String>();var successfulEmpty=false
   for(p in order){
@@ -233,9 +233,31 @@ object Catalog{
  }
  private fun commons(q:String,mode:String,cursor:String?):Page{
   val query="filetype:audio "+keyword(q,mode)
-  val url="https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6&gsrlimit=25&gsrsearch="+enc(query)+"&prop=imageinfo&iiprop=url%7Cmime%7Cextmetadata&format=json&formatversion=2"
-  val continuation=cursor?.let{JSONObject(it)};val args=continuation?.let{data->data.keys().asSequence().filter{it in setOf("continue","gsroffset","iicontinue")}.joinToString(""){k->"&"+k+"="+enc(data.getString(k))}}.orEmpty();val obj=JSONObject(get(url+args));if(obj.has("error"))throw IOException("Ошибка API Wikimedia")
+  val url="https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6&gsrlimit=25&gsrsearch="+enc(query)+"&prop=imageinfo%7Cpageimages&iiprop=url%7Cmime%7Cextmetadata%7Cthumbmime&iiurlwidth=250&piprop=thumbnail%7Cname&pilicense=free&pithumbsize=250&pilimit=25&format=json&formatversion=2"
+  val continuation=cursor?.let{JSONObject(it)};val args=continuation?.let{data->data.keys().asSequence().filter{it in setOf("continue","gsroffset","iicontinue","picontinue")}.joinToString(""){k->"&"+k+"="+enc(data.getString(k))}}.orEmpty();val obj=JSONObject(get(url+args));if(obj.has("error"))throw IOException("Ошибка API Wikimedia")
   return Page(parseCommons(obj),obj.optJSONObject("continue")?.toString())
+ }
+ /** Only thumbnails supplied by Commons for the exact file/page; never
+  * substitute a search result, a license badge, or an audio-format icon. */
+ internal fun commonsArtwork(page:JSONObject,info:JSONObject):String{
+  val generic=Regex("(?i)(?:^|[^a-z0-9])(fileicon|audioicon|ogg|sound-icon|audio-icon|speaker|loudspeaker|placeholder|noimage|commons-logo|wikimedia-logo|cc-by|cc-zero|cc-sa|public-domain|pd-icon)(?:[^a-z0-9]|$)")
+  fun bitmap(raw:String,label:String=""):String{
+   if(raw.isBlank()||raw.length>4096||generic.containsMatchIn(label))return ""
+   val u=raw.toHttpUrlOrNull()?:return ""
+   if(!u.isHttps||u.host!="upload.wikimedia.org"||u.port!=443||u.username.isNotEmpty()||u.password.isNotEmpty()||u.fragment!=null||u.query!=null)return ""
+   if(!u.encodedPath.startsWith("/wikipedia/commons/"))return ""
+   val name=u.pathSegments.lastOrNull().orEmpty()
+   if(generic.containsMatchIn(name)||name.substringAfterLast('.',"").lowercase(Locale.ROOT) !in setOf("jpg","jpeg","png","webp","gif","avif"))return ""
+   return u.toString()
+  }
+  val image=page.optJSONObject("thumbnail")
+  val pageImage=page.str("pageimage")
+  if(image!=null&&pageImage.isNotBlank()&&image.optInt("width")>0&&image.optInt("height")>0){
+   val art=bitmap(image.str("source"),pageImage)
+   if(art.isNotBlank())return art
+  }
+  val mime=info.str("thumbmime").lowercase(Locale.ROOT)
+  return if(mime in setOf("image/jpeg","image/png","image/webp","image/gif","image/avif")&&info.optInt("thumbwidth")>0&&info.optInt("thumbheight")>0)bitmap(info.str("thumburl")) else ""
  }
  internal fun parseCommons(obj:JSONObject):List<Track>{
   val arr=obj.optJSONObject("query")?.optJSONArray("pages")?:JSONArray()
@@ -249,7 +271,7 @@ object Catalog{
    val title=page.str("title").removePrefix("File:").substringBeforeLast('.').replace('_',' ')
    val artist=android.text.Html.fromHtml(field("Artist"),android.text.Html.FROM_HTML_MODE_LEGACY).toString().trim().take(200)
    val link=info.str("descriptionurl").takeIf{Rules.https(it)}?:return@mapNotNull null
-   Track("commons:$id",title,artist,uri,"Wikimedia Commons",license=license,sourcePage=link,licenseUrl=field("LicenseUrl"))
+   Track("commons:$id",title,artist,uri,"Wikimedia Commons",artwork=commonsArtwork(page,info),license=license,sourcePage=link,licenseUrl=field("LicenseUrl"))
   }.distinctBy{it.id}
  }
  private fun jamendo(key:String,q:String,mode:String,cursor:String?):Page{
