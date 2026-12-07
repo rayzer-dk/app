@@ -28,6 +28,35 @@ class UkrToneArtworkTest {
   assertEquals("https://ukrtone.com/uploads/posts/other.webp",rows[1].artwork)
   assertTrue(rows.all{it.uri.isBlank()&&!Rules.canSave(it)})
  }
+ @Test fun detailPageArtworkDoesNotRequirePlaybackOrDownloadGrant(){
+  val url="https://ukrtone.com/123-song.html"
+  val track=Track("ukrtone:/123-song.html","Song","Artist","","UKRtone",sourcePage=url)
+  val html="""<html><head><meta property="og:title" content="Artist - Song"><meta property="og:image" content="https://ukrtone.com/uploads/posts/song.jpg"></head><body><article><h1>Artist - Song</h1><p>Release information</p></article></body></html>"""
+  assertEquals("https://ukrtone.com/uploads/posts/song.jpg",UkrToneCatalog.artworkFromPage(track,html,url))
+  assertNull(UkrToneCatalog.resolvePage(track,html,url))
+  assertEquals("",UkrToneCatalog.artworkFromPage(track,html.replace("Artist - Song","Other - Recording"),url))
+  assertEquals("",UkrToneCatalog.artworkFromPage(track,html,"https://ukrtone.com/999-other.html"))
+ }
+ @Test fun artworkCacheDoesNotErasePlaybackOrFavoriteState(){
+  val c=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+  val db=Library.of(c)
+  val dao=db.dao()
+  val id="ukrtone:artwork-test-"+java.util.UUID.randomUUID()
+  val t=Track(id,"Song","Artist","","UKRtone",sourcePage="https://ukrtone.com/123-song.html")
+  val cover="https://ukrtone.com/uploads/posts/song.jpg"
+  val resolved=t.copy(uri="https://dlapi.ukrtone.com/song.mp3",favorite=true)
+  try{
+   dao.put(resolved)
+   dao.rememberArtwork(t,cover)
+   val saved=requireNotNull(dao.track(id))
+   assertEquals(resolved.uri,saved.uri)
+   assertTrue(saved.favorite)
+   assertEquals(cover,saved.artwork)
+   dao.remember(resolved)
+   assertEquals(cover,dao.track(id)?.artwork)
+   assertEquals(cover,t.withLibraryState(saved).artwork)
+  }finally{db.openHelper.writableDatabase.execSQL("DELETE FROM tracks WHERE id=?",arrayOf(id))}
+ }
  @Test fun placeholdersUnrelatedAndForeignImagesAreRejected(){
   val html=card(123,"Artist","Song","""<img class="track-cover" alt="Different - Recording" src="/uploads/posts/wrong.jpg"><img src="/images/logo.png"><img src="https://unknown.example/cover.jpg">""")+
    card(456,"Other","Second","""<img class="track-cover" src="/uploads/posts/other.jpg">""")
