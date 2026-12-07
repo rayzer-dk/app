@@ -146,7 +146,7 @@ public sealed class MainWindow:Window
                queue.All(t=>saved.Sources.Contains(t.Source)))
                 queuePages=new QueuePageState(saved.Source,saved.Query??"",saved.Sources.Distinct().ToArray(),saved.Page,saved.Ended);
         }
-        Title="Sonora v0.2.9";Width=mainWidth;Height=mainHeight;MinWidth=440;MaxWidth=650;MinHeight=390;
+        Title="Sonora v0.3.0";Width=mainWidth;Height=mainHeight;MinWidth=440;MaxWidth=650;MinHeight=390;
         WindowStartupLocation=WindowStartupLocation.CenterScreen;WindowStyle=WindowStyle.None;
         WindowChrome.SetWindowChrome(this,new WindowChrome{CaptionHeight=0,ResizeBorderThickness=new Thickness(6),CornerRadius=new CornerRadius(12),GlassFrameThickness=new Thickness(0)});
         UseLayoutRounding=true;SnapsToDevicePixels=true;Topmost=library.MainTopmost;
@@ -257,7 +257,7 @@ public sealed class MainWindow:Window
         g.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star)});g.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});
         var brand=Horizontal();var logo=new Border{Width=22,Height=22,CornerRadius=new CornerRadius(6),Background=B("Accent"),Child=new LucideGlyph{Icon="music",Width=15,Height=15,Foreground=B("AccentInk"),HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center}};
         brand.Children.Add(logo);var text=Label(compact?"Sonora":"Sonora",compact?13:15,false,true);text.Margin=new Thickness(6,0,0,0);brand.Children.Add(text);
-        if(!compact){var version=Label("v0.2.9",11,true);version.Margin=new Thickness(7,1,0,0);brand.Children.Add(version);}
+        if(!compact){var version=Label("v0.3.0",11,true);version.Margin=new Thickness(7,1,0,0);brand.Children.Add(version);}
 
         Add(g,brand,0);
         var buttons=Horizontal();
@@ -1262,7 +1262,7 @@ public sealed class MainWindow:Window
     }
     private void ImportFiles()
     {
-        var d=new Microsoft.Win32.OpenFileDialog{Multiselect=true,Filter="Музыка|*.mp3;*.flac;*.ogg;*.opus;*.wav;*.m4a;*.aac;*.wma;*.mp4;*.aiff;*.aif;*.ape;*.alac;*.wv;*.mka;*.m4b|Все файлы|*.*"};
+        var d=new Microsoft.Win32.OpenFileDialog{Multiselect=true,Filter=LocalMusic.FileFilter};
         if(d.ShowDialog(this)==true)_=ImportLocal(d.FileNames,false);
     }
     private void ImportFolder()
@@ -1425,6 +1425,13 @@ public sealed class MainWindow:Window
         settingsWindow=w;w.Closed+=(_,_)=>{if(settingsWindow==w)settingsWindow=null;};PositionSettings();
         var s=new StackPanel{Margin=new Thickness(10)};
         s.Children.Add(SourceSettings());
+        s.Children.Add(Btn("Ассоциации файлов Windows",()=>{
+            try{System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("ms-settings:defaultapps"){UseShellExecute=true});}
+            catch(Exception e)when(e is System.ComponentModel.Win32Exception or InvalidOperationException){SetStatus("Не удалось открыть настройки Windows: "+SafeError(e));}
+        }));
+        var formatInfo=Label("Аудиофайлы iPhone и диктофона, Lossless, DSD и многоканальные записи. Bluetooth-кодек выбирают Windows, драйвер и наушники.",11,true);
+        formatInfo.TextWrapping=TextWrapping.Wrap;s.Children.Add(formatInfo);
+
         s.Children.Add(Label("Устройство вывода",15,false,true));
         var devices=new List<(string Id,string Name)>{("","По умолчанию Windows")};devices.AddRange(audio.Devices());
         var output=new ComboBox{ItemsSource=devices.Select(x=>x.Name).ToList(),SelectedIndex=Math.Max(0,devices.FindIndex(x=>x.Id==library.OutputDevice)),Margin=new Thickness(0,6,0,12)};s.Children.Add(output);
