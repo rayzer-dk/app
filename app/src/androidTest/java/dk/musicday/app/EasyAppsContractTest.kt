@@ -71,6 +71,15 @@ class EasyAppsContractTest {
   }
   assertTrue(runCatching{EasyAppsCatalog.decodeResponse(sample,"audio/mpeg","ru")}.exceptionOrNull() is java.io.IOException)
  }
+ @Test fun artworkSupportsUkrainianCoverFieldsAndSafeHttpsVariants(){
+  val row=EasyAppsCatalog.decode(sample.replace("\"image\":\"https://static.hitmcdn.com/covers/test.jpg\"","\"image\":\"\",\"cover\":{\"url\":\"/apps/z3/uk/covers/123\"}"),"uk").single()
+  assertEquals("https://labs.easyapps.kz/apps/z3/uk/covers/123",row.artwork)
+  assertEquals("https://static.hitmcdn.com/covers/test.jpg",EasyAppsCatalog.image("http://static.hitmcdn.com/covers/test.jpg","uk"))
+  assertEquals("https://static.hitmcdn.com/cover/123",EasyAppsCatalog.image("//static.hitmcdn.com/cover/123","uk"))
+  assertEquals("",EasyAppsCatalog.image("https://labs.easyapps.kz/apps/z3/uk/stream.php?u=fixture","uk"))
+  assertEquals("",EasyAppsCatalog.image("https://example.org/covers/test.jpg","uk"))
+  assertTrue(Rules.canSave(row));assertTrue(Rules.playable(row))
+ }
  @Test fun languageRoutesAndPagination(){
   assertEquals("/apps/z3/data/popular",EasyAppsCatalog.requestUrl("ru","all",2,"").encodedPath)
   assertEquals("2",EasyAppsCatalog.requestUrl("ru","all",2,"").queryParameter("page"))
