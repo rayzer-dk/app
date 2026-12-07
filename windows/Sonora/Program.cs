@@ -92,6 +92,22 @@ internal static class SelfTest
 
 
             Check(Artwork.Allowed("https://z3.fm/images/cover.jpg").Length>0&&Artwork.Allowed("https://example.com/cover.jpg")==""&&Artwork.Allowed("https://z3.fm/images/cover.jpg?key=secret")=="","Artwork URL allowlist");
+            foreach(var (json,expected) in new[]{
+                ("""{"image":"https://static.hitmcdn.com/covers/test.jpg"}""","https://static.hitmcdn.com/covers/test.jpg"),
+                ("""{"cover":{"large":"//static.hitmcdn.com/covers/123"}}""","https://static.hitmcdn.com/covers/123"),
+                ("""{"image":"","cover_url":"images/test.webp"}""","https://labs.easyapps.kz/apps/z3/uk/images/test.webp"),
+                ("""{"thumbnail":{"url":"/apps/z3/uk/covers/test.png?w=300&h=300"}}""","https://labs.easyapps.kz/apps/z3/uk/covers/test.png?w=300&h=300"),
+                ("""{"artwork":"https://eu.hitmotop.com/covers/test.jpg"}""","https://eu.hitmotop.com/covers/test.jpg"),
+                ("""{"image":"https://labs.easyapps.kz/apps/z3/uk/stream.php?u=sample"}""",""),
+                ("""{"image":"https://eu.hitmotop.com/get/music/sample.mp3"}""",""),
+                ("""{"image":"https://static.hitmcdn.com.evil.example/test.jpg"}""",""),
+                ("""{"image":"https://static.hitmcdn.com/covers/test.jpg?token=sample"}""",""),
+                ("""{"image":"http://static.hitmcdn.com/covers/test.jpg"}""","")}){
+                using var coverFixture=System.Text.Json.JsonDocument.Parse(json);
+                Check(Providers.EasyAppsArtwork(coverFixture.RootElement,true)==expected,"Easy Apps UA cover normalization: "+expected);
+            }
+            Check(Providers.SourceLinks.Length==Providers.Names.Length&&Providers.SourceLinks.Concat(Providers.ExternalLinks).All(x=>new Uri(x.Address).Scheme=="https"),"Source settings HTTPS links");
+
             var uk=Providers.Parse("UKRtone","""<main><div><a href="/123-example/"><span>Test artist</span><span>Test song</span></a><span>3:21</span></div></main>""",new Uri("https://ukrtone.com/ukrainska-muzyka/"));
             Check(uk.Count==1&&uk[0].Artist=="Test artist","UKRtone fixture");
             foreach(var (source,page,cover) in new[]{
@@ -260,7 +276,7 @@ internal static class SelfTest
             window.TestQueuePagination();perf.Add("PASS: automatic queue paging 50→51, 100→101, 150→151; duplicate filtering, empty pages, original search context, mini mode, single-flight and bounded retry");
             benchClock.Restart();window.SmokeTestViews();benchClock.Stop();perfProcess.Refresh();
             perf.Add($"UI smoke scenarios: {benchClock.Elapsed.TotalMilliseconds:F1} ms; combined constructor+UI CPU {(perfProcess.TotalProcessorTime-cpuStart).TotalMilliseconds:F1} ms; process working set {perfProcess.WorkingSet64/1048576.0:F1} MiB; peak working set {perfProcess.PeakWorkingSet64/1048576.0:F1} MiB");
-            File.WriteAllText(report,"PASS: grant separation, MP3 signature, Z3/UKRtone parsing, LibVLC local WAV playback, equalizer, main/mini window and themes, safe radio, HTTP range seeking, artwork URL validation, missing-track skip, offline fallback, all-unavailable stop interrupted-stream detection, Muzportal catalog, local M3U/M3U8 import/export, Lucide vectors, compact row templates and recursive local audio import and same-user Explorer IPC, ID3 Unicode round-trip, preservation, embedded offline artwork, PCM FFT and actual two-player overlap with local WAV."+Environment.NewLine+string.Join(Environment.NewLine,perf)+Environment.NewLine);
+            File.WriteAllText(report,"PASS: Easy Apps cover variants and source settings, grant separation, MP3 signature, Z3/UKRtone parsing, LibVLC local WAV playback, equalizer, main/mini window and themes, safe radio, HTTP range seeking, artwork URL validation, missing-track skip, offline fallback, all-unavailable stop interrupted-stream detection, Muzportal catalog, local M3U/M3U8 import/export, Lucide vectors, compact row templates and recursive local audio import and same-user Explorer IPC, ID3 Unicode round-trip, preservation, embedded offline artwork, PCM FFT and actual two-player overlap with local WAV."+Environment.NewLine+string.Join(Environment.NewLine,perf)+Environment.NewLine);
             return 0;
         }
         catch(Exception e){File.WriteAllText(report,"FAIL: "+e.GetType().Name+" "+e.Message);return 1;}
