@@ -1220,6 +1220,13 @@ class MainActivity:AppCompatActivity(){
    setOnCheckedChangeListener{_,value->prefs.edit().putBoolean("replay_gain",value).apply()}
   }
   wide(c,replayGain,4)
+  val commonsBoost=com.google.android.material.materialswitch.MaterialSwitch(theme()).apply{
+   text="Усиление тихих записей Wikimedia";setTextColor(fg);setPadding(dp(8),dp(6),dp(8),dp(6))
+   isChecked=prefs.getBoolean("commons_quiet_boost",true)
+   setOnCheckedChangeListener{_,value->prefs.edit().putBoolean("commons_quiet_boost",value).apply()}
+  }
+  wide(c,commonsBoost,4)
+  wide(c,label("Однократная коррекция тихой записи с ограничением пиков. Другие источники не меняются.",12,muted),4)
   wide(c,label("Коррекция между песнями без постоянного изменения громкости. Для новых треков без метаданных выполняется однократная оценка.",12,muted),4)
   val resume=com.google.android.material.materialswitch.MaterialSwitch(theme()).apply{
    text="Продолжать с последнего места"
