@@ -22,10 +22,11 @@ public sealed class Library
     public Dictionary<string,List<Track>> Playlists {get;set;} = new();
     public int Volume {get;set;} = 75;
     public int ParallelDownloads {get;set;}=2;
-    public int CrossfadeMs {get;set;}=1800;
-    public int FadeInMs {get;set;}=350;
+    public int CrossfadeMs {get;set;}=0;
+    public int FadeInMs {get;set;}=0;
     public bool SeamlessLocal {get;set;}=true;
-    public int FadeOutMs {get;set;}=500;
+    public int FadeOutMs {get;set;}=0;
+    public int LoudnessRevision {get;set;}
     public bool MainSpectrum {get;set;}=true;
     public bool MiniSpectrum {get;set;}=true;
     public bool Light {get;set;}
@@ -59,13 +60,22 @@ public sealed class Library
     private static string FilePath => Path.Combine(DataFolder,"library.json");
     public static Library Load()
     {
-        if(!File.Exists(FilePath)) return new();
+        if(!File.Exists(FilePath)) return new Library{LoudnessRevision=1};
         try { var result=JsonSerializer.Deserialize<Library>(File.ReadAllText(FilePath)) ?? new();
             // Old releases enabled topmost implicitly; turn it off once on upgrade.
             if(result.MiniLayoutRevision<1){result.MiniTopmost=false;result.MainTopmost=false;result.MiniLayoutRevision=1;}
-            return result; }
+            result.MigrateLoudness();return result; }
         catch(JsonException) { return new(); }
         catch(IOException) { return new(); }
+    }
+    internal void MigrateLoudness()
+    {
+        if(LoudnessRevision>=1)return;
+        // Only migrate the old unmodified factory combination. Keep any
+        // independently customized fade/crossfade preferences.
+        if(CrossfadeMs==1800&&FadeInMs==350&&FadeOutMs==500)
+            CrossfadeMs=FadeInMs=FadeOutMs=0;
+        LoudnessRevision=1;
     }
     private readonly object saveGate=new();
     private Task saveTail=Task.CompletedTask;
