@@ -41,7 +41,7 @@ class MusicLoudnessAudioProcessorTest {
     @Test fun levelsPcmWithoutLosingFramesAndBypassesOrResetsImmediately() {
         val processor = MusicLoudnessAudioProcessor()
         val rate = 8_000
-        val samples = rate * 2
+        val samples = rate * 2 * 12
         val format = AudioFormat(rate, 2, C.ENCODING_PCM_16BIT)
         assertEquals(format, processor.configure(format))
         processor.flush()
@@ -55,19 +55,22 @@ class MusicLoudnessAudioProcessorTest {
                 flip()
             }
 
-        val input = audio(rate)
-        processor.setAdaptive(enabled = true, startNewTrack = true)
+        val input = audio(rate * 12)
+        processor.setAdaptive(enabled = true, startNewTrack = true, trackId = "test-loud")
         processor.queueInput(input)
         val output = processor.output
         assertEquals(0, input.remaining())
         assertEquals(samples * Short.SIZE_BYTES, output.remaining())
         assertEquals(16_000, output.short.toInt())
         assertEquals(-16_000, output.short.toInt())
-        assertTrue(output.getShort(output.limit() - 4).toInt() in 4_600..4_660)
-        assertTrue(output.getShort(output.limit() - 2).toInt() in -4_660..-4_600)
+        assertTrue(output.getShort(output.limit() - 4).toInt() in 6_360..6_380)
+        assertTrue(output.getShort(output.limit() - 2).toInt() in -6_380..-6_360)
         output.position(output.limit())
 
-        processor.setAdaptive(enabled = true, startNewTrack = true)
+        processor.setAdaptive(enabled = true, startNewTrack = true, trackId = "test-loud")
+        processor.queueInput(audio(1))
+        assertTrue(processor.output.short.toInt() in 6_360..6_380)
+        processor.setAdaptive(enabled = true, startNewTrack = true, trackId = "test-next")
         processor.queueInput(audio(1))
         assertEquals(16_000, processor.output.short.toInt())
 
