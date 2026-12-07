@@ -11,6 +11,7 @@ dependencies {
  implementation("com.google.android.material:material:1.13.0")
  implementation("androidx.recyclerview:recyclerview:1.4.0")
  implementation("androidx.media3:media3-exoplayer:1.6.1")
+ implementation("org.jellyfin.media3:media3-ffmpeg-decoder:1.6.1+1")
  implementation("androidx.media3:media3-exoplayer-hls:1.6.1")
  implementation("androidx.media3:media3-exoplayer-midi:1.6.1")
  implementation("androidx.media3:media3-exoplayer-dash:1.6.1")
