@@ -30,6 +30,16 @@ internal static class LiveTest
                     results.Add(source+" catalog artwork URLs "+rows.Count(t=>!string.IsNullOrWhiteSpace(t.ArtworkUrl))+"/"+rows.Count);
                 }
                 catch(Exception e){results.Add(source+" catalog FAIL "+Describe(e));failed=true;File.WriteAllLines(report,results);continue;}
+                if(source!=Radio.Source){
+                    try{
+                        using var nextPageLimit=new CancellationTokenSource(TimeSpan.FromSeconds(65));
+                        var nextPage=await providers.Catalog(source,"",2,nextPageLimit.Token,refresh:true);
+                        var ids=rows.Select(t=>t.Id).ToHashSet();
+                        var newCount=nextPage.Count(t=>ids.Add(t.Id));
+                        results.Add(source+" pagination "+(newCount>0?"PASS":"UNVERIFIED")+" (page 1: "+rows.Count+", page 2: "+nextPage.Count+", new tracks: "+newCount+")");
+                        if(newCount==0&&rows.Count>=50)failed=true;
+                    }catch(Exception e){results.Add(source+" pagination FAIL "+Describe(e));failed=true;}
+                }
                 bool played=false,saved=false;
                 foreach(var track in rows.Take(3))
                 {
