@@ -114,7 +114,7 @@ class MainActivity:AppCompatActivity(){
  private var pendingExternal:Pair<List<Uri>,Int>?=null
  private fun acceptExternal(i:Intent?){
   val incoming=ExternalAudio.incoming(i)
-  if(incoming.isNotEmpty()){pendingExternal=incoming to (i?.flags?:0);i?.action=null;i?.data=null;i?.clipData=null;i?.removeExtra(Intent.EXTRA_STREAM)}
+  if(incoming.isNotEmpty())pendingExternal=incoming to (i?.flags?:0)
  }
  private fun openExternal(){
   val p=controller?:return
@@ -127,7 +127,7 @@ class MainActivity:AppCompatActivity(){
     require(Downloads.verifyAudio(this,uri)||LocalAudioFormats.recognized(this,uri,name)){"Аудиофайл не распознан"}
     val stable=ExternalAudio.retain(this,uri,flags)
     val row=localTrack(stable,name);dao.remember(row);row
-   }.getOrNull()}.distinctBy{it.id}
+   }.onFailure{android.util.Log.w("SonoraExternal","Audio import failed: "+it.javaClass.simpleName)}.getOrNull()}.distinctBy{it.id}
    ui.post{
     if(isDestroyed||!visible||controller!==p||request!=alternativeRequest)return@post
     if(rows.isEmpty()){toast("Не удалось открыть аудиофайл");return@post}
@@ -218,7 +218,7 @@ class MainActivity:AppCompatActivity(){
  private fun download(t:Track){
   io.execute{val result=runCatching{Downloads.enqueue(this,if(t.source=="Audius")Catalog.refreshAudiusDownload(this,t) else t,prefs.getBoolean("wifi_download",false))};ui.post{if(!isDestroyed)toast(if(result.isSuccess)"Загрузка добавлена в шторку" else "Ошибка загрузки: ${result.exceptionOrNull()?.message}")}}
  }
- override fun onCreate(state:Bundle?){super.onCreate(state);tab=state?.getString("tab")?: "music";collection=state?.getString("collection")?:"favorites";category=state?.getString("category")?:"all";if(category in setOf("ru","uk")){if(!prefs.contains("content_language"))prefs.edit().putString("content_language",category).apply();category="all"};query=state?.getString("query").orEmpty();artistFilter=state?.getString("artistFilter");val migrated=prefs.getBoolean("zk_primary_v1",false);provider=ZkSourceSelection.initial(prefs.getString("provider",null),migrated);if(!migrated)prefs.edit().putString("provider",provider).putBoolean("zk_primary_v1",true).apply();readMediaSearch(intent);if(state==null)acceptExternal(intent);render()}
+ override fun onCreate(state:Bundle?){super.onCreate(state);tab=state?.getString("tab")?: "music";collection=state?.getString("collection")?:"favorites";category=state?.getString("category")?:"all";if(category in setOf("ru","uk")){if(!prefs.contains("content_language"))prefs.edit().putString("content_language",category).apply();category="all"};query=state?.getString("query").orEmpty();artistFilter=state?.getString("artistFilter");val migrated=prefs.getBoolean("zk_primary_v1",false);provider=ZkSourceSelection.initial(prefs.getString("provider",null),migrated);if(!migrated)prefs.edit().putString("provider",provider).putBoolean("zk_primary_v1",true).apply();readMediaSearch(intent);if(state==null)acceptExternal(intent);if(pendingExternal!=null){tab="library";collection="local";query="";artistFilter=null};render()}
  override fun onNewIntent(intent:Intent){super.onNewIntent(intent);setIntent(intent);if(readMediaSearch(intent))render();acceptExternal(intent);openExternal()}
  private fun readMediaSearch(i:Intent?):Boolean{
   if(i?.action!="android.media.action.MEDIA_PLAY_FROM_SEARCH")return false
