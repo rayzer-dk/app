@@ -28,7 +28,23 @@ internal static class Artwork
     internal static string Allowed(string? address)
     {
         if(string.IsNullOrWhiteSpace(address)||address.Length>2048||!Uri.TryCreate(address,UriKind.Absolute,out var u))return "";
-        if(u.Scheme!="https"||u.Port!=443||u.UserInfo.Length!=0||u.Fragment.Length!=0||u.Query.Length!=0)return "";
+        if(u.Scheme!="https"||u.Port!=443||u.UserInfo.Length!=0||u.Fragment.Length!=0)return "";
+        // Easy Apps publishes relative and extensionless cover CDN links.
+        // Permit known image paths only; never request audio or stream handlers.
+        if(u.Host is "static.hitmcdn.com" or "hitmcdn.com" or "labs.easyapps.kz" or "eu.hitmotop.com"){
+            var path=u.AbsolutePath;
+            var extension=Path.GetExtension(path).ToLowerInvariant();
+            if(u.Host=="labs.easyapps.kz"&&!path.StartsWith("/apps/z3/",StringComparison.Ordinal))return "";
+            if(path=="/"||path.Contains("/get/music/",StringComparison.OrdinalIgnoreCase)||path.Contains("/stream",StringComparison.OrdinalIgnoreCase))return "";
+            if(extension is not ("" or ".jpg" or ".jpeg" or ".png" or ".webp"))return "";
+            if(extension==""&&!path.Split('/').Any(p=>p is "images" or "image" or "covers" or "cover" or "img" or "artwork")&&u.Host is not ("static.hitmcdn.com" or "hitmcdn.com"))return "";
+            // Resize/cache parameters only, not arbitrary opaque URL parameters.
+            if(u.Query.Length>0&&!u.Query.TrimStart('?').Split('&').All(p=>{
+                var kv=p.Split('=',2);return kv.Length==2&&(kv[0] is "w" or "h" or "width" or "height" or "size" or "v" or "t")&&kv[1].Length<=20&&kv[1].All(char.IsAsciiDigit);
+            }))return "";
+            return u.AbsoluteUri;
+        }
+        if(u.Query.Length!=0)return "";
         if(u.Host is not ("z3.fm" or "m.z3.fm" or "www.z3.fm" or "zaycev.net" or "www.zaycev.net" or "ru.zaycev.net" or "ukrtone.com" or "www.ukrtone.com" or "static.hitmcdn.com" or "hitmcdn.com" or "labs.easyapps.kz" or "muzportal.net" or "cdnimg.zaycev.net"))return "";
         return Path.GetExtension(u.AbsolutePath).ToLowerInvariant() is ".jpg" or ".jpeg" or ".png" or ".webp"?u.AbsoluteUri:"";
     }
