@@ -40,13 +40,14 @@ public sealed class Playback : IDisposable
         internal HttpResponseMessage? Response;
         internal CancellationTokenSource? Active;
         internal double Gain=1;
+        internal int LastRequestedVolume=-1;
         internal Slot(LibVLC vlc){Player=new MediaPlayer(vlc);}
         internal void Stop()
         {
             Active?.Cancel();Response?.Dispose();
             if(Media!=null)Player.Stop();
             Media?.Dispose();Media=null;StreamInput?.Dispose();StreamInput=null;Input?.Dispose();Input=null;
-            Response=null;Active?.Dispose();Active=null;
+            Response=null;Active?.Dispose();Active=null;LastRequestedVolume=-1;
         }
         public void Dispose(){Stop();Player.Dispose();}
     }
@@ -84,8 +85,9 @@ public sealed class Playback : IDisposable
         }
     }
     internal static int OutputVolume(int master,double envelope)=>(int)Math.Round(Math.Clamp(master,0,100)*Math.Clamp(envelope,0,1));
-    private void ApplyGain(Slot slot){var target=OutputVolume(volume,slot.Gain);if(slot.Player.Volume!=target)slot.Player.Volume=target;}
+    private void ApplyGain(Slot slot,bool force=false){var target=OutputVolume(volume,slot.Gain);if(force||slot.LastRequestedVolume!=target){slot.Player.Volume=target;slot.LastRequestedVolume=target;}}
     internal double CurrentEnvelope{get{lock(mixLock)return selected.Gain;}}
+    internal int CurrentRequestedVolume{get{lock(mixLock)return selected.LastRequestedVolume;}}
     public void SetVolume(int value)
     {
         lock(mixLock){var target=Math.Clamp(value,0,100);if(volume==target)return;volume=target;ApplyGain(first);if(second!=null)ApplyGain(second);}
@@ -135,7 +137,7 @@ public sealed class Playback : IDisposable
         {
             ct.ThrowIfCancellationRequested();
             var state=slot.Player.State;
-            if(state==VLCState.Playing&&slot.Player.Time>=0)return;
+            if(state==VLCState.Playing&&slot.Player.Time>=0){lock(mixLock)ApplyGain(slot,force:true);return;}
             if(state is VLCState.Error or VLCState.Ended)throw new IOException("Аудиопоток недоступен");
             await Task.Delay(35,ct).ConfigureAwait(false);
         }
@@ -191,7 +193,7 @@ public sealed class Playback : IDisposable
         var slot=selected;
         if(slot.Player.State!=VLCState.Paused)return;
         var duration=Math.Clamp(FadeInMilliseconds,0,3000);
-        Gains(slot,duration>0?0:1);slot.Player.Play();
+        Gains(slot,duration>0?0:1);slot.Player.Play();lock(mixLock)ApplyGain(slot,force:true);
         await Fade(slot,1,duration,ct).ConfigureAwait(false);
     }
     internal async Task StopSmooth(CancellationToken ct)
@@ -240,7 +242,7 @@ public sealed class Playback : IDisposable
             if(!overlap&&!automatic&&!recovering&&old.Player.IsPlaying)await Fade(old,0,Math.Clamp(FadeOutMilliseconds,0,3000),ct).ConfigureAwait(false);
             var fadeIn=gapless||automatic||recovering?0:Math.Clamp(FadeInMilliseconds,0,3000);
             if(primed){
-                Gains(next,1);ct.ThrowIfCancellationRequested();next.Player.Play();
+                Gains(next,1);ct.ThrowIfCancellationRequested();next.Player.Play();lock(mixLock)ApplyGain(next,force:true);
                 var wait=Stopwatch.StartNew();
                 while(next.Player.State!=VLCState.Playing&&wait.ElapsedMilliseconds<1000){ct.ThrowIfCancellationRequested();await Task.Delay(15,ct).ConfigureAwait(false);}
                 if(next.Player.State!=VLCState.Playing){next.Stop();await Open(next,track,providers,ct).ConfigureAwait(false);}
