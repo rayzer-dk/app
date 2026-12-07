@@ -247,13 +247,14 @@ class PlaybackService:MediaLibraryService(){
  private fun updateFadeSchedule(){
   handler.removeCallbacks(fadeTick)
   if(destroyed||!::player.isInitialized)return
-  val enabled=uiPrefs.getBoolean("track_fade",true)
+  val fadeIn=uiPrefs.getBoolean("track_fade_in",uiPrefs.getBoolean("track_fade",false))
+  val fadeOut=uiPrefs.getBoolean("track_fade_out",uiPrefs.getBoolean("track_fade",false))
   val radio=player.currentMediaItem?.mediaId?.startsWith("radio:")==true
   val position=player.currentPosition.coerceAtLeast(0L)
   val duration=player.duration
-  val target=(replayGainScale*TrackFade.gain(position,duration,enabled,radio)).coerceIn(0f,1f)
+  val target=(replayGainScale*TrackFade.gain(position,duration,fadeIn,fadeOut,radio)).coerceIn(0f,1f)
   if(kotlin.math.abs(player.volume-target)>0.001f)player.volume=target
-  if(enabled&&!radio&&player.isPlaying){
+  if((fadeIn||fadeOut)&&!radio&&player.isPlaying){
    val delay=if(duration<2000L)500L else if(position<700L||duration-position<1400L)40L else minOf(500L,(duration-position-1250L).coerceAtLeast(40L))
    handler.postDelayed(fadeTick,delay)
   }
@@ -261,7 +262,7 @@ class PlaybackService:MediaLibraryService(){
  private val uiPrefs by lazy{getSharedPreferences("ui",MODE_PRIVATE)}
  private val replayGainListener=SharedPreferences.OnSharedPreferenceChangeListener{_,key->
   if(key=="replay_gain"||key==null)updateReplayGain()
-  else if(key=="track_fade")updateFadeSchedule()
+  else if(key in setOf("track_fade","track_fade_in","track_fade_out"))updateFadeSchedule()
   else if(key=="resume_playback"){
    if(!uiPrefs.getBoolean("resume_playback",true)){handler.removeCallbacks(saveTick);lastResumeState=null;resumePrefs.edit().remove("queue").remove("last_id").remove("catalog_scope").remove("index").remove("position").apply()}
    else scheduleResumeSave()
@@ -295,7 +296,7 @@ class PlaybackService:MediaLibraryService(){
   val taggedScale=if(enabled&&local)ReplayGain.taggedVolume(tags) else null
   val isSong=item!=null&&!item.mediaId.startsWith("radio:")&&
    (local||scheme=="https"||scheme=="http")
-  musicLoudness.setAdaptive(enabled&&isSong&&taggedScale==null,startNewTrack)
+  musicLoudness.setAdaptive(enabled&&isSong&&taggedScale==null,startNewTrack,item?.mediaId)
   replayGainScale=taggedScale?:1f
   updateFadeSchedule()
  }
