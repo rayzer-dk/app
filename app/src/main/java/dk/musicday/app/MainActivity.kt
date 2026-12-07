@@ -1159,6 +1159,7 @@ class MainActivity:AppCompatActivity(){
    setOnCheckedChangeListener{_,value->prefs.edit().putBoolean("replay_gain",value).apply()}
   }
   wide(c,replayGain,4)
+  wide(c,label("Коррекция между песнями без постоянного изменения громкости. Для новых треков без метаданных выполняется однократная оценка.",12,muted),4)
   val resume=com.google.android.material.materialswitch.MaterialSwitch(theme()).apply{
    text="Продолжать с последнего места"
    setTextColor(fg);setPadding(dp(8),dp(6),dp(8),dp(6))
@@ -1166,13 +1167,14 @@ class MainActivity:AppCompatActivity(){
    setOnCheckedChangeListener{_,value->prefs.edit().putBoolean("resume_playback",value).apply()}
   }
   wide(c,resume,4)
-  val fade=com.google.android.material.materialswitch.MaterialSwitch(theme()).apply{
-   text="Плавные переходы между песнями"
-   setTextColor(fg);setPadding(dp(8),dp(6),dp(8),dp(6))
-   isChecked=prefs.getBoolean("track_fade",true)
-   setOnCheckedChangeListener{_,value->prefs.edit().putBoolean("track_fade",value).apply()}
+  for((key,title) in listOf("track_fade_in" to "Плавное начало песни","track_fade_out" to "Плавное затухание песни")){
+   val fade=com.google.android.material.materialswitch.MaterialSwitch(theme()).apply{
+    text=title;setTextColor(fg);setPadding(dp(8),dp(6),dp(8),dp(6))
+    isChecked=prefs.getBoolean(key,prefs.getBoolean("track_fade",false))
+    setOnCheckedChangeListener{_,value->prefs.edit().putBoolean(key,value).apply()}
+   }
+   wide(c,fade,4)
   }
-  wide(c,fade,4)
   choice(c,"Источники музыки",R.drawable.lucide_library){d.dismiss();sources()}
   choice(c,"Сайты музыкальных источников",R.drawable.lucide_external){d.dismiss();sourceWebsites()}
   choice(c,"Эквалайзер",R.drawable.lucide_settings){d.dismiss();equalizerDialog()}
