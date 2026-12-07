@@ -761,9 +761,10 @@ class MainActivity:AppCompatActivity(){
   var name=uri.lastPathSegment?.substringAfterLast('/').orEmpty().ifBlank{"Аудиофайл"}
   contentResolver.query(uri,arrayOf(OpenableColumns.DISPLAY_NAME),null,null,null)?.use{if(it.moveToFirst())name=it.getString(0)?:name}
   if(originalName!=null)name=LocalFolderCatalog.displayTitle(originalName)
+  val metadata=OfflineArtwork.read(this,uri)
   var artist="";val mr=MediaMetadataRetriever()
   try{mr.setDataSource(this,uri);name=mr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)?.takeIf{it.isNotBlank()}?:name;artist=mr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST).orEmpty()}catch(_:Exception){}finally{runCatching{mr.release()}}
-  return Track("local:"+uri.toString(),name,artist,uri.toString(),"Локальный файл",local=true)
+  return Track("local:"+uri.toString(),name,artist,uri.toString(),"Локальный файл",artwork=metadata.picture?.let(OfflineArtwork::jpeg)?.let{OfflineArtwork.localUri(this,it)}.orEmpty(),local=true,album=metadata.album)
  }
  private fun offerAlternative(p:Player){
   val id=p.currentMediaItem?.mediaId?:return
