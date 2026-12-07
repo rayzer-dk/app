@@ -51,6 +51,12 @@ data class Track(
  @Query("DELETE FROM playlists WHERE name=:name") fun deletePlaylist(name:String)
  @Query("UPDATE tracks SET artwork=:artwork WHERE id=:id AND artwork=:previous") fun updateArtwork(id:String,previous:String,artwork:String)
  @Query("UPDATE tracks SET lastPlayed=:now WHERE id=:id") fun played(id:String,now:Long)
+ @Transaction fun rememberArtwork(t:Track,artwork:String){
+  if(t.source!="UKRtone"||t.local||!Rules.https(artwork))return
+  val old=track(t.id)
+  if(old==null){remember(t.copy(artwork=artwork));return}
+  if(old.source==t.source&&old.sourcePage==t.sourcePage&&old.artwork.isBlank())updateArtwork(old.id,old.artwork,artwork)
+ }
  @Transaction fun remember(t:Track){
   val old=track(t.id);val merged=t.withLibraryState(old)
   if(merged!=old)put(merged)
@@ -98,7 +104,7 @@ internal fun LibraryDao.lookupTracks(ids:List<String>):Map<String,Track> =
  ids.distinct().chunked(400).flatMap{tracks(it)}.associateBy{it.id}
 
 internal fun Track.withLibraryState(old:Track?):Track =
- if(old==null)this else copy(favorite=old.favorite,local=old.local,lastPlayed=old.lastPlayed,savedAt=old.savedAt)
+ if(old==null)this else copy(favorite=old.favorite,local=old.local,lastPlayed=old.lastPlayed,savedAt=old.savedAt,artwork=artwork.ifBlank{if(source=="UKRtone"&&source==old.source&&sourcePage.isNotBlank()&&sourcePage==old.sourcePage)old.artwork else ""})
 
 @Database(entities=[Track::class,Playlist::class,Entry::class],version=5,exportSchema=false)
 abstract class Library:RoomDatabase(){
