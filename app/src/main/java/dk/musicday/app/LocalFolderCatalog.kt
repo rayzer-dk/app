@@ -15,7 +15,7 @@ internal object LocalFolderCatalog {
  private const val MAX_FILES=5_000
  private const val MAX_ROWS=20_000
  private const val MAX_DIRECTORIES=400
- private val extensions=setOf("mp3","mp2","flac","ogg","oga","opus","wav","m4a","m4b","aac","adts","mp4","webm","mka","amr","mid","midi")
+ private val extensions=setOf("mp3","mp2","flac","ogg","oga","opus","wav","m4a","m4b","aac","adts","mp4","webm","mka","amr","awb","3gp","3gpp","3g2","m4r","caf","aif","aiff","aifc","alac","ape","wma","wv","dsf","dff","ac3","ec3","eac3","dts","m4v","mid","midi")
  private val manifests=setOf("m3u","m3u8","pls","xspf","mpd","cue")
  private val projection=arrayOf(Document.COLUMN_DOCUMENT_ID,Document.COLUMN_DISPLAY_NAME,Document.COLUMN_MIME_TYPE,Document.COLUMN_FLAGS)
  fun canRead(context:Context,tree:Uri):Boolean=
