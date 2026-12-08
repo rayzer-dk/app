@@ -53,7 +53,7 @@ jobs:
           dotnet list windows/Sonora/Sonora.csproj package --vulnerable --include-transitive --no-restore 2>&1 | Tee-Object -FilePath $report -Append
           if ($LASTEXITCODE -ne 0) { throw 'Dependency advisory audit failed' }
           "Published native/managed audio libraries" | Add-Content $report
-          Get-ChildItem windows/publish -Recurse -File | Where-Object { $_.Name -in @('libvlc.dll','libvlccore.dll','LibVLCSharp.dll','TagLibSharp.dll','HtmlAgilityPack.dll') } | ForEach-Object {
+          Get-ChildItem windows/publish -Recurse -File | Where-Object { $_.Name -in @('libvlc.dll','libvlccore.dll','LibVLCSharp.dll','TagLibSharp.dll','HtmlAgilityPack.dll','Microsoft.Web.WebView2.Core.dll','Microsoft.Web.WebView2.Wpf.dll','WebView2Loader.dll') } | ForEach-Object {
             "$($_.FullName.Substring($pwd.Path.Length))  $($_.VersionInfo.FileVersion)  $($_.Length)" | Add-Content $report
           }
           $assets=Get-Content windows/Sonora/obj/project.assets.json -Raw | ConvertFrom-Json
@@ -93,6 +93,12 @@ jobs:
           if (-not $process.WaitForExit(60000)) { $process.Kill(); throw 'Self-test timed out' }
           Get-Content $report
           if ($process.ExitCode -ne 0) { throw 'Self-test failed' }
+      - name: Verify WebView2 SDK is present in published Windows build
+        shell: pwsh
+        run: |
+          foreach ($dll in @('Microsoft.Web.WebView2.Core.dll','Microsoft.Web.WebView2.Wpf.dll','WebView2Loader.dll')) {
+            if (-not (Get-ChildItem windows/publish -Recurse -Filter $dll)) { throw "WebView2 dependency missing: $dll" }
+          }
       - name: Package portable archive
         shell: pwsh
         run: |
@@ -207,6 +213,20 @@ jobs:
           path: |
             windows/codec-report.txt
             windows/codec-fixtures-report.txt
+      - name: Verify WebView2 runtime using an offline page
+        if: ${{ always() && !cancelled() && steps.native_selftest.outcome == 'success' }}
+        shell: pwsh
+        run: |
+          $report=Join-Path $pwd 'windows/webview-test.txt'
+          $p=Start-Process -FilePath "$pwd/windows/publish/Sonora.exe" -ArgumentList @('--webview-test', ('"' + $report + '"')) -PassThru
+          if (-not $p.WaitForExit(45000)) { $p.Kill(); throw 'WebView2 smoke-test timed out' }
+          Get-Content $report
+          if ($p.ExitCode -ne 0) { throw 'WebView2 runtime test failed' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Sonora_Windows_WebView_Report
+          path: windows/webview-test.txt
       - name: Live Windows provider acceptance checks
         if: ${{ always() && !cancelled() && steps.native_selftest.outcome == 'success' }}
         shell: pwsh
