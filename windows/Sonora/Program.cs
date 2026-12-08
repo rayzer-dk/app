@@ -110,10 +110,19 @@ internal static class SelfTest
                 ("""{"image":"https://eu.hitmotop.com/get/music/sample.mp3"}""",""),
                 ("""{"image":"https://static.hitmcdn.com.evil.example/test.jpg"}""",""),
                 ("""{"image":"https://static.hitmcdn.com/covers/test.jpg?token=sample"}""",""),
-                ("""{"image":"http://static.hitmcdn.com/covers/test.jpg"}""","")}){
+                ("""{"image":"http://static.hitmcdn.com/covers/test.jpg"}""","https://static.hitmcdn.com/covers/test.jpg"),
+                ("""{"image":"https://ukrtone.com/uploads/posts/fixture.jpg"}""","https://ukrtone.com/uploads/posts/fixture.jpg"),
+                ("""{"image":"http://ukrtone.com/uploads/posts/fixture.jpg"}""","https://ukrtone.com/uploads/posts/fixture.jpg"),
+                ("""{"image":"//www.ukrtone.com/images/fixture.webp"}""","https://www.ukrtone.com/images/fixture.webp"),
+                ("""{"image":"https://ukrtone.com.evil.example/images/fixture.jpg"}""",""),
+                ("""{"image":"http://ukrtone.com:8080/images/fixture.jpg"}""",""),
+                ("""{"image":"http://user@ukrtone.com/images/fixture.jpg"}""",""),
+                ("""{"image":"https://ukrtone.com/images/fixture.mp3"}""",""),
+                ("""{"image":"https://ukrtone.com/index.php?do=download&id=1"}""","")}){
                 using var coverFixture=System.Text.Json.JsonDocument.Parse(json);
                 Check(Providers.EasyAppsArtwork(coverFixture.RootElement,true)==expected,"Easy Apps UA cover normalization: "+expected);
             }
+            Check(Providers.EasyAppsImage("https://ukrtone.com/uploads/posts/fixture.jpg",false)==""&&Providers.EasyAppsImage("https://hitmcdn.com/covers/fixture.jpg",false)=="https://hitmcdn.com/covers/fixture.jpg","Ukrainian artwork hosts are not enabled for the Russian catalog");
             Check(Providers.SourceLinks.Length==Providers.Names.Length&&Providers.SourceLinks.Concat(Providers.ExternalLinks).All(x=>new Uri(x.Address).Scheme=="https"),"Source settings HTTPS links");
 
             var uk=Providers.Parse("UKRtone","""<main><div><a href="/123-example/"><span>Test artist</span><span>Test song</span></a><span>3:21</span></div></main>""",new Uri("https://ukrtone.com/ukrainska-muzyka/"));
