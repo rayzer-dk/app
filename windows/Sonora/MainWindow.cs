@@ -117,10 +117,10 @@ public sealed class MainWindow:Window
     private SpectrumView? traySpectrum;
     private TextBlock? trayPreviewTitle,trayPreviewArtist;
     private Drawing.Point trayHoverPoint;
-    private readonly DispatcherTimer trayHoverTimer=new(){Interval=TimeSpan.FromMilliseconds(600)};
+    
     private readonly DispatcherTimer trayLeaveTimer=new(){Interval=TimeSpan.FromMilliseconds(150)};
     private readonly DispatcherTimer spectrumTimer=new(DispatcherPriority.Background){Interval=TimeSpan.FromMilliseconds(45)};
-    private readonly DispatcherTimer miniHoverTimer=new(){Interval=TimeSpan.FromMilliseconds(500)};
+    
     private Track? miniInfoTrack;
     private TextBlock? miniInfoTitle,miniInfoArtist;
     private CoverView? miniInfoCover;
@@ -165,13 +165,13 @@ public sealed class MainWindow:Window
         timer.Tick+=(_,_)=>UpdatePlayer();timer.Start();
         transitionTimer.Tick+=(_,_)=>{_=PollPlayer();CheckAutoTransition();};
         spectrumTimer.Tick+=(_,_)=>RefreshSpectrum();
-        trayHoverTimer.Tick+=(_,_)=>{trayHoverTimer.Stop();if(!exiting&&library.MiniSpectrum&&Forms.Cursor.Position==trayHoverPoint)ShowTrayPreview();};
+
         trayLeaveTimer.Tick+=(_,_)=>{var p=Forms.Cursor.Position;if(Math.Abs(p.X-trayHoverPoint.X)>20||Math.Abs(p.Y-trayHoverPoint.Y)>20)CloseTrayPreview();};
         volumeSaveTimer.Tick+=(_,_)=>{volumeSaveTimer.Stop();Persist();};
         persistTimer.Tick+=(_,_)=>{persistTimer.Stop();_=PersistAsync();};
         downloadUiTimer.Tick+=(_,_)=>{downloadUiTimer.Stop();if(!exiting)RefreshDownloadProgress();};
-        miniHoverTimer.Tick+=(_,_)=>{miniHoverTimer.Stop();if(!exiting&&mini&&IsMouseOver&&miniInfo!=null&&Content is FrameworkElement card&&card.ContextMenu?.IsOpen!=true){if(Ancestor<Button>(Mouse.DirectlyOver as DependencyObject)==null){miniInfo.IsOpen=true;UpdateMiniInfo();}}};
-        IsVisibleChanged+=(_,_)=>{if(IsVisible){timer.Start();UpdatePlayer();if(IsLoaded&&!mini&&activeCatalog==null&&!smokeTest&&!initialCatalogStarted){initialCatalogStarted=true;_=LoadCatalog(false);}}else{settingsWindow?.Close();timer.Stop();navigationWindow?.Close();miniHoverTimer.Stop();if(miniInfo!=null)miniInfo.IsOpen=false;RefreshSpectrum();}};
+
+        IsVisibleChanged+=(_,_)=>{if(IsVisible){timer.Start();UpdatePlayer();if(IsLoaded&&!mini&&activeCatalog==null&&!smokeTest&&!initialCatalogStarted){initialCatalogStarted=true;_=LoadCatalog(false);}}else{settingsWindow?.Close();timer.Stop();navigationWindow?.Close();if(miniInfo!=null)miniInfo.IsOpen=false;RefreshSpectrum();}};
         if(!smokeTest)Loaded+=async (_,_)=>{if(library.StartMode=="tray")Hide();else if(library.StartMode=="mini"&&!mini)ToggleMini();else{await System.Windows.Threading.Dispatcher.Yield(DispatcherPriority.ApplicationIdle);if(!exiting&&activeCatalog==null&&!initialCatalogStarted){initialCatalogStarted=true;await LoadCatalog(false);}}};
         LocationChanged+=(_,_)=>PositionSidePanels();SizeChanged+=(_,_)=>PositionSidePanels();
         Deactivated+=(_,_)=>CheckNavigationActivation();
@@ -224,7 +224,11 @@ public sealed class MainWindow:Window
     private LucideGlyph Glyph(string name,double size=17)=>new(){Icon=name,Width=size,Height=size,VerticalAlignment=VerticalAlignment.Center};
     private object IconLabel(string name,string text)
     {
-        if(name.Length==0)return text;
+        if(name.Length==0){
+            var plain=new TextBlock{Text=text,VerticalAlignment=VerticalAlignment.Center};
+            plain.SetBinding(TextBlock.ForegroundProperty,new System.Windows.Data.Binding("Foreground"){RelativeSource=new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.FindAncestor,typeof(Button),1)});
+            return plain;
+        }
         var glyph=Glyph(name);if(text.Length==0)return glyph;
         var panel=Horizontal();panel.Children.Add(glyph);var label=new TextBlock{Text=text,Margin=new Thickness(7,0,0,0),VerticalAlignment=VerticalAlignment.Center};label.SetBinding(TextBlock.ForegroundProperty,new System.Windows.Data.Binding("Foreground"){RelativeSource=new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.FindAncestor,typeof(Button),1)});panel.Children.Add(label);return panel;
     }
@@ -243,7 +247,7 @@ public sealed class MainWindow:Window
     {
         navigationWindow?.Close();
         miniPlayGlyph=null;miniHeartGlyph=null;miniPlaying=null;
-        miniHoverTimer.Stop();if(miniInfo!=null)miniInfo.IsOpen=false;
+        if(miniInfo!=null)miniInfo.IsOpen=false;
         mainSpectrum=null;miniSpectrum=null;
         list=null;sources=null;search=null;downloadProgress=null;downloadState=null;downloadRows=null;downloadRowSignature=null;downloadRowViews.Clear();downloadFolderLabel=null;miniInfo=null;miniInfoTrack=null;miniInfoTitle=null;miniInfoArtist=null;miniInfoCover=null;
         nowTitle=null;nowArtist=null;nowCover=null;topmostButton=null;
@@ -389,20 +393,29 @@ public sealed class MainWindow:Window
         volume=null;statusText=null;
         var card=Card(root,6,1);
         card.ContextMenu=MiniContextMenu();
-        var detail=new Grid{Width=Math.Max(260,Width-10)};detail.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(36)});detail.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star)});
+        var detail=new Grid{Width=Math.Max(260,Width-10),Tag="mini-preview-layout"};detail.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(36)});detail.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star)});detail.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(library.MiniSpectrum?86:0)});
         miniInfoCover=new CoverView{Width=30,Height=30,VerticalAlignment=VerticalAlignment.Center};Add(detail,miniInfoCover,0);
         var labels=new StackPanel{VerticalAlignment=VerticalAlignment.Center};miniInfoTitle=Label("",12,false,true);miniInfoTitle.TextTrimming=TextTrimming.CharacterEllipsis;miniInfoArtist=Label("",10,true);miniInfoArtist.TextTrimming=TextTrimming.CharacterEllipsis;labels.Children.Add(miniInfoTitle);labels.Children.Add(miniInfoArtist);
-        if(library.MiniSpectrum){miniSpectrum=new SpectrumView{Height=10,Margin=new Thickness(0,1,0,0)};labels.Children.Add(miniSpectrum);}Add(detail,labels,0,1);
+        Add(detail,labels,0,1);if(library.MiniSpectrum){miniSpectrum=new SpectrumView{Height=26,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(8,0,3,0)};Add(detail,miniSpectrum,0,2);}
         miniInfo=new ToolTip{Content=Card(detail,6,2),Background=Brushes.Transparent,BorderThickness=new Thickness(0),Padding=new Thickness(0),Placement=PlacementMode.Top,PlacementTarget=card,HorizontalOffset=0,VerticalOffset=-2};
         miniInfo.Opened+=(_,_)=>{UpdateMiniInfo();RefreshSpectrum();};
         miniInfo.Closed+=(_,_)=>RefreshSpectrum();
-        // Hover the whole mini player, not just an empty spot between buttons.
-        foreach(var element in Descendants<Button>(card))ToolTipService.SetInitialShowDelay(element,450);
-        card.MouseEnter+=(_,_)=>{miniHoverTimer.Stop();miniHoverTimer.Start();};
-        card.MouseLeave+=(_,_)=>{miniHoverTimer.Stop();if(miniInfo!=null)miniInfo.IsOpen=false;};
-        card.PreviewMouseMove+=(_,e)=>{if(Ancestor<Button>(e.OriginalSource as DependencyObject)!=null){miniHoverTimer.Stop();if(miniInfo!=null)miniInfo.IsOpen=false;}else if(miniInfo?.IsOpen!=true&&!miniHoverTimer.IsEnabled)miniHoverTimer.Start();};
-        card.ContextMenuOpening+=(_,_)=>{miniHoverTimer.Stop();if(miniInfo!=null)miniInfo.IsOpen=false;};
-        card.Loaded+=(_,_)=>{foreach(var element in Descendants<Button>(card))ToolTipService.SetInitialShowDelay(element,450);};
+        // Show one preview for the complete mini-player, including buttons,
+        // grip, slider and disabled controls. Suppress competing native tooltips.
+        void ShowPreview(){
+            if(!exiting&&mini&&card.IsMouseOver&&card.ContextMenu?.IsOpen!=true&&miniInfo!=null&&!miniInfo.IsOpen){
+                miniInfo.IsOpen=true;UpdateMiniInfo();
+            }
+        }
+        void DisableChildTooltips(){
+            foreach(var element in Descendants<FrameworkElement>(card))
+                ToolTipService.SetIsEnabled(element,false);
+        }
+        card.MouseEnter+=(_,_)=>ShowPreview();
+        card.MouseLeave+=(_,_)=>{if(miniInfo!=null)miniInfo.IsOpen=false;};
+        card.PreviewMouseMove+=(_,_)=>ShowPreview();
+        card.ContextMenuOpening+=(_,_)=>{if(miniInfo!=null)miniInfo.IsOpen=false;};
+        card.Loaded+=(_,_)=>DisableChildTooltips();
         card.MouseLeftButtonDown+=(_,e)=>{if(e.ClickCount==2&&Ancestor<ButtonBase>(e.OriginalSource as DependencyObject)==null&&Ancestor<Slider>(e.OriginalSource as DependencyObject)==null){e.Handled=true;ToggleMini();}};
         Content=card;
     }
@@ -520,6 +533,8 @@ public sealed class MainWindow:Window
         Measure(new Size(520,660));Arrange(new Rect(0,0,520,660));UpdateLayout();
         mini=true;Build();Measure(new Size(370,31));Arrange(new Rect(0,0,370,31));UpdateLayout();
         if(nowCover!=null||nowTitle!=null||miniInfo==null||miniInfoCover==null||Content is not Border card||card.ContextMenu?.Items.OfType<MenuItem>().Count(x=>x.IsCheckable)!=2)throw new InvalidOperationException("Compact hover mini player / pin controls");
+        if(miniInfo.Content is not Border {Child:Grid previewGrid}||previewGrid.ColumnDefinitions.Count!=3||library.MiniSpectrum&&(miniSpectrum==null||Grid.GetColumn(miniSpectrum)!=2||miniSpectrum.Height!=26))throw new InvalidOperationException("Mini hover preview right-side spectrum layout");
+        var save=Btn("Сохранить",()=>{},true);if(save.Content is not TextBlock saveText||saveText.GetBindingExpression(TextBlock.ForegroundProperty)==null)throw new InvalidOperationException("Accent text must inherit button foreground");
         mini=false;section="Загрузки";Build();var fixture=catalog[0];var job=new DownloadJob{Track=fixture,Percent=25};activeDownloads[fixture.Id]=job;RefreshDownloadProgress();
         if(downloadFolderLabel?.Text!=library.DownloadFolder||downloadProgress?.Value!=25||!downloadRowViews.TryGetValue(fixture.Id,out var row)||row.Bar.Value!=25)throw new InvalidOperationException("Download path and progress");
         job.Percent=61;RefreshDownloadProgress();if(row.Bar.Value!=61)throw new InvalidOperationException("Incremental download progress");
@@ -562,7 +577,7 @@ public sealed class MainWindow:Window
         Item("Визуализатор",ShowSpectrumWindow);
         Item("Мини-плеер",()=>{if(!mini)ToggleMini();else{Show();Activate();}});
         Item("Воспроизведение / пауза",TogglePlay);Item("Предыдущая",()=>Next(-1));Item("Следующая",()=>Next(1));Item("Загрузки",ShowDownloads);Item("Открыть папку загрузок",OpenDownloadFolder);Item("Выход",Exit);
-        tray.ContextMenuStrip=menu;tray.MouseMove+=(_,_)=>{if(exiting||!library.MiniSpectrum||menu.Visible)return;trayHoverPoint=Forms.Cursor.Position;if(trayPreview==null){trayHoverTimer.Stop();trayHoverTimer.Start();}};tray.MouseDown+=(_,_)=>{trayHoverTimer.Stop();CloseTrayPreview();};menu.Opening+=(_,_)=>{trayHoverTimer.Stop();CloseTrayPreview();};tray.DoubleClick+=(_,_)=>Dispatcher.BeginInvoke(new Action(()=>{Show();Activate();}));
+        tray.ContextMenuStrip=menu;tray.MouseMove+=(_,_)=>{if(exiting||!library.MiniSpectrum||menu.Visible)return;trayHoverPoint=Forms.Cursor.Position;if(trayPreview==null)ShowTrayPreview();};tray.MouseDown+=(_,_)=>{CloseTrayPreview();};menu.Opening+=(_,_)=>{CloseTrayPreview();};tray.DoubleClick+=(_,_)=>Dispatcher.BeginInvoke(new Action(()=>{Show();Activate();}));
     }
     [System.Runtime.InteropServices.DllImport("user32.dll")]private static extern bool DestroyIcon(IntPtr hIcon);
     private void SelectSection(string name){RememberScroll();var wasRadio=source==Radio.Source;section=name;if(name=="Радио"){source=Radio.Source;query="";Build();if(!wasRadio)_=LoadCatalog(false);}else if(name=="Каталог"&&wasRadio){source="Z3.FM";query="";Build();_=LoadCatalog(false);}else Build();}
@@ -1611,7 +1626,7 @@ public sealed class MainWindow:Window
     {
         if(exiting)return;Microsoft.Win32.SystemEvents.UserPreferenceChanged-=SystemThemeChanged;
         RememberMiniPosition();if(current!=null){library.LastTrack=current;SaveQueueState();library.LastPosition=Math.Max(0,playerSnapshot.Time>0?playerSnapshot.Time:lastKnownPosition>0?lastKnownPosition:resumePosition);}
-        exiting=true;CancelAdvance();var queueWork=queuePages?.Pending;ResetQueuePages();settingsWindow?.Close();navigationWindow?.Close();trayHoverTimer.Stop();CloseTrayPreview();spectrumWindow?.Close();StopSpectrum();timer.Stop();transitionTimer.Stop();miniHoverTimer.Stop();volumeSaveTimer.Stop();persistTimer.Stop();downloadUiTimer.Stop();importCancel?.Cancel();reconnect?.Cancel();catalogCancel?.Cancel();preloadCancel?.Cancel();playCancel?.Cancel();var downloads=activeDownloads.Values.Select(j=>j.Work).ToArray();CancelDownloads();
+        exiting=true;CancelAdvance();var queueWork=queuePages?.Pending;ResetQueuePages();settingsWindow?.Close();navigationWindow?.Close();CloseTrayPreview();spectrumWindow?.Close();StopSpectrum();timer.Stop();transitionTimer.Stop();volumeSaveTimer.Stop();persistTimer.Stop();downloadUiTimer.Stop();importCancel?.Cancel();reconnect?.Cancel();catalogCancel?.Cancel();preloadCancel?.Cancel();playCancel?.Cancel();var downloads=activeDownloads.Values.Select(j=>j.Work).ToArray();CancelDownloads();
         var h=new System.Windows.Interop.WindowInteropHelper(this).Handle;foreach(var id in registeredKeys)UnregisterHotKey(h,id);registeredKeys.Clear();hotkeySource?.RemoveHook(HotkeyMessage);
         Persist();try{mediaControls?.Dispose();}catch(System.Runtime.InteropServices.COMException){}mediaControls=null;tray.Visible=false;tray.Dispose();trayIcon?.Dispose();Hide();
         await Task.WhenAll(downloads);
