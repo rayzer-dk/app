@@ -62,6 +62,8 @@ public sealed class MainWindow:Window
     private CancellationTokenSource? catalogCancel,playCancel;
     private bool mini,exiting,updating,repeat,shuffle;
     private Window? navigationWindow;
+    private Z3WebWindow? z3WebWindow;
+    private Button? z3WebNotice;
     private Window? settingsWindow;
     private bool visibleRowsQueued;
     private DataTemplate? normalRowTemplate,compactRowTemplate;
@@ -146,7 +148,7 @@ public sealed class MainWindow:Window
                queue.All(t=>saved.Sources.Contains(t.Source)))
                 queuePages=new QueuePageState(saved.Source,saved.Query??"",saved.Sources.Distinct().ToArray(),saved.Page,saved.Ended);
         }
-        Title="Sonora v0.3.5";Width=mainWidth;Height=mainHeight;MinWidth=440;MaxWidth=650;MinHeight=390;
+        Title="Sonora v0.3.6";Width=mainWidth;Height=mainHeight;MinWidth=440;MaxWidth=650;MinHeight=390;
         WindowStartupLocation=WindowStartupLocation.CenterScreen;WindowStyle=WindowStyle.None;
         WindowChrome.SetWindowChrome(this,new WindowChrome{CaptionHeight=0,ResizeBorderThickness=new Thickness(6),CornerRadius=new CornerRadius(12),GlassFrameThickness=new Thickness(0)});
         UseLayoutRounding=true;SnapsToDevicePixels=true;Topmost=library.MainTopmost;
@@ -246,6 +248,7 @@ public sealed class MainWindow:Window
     private void Build()
     {
         navigationWindow?.Close();
+        z3WebNotice=null;
         miniPlayGlyph=null;miniHeartGlyph=null;miniPlaying=null;
         if(miniInfo!=null)miniInfo.IsOpen=false;
         mainSpectrum=null;miniSpectrum=null;
@@ -262,7 +265,7 @@ public sealed class MainWindow:Window
         g.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star)});g.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});
         var brand=Horizontal();var logo=new Border{Width=22,Height=22,CornerRadius=new CornerRadius(6),Background=B("Accent"),Child=new LucideGlyph{Icon="music",Width=15,Height=15,Foreground=B("AccentInk"),HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center}};
         brand.Children.Add(logo);var text=Label(compact?"Sonora":"Sonora",compact?13:15,false,true);text.Margin=new Thickness(6,0,0,0);brand.Children.Add(text);
-        if(!compact){var version=Label("v0.3.5",11,true);version.Margin=new Thickness(7,1,0,0);brand.Children.Add(version);}
+        if(!compact){var version=Label("v0.3.6",11,true);version.Margin=new Thickness(7,1,0,0);brand.Children.Add(version);}
 
         Add(g,brand,0);
         var buttons=Horizontal();
@@ -334,7 +337,14 @@ public sealed class MainWindow:Window
         list.PreviewMouseLeftButtonUp+=(_,e)=>{var node=e.OriginalSource as DependencyObject;if(Ancestor<ListBoxItem>(node)?.DataContext is not Track track)return;if(Ancestor<CoverView>(node)!=null){e.Handled=true;ShowTrackInfo(track);}else if(Ancestor<TextBlock>(node) is TextBlock label&&Equals(label.Tag,"artist-search")){e.Handled=true;SearchArtist(track);}};
         list.MouseDoubleClick+=(_,e)=>{if(Ancestor<Button>(e.OriginalSource as DependencyObject)==null&&Ancestor<CoverView>(e.OriginalSource as DependencyObject)==null&&!Equals(Ancestor<TextBlock>(e.OriginalSource as DependencyObject)?.Tag,"artist-search")&&Ancestor<ListBoxItem>(e.OriginalSource as DependencyObject)?.DataContext is Track t)Play(t);};
         list.AddHandler(Button.ClickEvent,new RoutedEventHandler((_,e)=>{if(e.OriginalSource is Button b&&b.CommandParameter is Track t){if(Equals(b.Tag,"favorite"))Favorite(t);if(Equals(b.Tag,"download"))Download(t);e.Handled=true;}}));
-        Add(content,Card(list,12,5),2);
+        var catalogSurface=new Grid();catalogSurface.Children.Add(Card(list,12,5));
+        if(section=="Каталог"){
+            z3WebNotice=Btn("Открыть веб-плеер Z3.FM",OpenZ3Web,true,"Официальный сайт внутри Sonora");
+            z3WebNotice.HorizontalAlignment=HorizontalAlignment.Center;z3WebNotice.VerticalAlignment=VerticalAlignment.Center;
+            z3WebNotice.Visibility=source=="Z3.FM"&&status.StartsWith("Z3.FM: HTTP 403",StringComparison.Ordinal)&&catalog.Count==0?Visibility.Visible:Visibility.Collapsed;
+            catalogSurface.Children.Add(z3WebNotice);
+        }
+        Add(content,catalogSurface,2);
         var footer=new Grid{Margin=new Thickness(4,8,4,0)};footer.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star)});footer.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});statusText=Label(status,12,true);Add(footer,statusText,0);
         var foot=Horizontal();if(section=="Каталог"){var z3=MiniIcon("arrow-up-right","Z3.FM: открыть сайт или импортировать каталог",()=>ShowZ3Options());z3.Visibility=source=="Z3.FM"?Visibility.Visible:Visibility.Collapsed;if(sources!=null)sources.SelectionChanged+=(_,_)=>z3.Visibility=source=="Z3.FM"?Visibility.Visible:Visibility.Collapsed;foot.Children.Add(z3);}if(section=="Каталог"||section=="Радио")foot.Children.Add(MiniIcon("plus","Загрузить ещё",()=>_ =LoadCatalog(true)));if(section=="Каталог"||section=="Радио")foot.Children.Add(MiniIcon("refresh-cw","Обновить каталог",()=>_ =LoadCatalog(false,true)));foot.Children.Add(MiniIcon("x","Отменить загрузки",CancelDownloads));Add(footer,foot,0,1);Add(content,footer,3);
         Add(body,content,0,1);Add(root,PlayerPanel(false),1);Add(root,body,2);Content=root;
@@ -640,7 +650,7 @@ public sealed class MainWindow:Window
         var rows=Rows();target.ItemsSource=new ObservableCollection<Track>(rows);target.SelectedItem=rows.FirstOrDefault(t=>t.Id==id);
         Dispatcher.BeginInvoke(DispatcherPriority.Loaded,new Action(()=>{if(!exiting&&list==target){Child<ScrollViewer>(target)?.ScrollToVerticalOffset(offset);UpdateVisibleRows();}}));
     }
-    private void SetStatus(string text){status=text;if(statusText!=null)statusText.Text=text;}
+    private void SetStatus(string text){status=text;if(statusText!=null)statusText.Text=text;if(z3WebNotice!=null)z3WebNotice.Visibility=section=="Каталог"&&source=="Z3.FM"&&catalog.Count==0&&text.StartsWith("Z3.FM: HTTP 403",StringComparison.Ordinal)?Visibility.Visible:Visibility.Collapsed;}
     private async Task PersistAsync(){persistTimer.Stop();try{await library.SaveAsync();}catch(Exception e)when(e is IOException or UnauthorizedAccessException){if(!exiting)SetStatus("Не удалось сохранить настройки");}}
     private void Persist(){if(exiting||testMode)return;persistTimer.Stop();persistTimer.Start();}
     private string[] SelectedCatalogSources(string selected)=>selected==Providers.AllSources?library.SearchSources.Where(x=>x!=Radio.Source&&Providers.Names.Contains(x)).Distinct().ToArray():new[]{selected};
@@ -764,12 +774,23 @@ public sealed class MainWindow:Window
         catch(Exception e){if(!cts.IsCancellationRequested&&!exiting)SetStatus(selectedSource=="Z3.FM"&&e is ProviderHttpException {Code:403}?"Z3.FM: HTTP 403 · доступ отклонён сервером":"Каталог недоступен: "+SafeError(e));}
         finally{if(catalogCancel==cts)catalogCancel=null;cts.Dispose();}
     }
+    private void OpenZ3Web()
+    {
+        if(exiting||testMode)return;
+        if(z3WebWindow!=null){z3WebWindow.Activate();return;}
+        try{
+            StopFromSystem();
+            var w=new Z3WebWindow(this,Providers.Z3CatalogAddress(search?.Text??query),library.DownloadFolder);
+            z3WebWindow=w;w.Closed+=(_,_)=>{if(z3WebWindow==w)z3WebWindow=null;};w.Show();
+        }catch(Exception e)when(e is InvalidOperationException or ArgumentException or IOException or System.Runtime.InteropServices.COMException){SetStatus("Не удалось открыть веб-плеер Z3.FM: "+SafeError(e));}
+    }
     private void ShowZ3Options()
     {
         if(source!="Z3.FM"||section!="Каталог")return;
         var w=new Window{Title="Z3.FM",Owner=this,Width=340,SizeToContent=SizeToContent.Height,WindowStartupLocation=WindowStartupLocation.CenterOwner,Background=B("Panel"),Foreground=B("Fg"),ResizeMode=ResizeMode.NoResize};
         var stack=new StackPanel{Margin=new Thickness(12)};
         var note=Label("Если прямой запрос отклонён, можно открыть публичный каталог в браузере или импортировать сохранённый HTML. Импортирует только названия, исполнителей и ссылки на страницы; доступ к аудио проверяется отдельно.",12,true);note.TextWrapping=TextWrapping.Wrap;stack.Children.Add(note);
+        stack.Children.Add(Btn("Веб-плеер внутри Sonora",()=>{w.Close();OpenZ3Web();},true));
         stack.Children.Add(Btn("Открыть каталог Z3.FM",()=>{try{System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Providers.Z3CatalogAddress(search?.Text??query).AbsoluteUri){UseShellExecute=true});}catch(Exception e){SetStatus("Не удалось открыть браузер: "+SafeError(e));}w.Close();},true));
         stack.Children.Add(Btn("Импорт HTML каталога",()=>{w.Close();_=ImportZ3Catalog();}));
         w.Content=stack;ShowThemedDialog(w);
@@ -792,6 +813,7 @@ public sealed class MainWindow:Window
     private async void Play(Track t,bool preserveQueue=false,bool recovering=false,bool automatic=false)
     {
         if(exiting)return;
+        z3WebWindow?.Close();
         CancelAdvance();
         if(!recovering)
         {
@@ -1626,7 +1648,7 @@ public sealed class MainWindow:Window
     {
         if(exiting)return;Microsoft.Win32.SystemEvents.UserPreferenceChanged-=SystemThemeChanged;
         RememberMiniPosition();if(current!=null){library.LastTrack=current;SaveQueueState();library.LastPosition=Math.Max(0,playerSnapshot.Time>0?playerSnapshot.Time:lastKnownPosition>0?lastKnownPosition:resumePosition);}
-        exiting=true;CancelAdvance();var queueWork=queuePages?.Pending;ResetQueuePages();settingsWindow?.Close();navigationWindow?.Close();CloseTrayPreview();spectrumWindow?.Close();StopSpectrum();timer.Stop();transitionTimer.Stop();volumeSaveTimer.Stop();persistTimer.Stop();downloadUiTimer.Stop();importCancel?.Cancel();reconnect?.Cancel();catalogCancel?.Cancel();preloadCancel?.Cancel();playCancel?.Cancel();var downloads=activeDownloads.Values.Select(j=>j.Work).ToArray();CancelDownloads();
+        exiting=true;z3WebWindow?.Close();CancelAdvance();var queueWork=queuePages?.Pending;ResetQueuePages();settingsWindow?.Close();navigationWindow?.Close();CloseTrayPreview();spectrumWindow?.Close();StopSpectrum();timer.Stop();transitionTimer.Stop();volumeSaveTimer.Stop();persistTimer.Stop();downloadUiTimer.Stop();importCancel?.Cancel();reconnect?.Cancel();catalogCancel?.Cancel();preloadCancel?.Cancel();playCancel?.Cancel();var downloads=activeDownloads.Values.Select(j=>j.Work).ToArray();CancelDownloads();
         var h=new System.Windows.Interop.WindowInteropHelper(this).Handle;foreach(var id in registeredKeys)UnregisterHotKey(h,id);registeredKeys.Clear();hotkeySource?.RemoveHook(HotkeyMessage);
         Persist();try{mediaControls?.Dispose();}catch(System.Runtime.InteropServices.COMException){}mediaControls=null;tray.Visible=false;tray.Dispose();trayIcon?.Dispose();Hide();
         await Task.WhenAll(downloads);
