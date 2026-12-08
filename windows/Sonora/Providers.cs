@@ -209,7 +209,7 @@ Rnnyp58XRStJ
     internal bool IsStaleCatalog(string source,string query,int page){lock(cacheLock)return staleCatalogs.Contains((source,query.Trim(),page));}
     private static string CatalogFile((string Source,string Query,int Page) key)
     {
-        var hash=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(JsonSerializer.Serialize(key.Source.StartsWith("Easy Apps",StringComparison.Ordinal)?new[]{key.Source,key.Query,key.Page.ToString(System.Globalization.CultureInfo.InvariantCulture),"covers-v2"}:key.Source=="UKRtone"?new[]{key.Source,key.Query,key.Page.ToString(System.Globalization.CultureInfo.InvariantCulture),"exact-covers-v3"}:new[]{key.Source,key.Query,key.Page.ToString(System.Globalization.CultureInfo.InvariantCulture)}))));
+        var hash=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(JsonSerializer.Serialize(key.Source.StartsWith("Easy Apps",StringComparison.Ordinal)?new[]{key.Source,key.Query,key.Page.ToString(System.Globalization.CultureInfo.InvariantCulture),key.Source=="Easy Apps UA"?"covers-v3":"covers-v2"}:key.Source=="UKRtone"?new[]{key.Source,key.Query,key.Page.ToString(System.Globalization.CultureInfo.InvariantCulture),"exact-covers-v3"}:new[]{key.Source,key.Query,key.Page.ToString(System.Globalization.CultureInfo.InvariantCulture)}))));
         return Path.Combine(Library.DataFolder,"catalog-cache",hash+".json");
     }
     private static SavedCatalog? ReadSaved((string Source,string Query,int Page) key)
@@ -302,12 +302,23 @@ Rnnyp58XRStJ
     {
         raw=raw?.Trim()??"";if(raw.Length==0||raw.Length>2048)return "";
         var basis=new Uri("https://labs.easyapps.kz/apps/z3/"+(ukrainian?"uk/":"data/"));
+        // Android 1.0.9: Ukrainian records can use artwork from UKRtone.
+        // This is an image-only allowlist, never an audio host permission.
+        bool KnownHost(string host)=>host is "static.hitmcdn.com" or "hitmcdn.com" or "labs.easyapps.kz" or "eu.hitmotop.com"||
+            ukrainian&&(host is "ukrtone.com" or "www.ukrtone.com");
         Uri? resolved;
         if(raw.StartsWith("//",StringComparison.Ordinal)){if(!Uri.TryCreate("https:"+raw,UriKind.Absolute,out resolved))return "";}
         else if(raw.StartsWith("https://",StringComparison.OrdinalIgnoreCase)){if(!Uri.TryCreate(raw,UriKind.Absolute,out resolved))return "";}
+        else if(raw.StartsWith("http://",StringComparison.OrdinalIgnoreCase)){
+            // Upgrade only a published cover address for a known host; never
+            // send an insecure HTTP request or upgrade credentials/odd ports.
+            if(!Uri.TryCreate(raw,UriKind.Absolute,out var legacy)||legacy.Scheme!="http"||legacy.Port!=80||
+               legacy.UserInfo.Length!=0||legacy.Fragment.Length!=0||!KnownHost(legacy.Host))return "";
+            resolved=new UriBuilder(legacy){Scheme="https",Port=443}.Uri;
+        }
         else if(raw.StartsWith("/",StringComparison.Ordinal)||new[]{"images/","covers/","img/"}.Any(p=>raw.StartsWith(p,StringComparison.Ordinal))){if(!Uri.TryCreate(basis,raw,out resolved))return "";}
         else return "";
-        if(resolved.Host is not ("static.hitmcdn.com" or "hitmcdn.com" or "labs.easyapps.kz" or "eu.hitmotop.com"))return "";
+        if(!KnownHost(resolved.Host))return "";
         return Artwork.Allowed(resolved.AbsoluteUri);
     }
     internal static string EasyAppsArtwork(JsonElement row,bool ukrainian)
