@@ -13,6 +13,7 @@ public static class Program
     public static int Main(string[] args)
     {
         if(args.Length>0&&args[0]=="--live-test")return LiveTest.Run(args.Length>1?args[1]:Path.Combine(AppContext.BaseDirectory,"live-test.txt")).GetAwaiter().GetResult();
+        if(args.Length==2&&args[0]=="--webview-test")return Z3WebWindow.TestRuntime(args[1]);
         if(args.Length==3&&args[0]=="--codec-test")return CodecTest.Run(args[1],args[2]);
         if(args.Length>0&&args[0]=="--self-test")return SelfTest.Run(args.Length>1?args[1]:Path.Combine(AppContext.BaseDirectory,"self-test.txt"));
         using var mutex=new Mutex(true,"Local\\SonoraDesktop-v1",out bool first);
@@ -65,6 +66,8 @@ internal static class SelfTest
             Check(muzCatalog.Count==1&&muzCatalog[0].Artist=="Artist"&&muzCatalog[0].Title=="Fixture","Muzportal plain text catalog");
             Check(Providers.Mp3(new byte[]{255,251,144,0}),"MP3 header");
             Check(!Providers.Mp3(System.Text.Encoding.UTF8.GetBytes("<html>refused</html>")),"Reject HTML");
+            Check(Z3WebWindow.AllowedNavigation("https://z3.fm/?sort=views")&&Z3WebWindow.AllowedNavigation("https://m.z3.fm/song/123")&&Z3WebWindow.AllowedNavigation("https://dll.z3.fm/music.mp3"),"Official Z3 browser navigation");
+            Check(new[]{"http://z3.fm/","https://z3.fm.evil.example/","https://example.com/","file:///C:/test","https://z3.fm:8443/","https://user@z3.fm/"}.All(x=>!Z3WebWindow.AllowedNavigation(x)),"Reject unrelated web navigation");
             var rows=Providers.Parse("Z3.FM","""<div class="song song-xl"><span class="song-artist">Test artist</span><a class="song-name" href="/song/123">Test song</a><span>3:10</span></div>""",new Uri("https://z3.fm/"));
             Check(rows.Count==1&&rows[0].Title=="Test song"&&rows[0].Page=="https://z3.fm/song/123","Z3 fixture");
             var z3Id=Providers.Parse("Z3.FM","""<div class="song song-xl" data-play="123"><span class="song-artist">Test artist</span><span class="song-name">Test song</span><span>3:10</span></div>""",new Uri("https://z3.fm/?sort=views"));
