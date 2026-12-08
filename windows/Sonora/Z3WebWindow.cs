@@ -1,0 +1,83 @@
+using System;
+using System.IO;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.Wpf;
+
+namespace Sonora;
+
+// Visible, user-operated official site. No challenge solver, request replay,
+// script injection, token extraction, or transfer of browser cookies to HttpClient.
+internal sealed class Z3WebWindow:Window
+{
+    private readonly WebView2 view=new();
+    private readonly TextBlock status=new(){TextWrapping=TextWrapping.Wrap,Margin=new Thickness(10,6,10,6)};
+    private readonly Uri initial;
+    private readonly string downloadFolder;
+    private bool closed;
+    internal static bool AllowedNavigation(string? address)
+    {
+        return Uri.TryCreate(address,UriKind.Absolute,out var u)&&u.Scheme=="https"&&u.Port==443&&u.UserInfo.Length==0&&
+            u.Host is "z3.fm" or "www.z3.fm" or "m.z3.fm" or "dll.z3.fm";
+    }
+    internal Z3WebWindow(Window owner,Uri address,string folder)
+    {
+        if(!AllowedNavigation(address.AbsoluteUri))throw new ArgumentException("Неверный адрес Z3.FM",nameof(address));
+        initial=address;downloadFolder=folder;
+        Title="Sonora — Z3.FM (веб-плеер)";Owner=owner;Width=900;Height=690;MinWidth=420;MinHeight=300;
+        ShowInTaskbar=false;WindowStartupLocation=WindowStartupLocation.CenterOwner;
+        var root=new DockPanel();
+        var tools=new StackPanel{Orientation=Orientation.Horizontal,Margin=new Thickness(8,4,8,4)};
+        void Add(string caption,Action action){var button=new Button{Content=caption,Margin=new Thickness(2),Padding=new Thickness(9,4,9,4)};button.Click+=(_,_)=>action();tools.Children.Add(button);}
+        Add("Назад",()=>{if(view.CoreWebView2?.CanGoBack==true)view.CoreWebView2.GoBack();});
+        Add("Обновить",()=>view.CoreWebView2?.Reload());
+        Add("Открыть в браузере",()=>OpenExternal());
+        Add("Закрыть",Close);
+        DockPanel.SetDock(tools,Dock.Top);root.Children.Add(tools);
+        status.Text="Официальный сайт Z3.FM · загрузка веб-плеера";
+        DockPanel.SetDock(status,Dock.Bottom);root.Children.Add(status);root.Children.Add(view);Content=root;
+        Loaded+=async (_,_)=>await Initialize();
+        Closed+=(_,_)=>{closed=true;view.Dispose();};
+    }
+    private void OpenExternal()
+    {
+        try{System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(initial.AbsoluteUri){UseShellExecute=true});}
+        catch(Exception e)when(e is System.ComponentModel.Win32Exception or InvalidOperationException){status.Text="Не удалось открыть браузер.";}
+    }
+    private async Task Initialize()
+    {
+        try{
+            var folder=Path.Combine(Library.DataFolder,"z3-web-profile");
+            Directory.CreateDirectory(folder);
+            var env=await CoreWebView2Environment.CreateAsync(userDataFolder:folder);
+            if(closed)return;
+            await view.EnsureCoreWebView2Async(env);
+            if(closed)return;
+            var core=view.CoreWebView2;
+            core.Settings.AreHostObjectsAllowed=false;
+            core.Settings.IsWebMessageEnabled=false;
+            core.Settings.AreDevToolsEnabled=false;
+            core.Settings.IsPasswordAutosaveEnabled=false;
+            core.Settings.IsGeneralAutofillEnabled=false;
+            // Do not suppress or answer browser challenges. All ordinary site
+            // JavaScript, media and download interactions remain in the view.
+            core.NavigationStarting+=(_,e)=>{if(!AllowedNavigation(e.Uri)){e.Cancel=true;status.Text="Переход за пределы Z3.FM заблокирован.";}};
+            core.NewWindowRequested+=(_,e)=>{e.Handled=true;};
+            core.PermissionRequested+=(_,e)=>{e.State=CoreWebView2PermissionState.Deny;};
+            core.NavigationCompleted+=(_,e)=>{
+                status.Text=e.IsSuccess&&e.HttpStatusCode<400
+                    ?"Z3.FM · поиск, проигрывание и скачивание через элементы сайта"
+                    :"Z3.FM · "+(e.HttpStatusCode>=400?"HTTP "+e.HttpStatusCode:e.WebErrorStatus.ToString())+" · доступ зависит от сайта";
+            };
+            // Keep the normal WebView2 download UI. The user's explicit site
+            // download action is not converted into a native media grant.
+            try{Directory.CreateDirectory(downloadFolder);core.Profile.DefaultDownloadFolderPath=Path.GetFullPath(downloadFolder);}
+            catch(Exception e)when(e is IOException or UnauthorizedAccessException or ArgumentException or System.Runtime.InteropServices.COMException){status.Text="Папка загрузок недоступна; используется стандартная папка браузера.";}
+            core.Navigate(initial.AbsoluteUri);
+        }catch(Exception e)when(e is WebView2RuntimeNotFoundException or IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or System.Runtime.InteropServices.COMException){
+            if(!closed)status.Text="Веб-плеер не запустился. Требуется Microsoft Edge WebView2 Runtime. Можно открыть официальный сайт в браузере.";
+        }
+    }
+}
