@@ -182,6 +182,7 @@ Rnnyp58XRStJ
         }
         throw new IOException("Слишком много перенаправлений");
     }
+    private static bool Z3EmptyResult(string html)=>new[]{"не найдено","нет результатов","ничего не найдено"}.Any(x=>html.Contains(x,StringComparison.OrdinalIgnoreCase));
     internal static Uri Z3CatalogAddress(string query,int page=1)
     {
         if(page is <1 or >100)throw new ArgumentOutOfRangeException(nameof(page));
@@ -287,13 +288,13 @@ Rnnyp58XRStJ
         var parsed=Parse(source,html,actual);
         // Same public alternate representation as Android, only after HTTP success
         // and unrecognized layout. A 403/429 or other access denial is not retried.
-        if(source=="Z3.FM"&&parsed.Count==0&&!html.Contains("не найдено",StringComparison.OrdinalIgnoreCase)&&!html.Contains("нет результатов",StringComparison.OrdinalIgnoreCase))
+        if(source=="Z3.FM"&&parsed.Count==0&&!Z3EmptyResult(html))
         {
             var alternate=new UriBuilder(actual){Host=actual.Host=="m.z3.fm"?"z3.fm":"m.z3.fm"}.Uri;
             var (mobile,mobileUrl)=await GetText(source,alternate,ct);
             parsed=Parse(source,mobile,mobileUrl);html=mobile;
         }
-        if(parsed.Count==0&&source=="Z3.FM"&&!html.Contains("не найдено",StringComparison.OrdinalIgnoreCase)&&!html.Contains("нет результатов",StringComparison.OrdinalIgnoreCase))throw new IOException("Z3.FM: каталог не распознан");
+        if(parsed.Count==0&&source=="Z3.FM"&&!Z3EmptyResult(html))throw new IOException("Z3.FM: каталог не распознан");
         if(parsed.Count==0&&source=="UKRtone")throw new IOException("UKRtone: не распознаны карточки каталога");
         return parsed.Where(t=>source=="Z3.FM"||Matches(t,query)).ToList();
     }
@@ -355,6 +356,29 @@ Rnnyp58XRStJ
         }
         return title;
     }
+    private static IEnumerable<Track> Z3MobileRows(HtmlNode root,Uri actual)
+    {
+        // Port the Android catalog's explicit tracks-description parser.
+        // Empty SEO anchors may carry labels in the enclosing song row.
+        foreach(var row in Nodes(root,"//li["+Cl("tracks-item")+"]").Take(200)){
+            if(!Visible(row))continue;
+            var description=row.SelectSingleNode(".//*["+Cl("tracks-description")+"]");
+            if(description==null)continue;
+            var links=Nodes(description,".//a[@href]");
+            var songs=links.Where(n=>Link(actual,Attr(n,"href"),"Z3.FM") is Uri u&&IsPage("Z3.FM",u)).ToArray();
+            var artists=links.Where(n=>Link(actual,Attr(n,"href"),"Z3.FM") is Uri u&&Regex.IsMatch(u.AbsolutePath,@"^/artist/\d+/?$")).ToArray();
+            var songUrls=songs.Select(n=>Link(actual,Attr(n,"href"),"Z3.FM")!).GroupBy(u=>u.AbsolutePath.TrimEnd('/')).Select(g=>g.First()).ToArray();
+            var artistUrls=artists.Select(n=>Link(actual,Attr(n,"href"),"Z3.FM")!).Select(u=>u.AbsolutePath.TrimEnd('/')).Distinct().ToArray();
+            if(songUrls.Length!=1||artistUrls.Length!=1)continue;
+            var title=songs.Select(Z3Label).FirstOrDefault(t=>t.Length>0)??"";
+            var artist=artists.Select(Z3Label).FirstOrDefault(t=>t.Length>0)??"";
+            if(title.Length==0)title=Nodes(row,".//*[@itemprop='name' or contains(@class,'tracks-name') or contains(@class,'tracks-title') or contains(@class,'track-name') or contains(@class,'track-title')]").Select(Z3Label).FirstOrDefault(x=>x.Length>0)??"";
+            if(artist.Length==0)artist=Nodes(row,".//*[@itemprop='byArtist' or contains(@class,'artist') or contains(@class,'performer') or contains(@class,'author')]").Select(Z3Label).FirstOrDefault(x=>x.Length>0)??"";
+            if(title.Length==0||artist.Length==0||title==artist)continue;
+            var page=songUrls[0];
+            yield return new Track("Z3.FM:"+page.AbsolutePath.TrimEnd('/'),Z3CleanTitle(title,artist),artist,"Z3.FM",page.AbsoluteUri,Regex.Match(Text(row),@"\b\d{1,3}:[0-5]\d\b").Value,ArtworkUrl:RowArtwork(row,actual));
+        }
+    }
     private static IEnumerable<Track> Z3PublicRows(HtmlNode root,Uri actual)
     {
         bool Song(Uri? u)=>u!=null&&IsPage("Z3.FM",u);
@@ -374,6 +398,18 @@ Rnnyp58XRStJ
                 var title=songs.Select(Z3Label).FirstOrDefault(x=>x.Length>0)??"";
                 if(artist.Length==0)artist=Nodes(row,".//*[@itemprop='byArtist' or @itemprop='artist' or contains(@class,'artist') or contains(@class,'performer') or contains(@class,'singer')]").Select(Z3Label).FirstOrDefault(x=>x.Length>0)??"";
                 if(title.Length==0)title=Nodes(row,".//*[@itemprop='name' or contains(@class,'song-name') or contains(@class,'track-name') or contains(@class,'track-title') or contains(@class,'song-title')]").Select(Z3Label).FirstOrDefault(x=>x.Length>0&&x!=artist)??"";
+                if(artist.Length==0||title.Length==0){
+                    foreach(var img in Nodes(row,".//img")){
+                        foreach(var raw in new[]{Attr(img,"alt"),Attr(img,"title"),Attr(img,"data-alt")}){
+                            var pair=Regex.Split(Clean(raw),@"\s+[—–-]\s+");
+                            if(pair.Length!=2||pair.Any(string.IsNullOrWhiteSpace))continue;
+                            if((artist.Length==0||Norm(artist)==Norm(pair[0]))&&(title.Length==0||Norm(title)==Norm(pair[1]))){
+                                if(artist.Length==0)artist=pair[0];if(title.Length==0)title=pair[1];break;
+                            }
+                        }
+                        if(artist.Length>0&&title.Length>0)break;
+                    }
+                }
                 if(artist.Length==0||title.Length==0||artist==title)continue;
                 title=Z3CleanTitle(title,artist);
                 yield return new Track("Z3.FM:"+page.AbsolutePath.TrimEnd('/'),title,artist,"Z3.FM",page.AbsoluteUri,Regex.Match(RowText(row),@"\b\d{1,3}:[0-5]\d\b").Value,ArtworkUrl:RowArtwork(row,actual));break;
@@ -481,7 +517,7 @@ Rnnyp58XRStJ
                 if(p!=null&&title.Length>0&&artist.Length>0)results.Add(new Track(source+":"+p.AbsolutePath.TrimEnd('/'),Z3CleanTitle(title,artist),artist,source,p.AbsoluteUri,Regex.Match(Text(row),@"\b\d{1,3}:[0-5]\d\b").Value,ArtworkUrl:RowArtwork(row,actual)));
             }
         }
-        if(source=="Z3.FM")return results.Concat(Z3PublicRows(doc.DocumentNode,actual)).Concat(Z3ArtworkRows(doc.DocumentNode,actual))
+        if(source=="Z3.FM")return results.Concat(Z3MobileRows(doc.DocumentNode,actual)).Concat(Z3PublicRows(doc.DocumentNode,actual)).Concat(Z3ArtworkRows(doc.DocumentNode,actual))
             .GroupBy(t=>Z3MetadataId(t.Title,t.Artist)).Select(group=>{
                 var exact=group.Where(t=>Uri.TryCreate(t.Page,UriKind.Absolute,out var p)&&IsPage(source,p)).GroupBy(t=>new Uri(t.Page).AbsolutePath.TrimEnd('/')).ToArray();
                 var best=group.OrderByDescending(t=>t.ArtworkUrl.Length>0).First();
