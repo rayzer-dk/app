@@ -41,6 +41,39 @@ internal sealed class Z3WebWindow:Window
         Loaded+=async (_,_)=>await Initialize();
         Closed+=(_,_)=>{closed=true;view.Dispose();};
     }
+    // A separate offline smoke test checks the actual runtime and a rendered
+    // local page. It does not claim that the external provider granted access.
+    internal static int TestRuntime(string report)
+    {
+        var result=1;
+        var app=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};
+        var folder=Path.Combine(Path.GetTempPath(),"sonora-wv2-test-"+Guid.NewGuid().ToString("N"));
+        var browser=new WebView2();
+        var w=new Window{Title="Sonora WebView2 smoke test",Width=360,Height=240,ShowInTaskbar=false,Content=browser};
+        var timeout=new System.Windows.Threading.DispatcherTimer{Interval=TimeSpan.FromSeconds(30)};
+        void Finish(string message,int code){
+            if(!timeout.IsEnabled)return;
+            timeout.Stop();File.WriteAllText(report,message);result=code;
+            browser.Dispose();w.Close();app.Shutdown();
+        }
+        timeout.Tick+=(_,_)=>Finish("FAIL: WebView2 runtime smoke test timed out",1);
+        w.Loaded+=async (_,_)=>{
+            try{
+                var environment=await CoreWebView2Environment.CreateAsync(userDataFolder:folder);
+                if(!timeout.IsEnabled)return;
+                await browser.EnsureCoreWebView2Async(environment);
+                if(!timeout.IsEnabled)return;
+                browser.CoreWebView2.NavigationCompleted+=(_,e)=>{
+                    if(e.IsSuccess)Finish("PASS: WebView2 runtime initialized and local HTML loaded; real Z3.FM site access UNVERIFIED",0);
+                    else Finish("FAIL: WebView2 local HTML navigation "+e.WebErrorStatus,1);
+                };
+                browser.NavigateToString("<!doctype html><html><head><title>Sonora test</title></head><body>Offline test</body></html>");
+            }catch(Exception e){Finish("FAIL: WebView2 runtime "+e.GetType().Name,1);}
+        };
+        timeout.Start();app.Run(w);
+        try{Directory.Delete(folder,true);}catch(IOException){}catch(UnauthorizedAccessException){}
+        return result;
+    }
     private void OpenExternal()
     {
         try{System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(initial.AbsoluteUri){UseShellExecute=true});}
