@@ -213,7 +213,7 @@ Rnnyp58XRStJ
     internal bool IsStaleCatalog(string source,string query,int page){lock(cacheLock)return staleCatalogs.Contains((source,query.Trim(),page));}
     private static string CatalogFile((string Source,string Query,int Page) key)
     {
-        var hash=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(JsonSerializer.Serialize(key.Source.StartsWith("Easy Apps",StringComparison.Ordinal)?new[]{key.Source,key.Query,key.Page.ToString(System.Globalization.CultureInfo.InvariantCulture),key.Source=="Easy Apps UA"?"covers-v3":"covers-v2"}:key.Source=="UKRtone"?new[]{key.Source,key.Query,key.Page.ToString(System.Globalization.CultureInfo.InvariantCulture),"exact-covers-v3"}:new[]{key.Source,key.Query,key.Page.ToString(System.Globalization.CultureInfo.InvariantCulture)}))));
+        var hash=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(JsonSerializer.Serialize(key.Source.StartsWith("Easy Apps",StringComparison.Ordinal)?new[]{key.Source,key.Query,key.Page.ToString(System.Globalization.CultureInfo.InvariantCulture),key.Source=="Easy Apps UA"?"covers-v3":"covers-v2"}:key.Source=="UKRtone"?new[]{key.Source,key.Query,key.Page.ToString(System.Globalization.CultureInfo.InvariantCulture),"exact-covers-v3"}:key.Source=="Z3.FM"?new[]{key.Source,key.Query,key.Page.ToString(System.Globalization.CultureInfo.InvariantCulture),"mobile-layout-v1"}:new[]{key.Source,key.Query,key.Page.ToString(System.Globalization.CultureInfo.InvariantCulture)}))));
         return Path.Combine(Library.DataFolder,"catalog-cache",hash+".json");
     }
     private static SavedCatalog? ReadSaved((string Source,string Query,int Page) key)
@@ -374,11 +374,13 @@ Rnnyp58XRStJ
     // Public mobile layout observed in m.z3.fm.har (2026-12-09).
     // Only metadata is read. No challenge fields, scripts, cookies, or
     // audio URLs are harvested or inferred from the numeric recording ID.
-    private static List<Track> Z3ObservedMobileRows(HtmlNode root,Uri actual)
+    private static List<Track>? Z3ObservedMobileRows(HtmlNode root,Uri actual)
     {
-        if(actual.Host!="m.z3.fm"||!Host("Z3.FM",actual))return new();
+        if(actual.Host!="m.z3.fm"||!Host("Z3.FM",actual))return null;
+        var candidates=Nodes(root,"//li["+Cl("tracks-item")+" and @data-id]").Where(row=>Nodes(row,".//*["+Cl("tracks-name-title")+"]").Length>0).Take(500).ToArray();
+        if(candidates.Length==0)return null;
         var rows=new List<Track>();
-        foreach(var row in Nodes(root,"//li["+Cl("tracks-item")+" and @data-id]").Take(500)){
+        foreach(var row in candidates){
             if(!Visible(row))continue;
             var id=Attr(row,"data-id");
             if(!Regex.IsMatch(id,@"^[0-9]{1,14}$"))continue;
@@ -563,7 +565,7 @@ Rnnyp58XRStJ
         }
         if(source=="Z3.FM"){
             var observed=Z3ObservedMobileRows(doc.DocumentNode,actual);
-            if(observed.Count>0)return observed;
+            if(observed!=null)return observed;
         }
         if(source=="Z3.FM")return results.Concat(Z3MobileRows(doc.DocumentNode,actual)).Concat(Z3PublicRows(doc.DocumentNode,actual)).Concat(Z3ArtworkRows(doc.DocumentNode,actual))
             .GroupBy(t=>Z3MetadataId(t.Title,t.Artist)).Select(group=>{
