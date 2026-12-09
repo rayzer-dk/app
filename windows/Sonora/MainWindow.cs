@@ -634,7 +634,7 @@ public sealed class MainWindow:Window
             RememberMiniPosition();mini=false;Topmost=library.MainTopmost;ResizeMode=ResizeMode.CanResize;MinWidth=440;MaxWidth=650*Math.Clamp(library.UiScale,90,125)/100.0;MinHeight=390;
             Width=Math.Clamp(mainWidth,MinWidth,MaxWidth);Height=Math.Max(mainHeight,MinHeight);Left=mainLeft;Top=mainTop;
         }
-        Build();Show();Activate();if(!mini){RevealCurrent();if(activeCatalog==null&&section is "Каталог" or "Радио")_=LoadCatalog(false);}
+        Build();Show();Activate();if(!mini){RevealCurrent();if(activeCatalog==null&&(section is "Каталог" or "Радио"))_=LoadCatalog(false);}
     }
     private void CreateTray()
     {
@@ -1032,7 +1032,7 @@ public sealed class MainWindow:Window
         var attempt=playCancel;attempt?.Cancel();
         SetStatus(message);
         await playbackGate.WaitAsync();
-        try{if(!exiting&&playCancel==attempt){opening=true;await Task.Run(audio.Stop);}}
+        try{if(!exiting&&playCancel==attempt&&audioEngine!=null){opening=true;await Task.Run(audio.Stop);}}
         finally{opening=false;playbackGate.Release();UpdatePlayer();}
     }
     private void RequestSeek(float position)=>_=SeekAsync(Math.Clamp(position,0,1),null);
@@ -1387,7 +1387,7 @@ public sealed class MainWindow:Window
     }
     internal void OpenFromExplorer(string[] paths)
     {
-        if(exiting)return;Show();Activate();if(paths.Length>0)_=ImportLocal(paths,true);
+        if(exiting)return;if(paths.Length==0){ShowFromTray();return;}Show();Activate();_=ImportLocal(paths,true);
     }
     internal async Task ImportLocal(string[] paths,bool play)
     {
