@@ -187,7 +187,11 @@ Rnnyp58XRStJ
     {
         if(page is <1 or >100)throw new ArgumentOutOfRangeException(nameof(page));
         query=query.Trim();if(query.Length>120)query=query[..120];
-        return new Uri((query.Length==0?"https://z3.fm/?sort=views":"https://z3.fm/mp3/search?keywords="+Uri.EscapeDataString(query))+(page>1?"&page="+page:""));
+        // The supplied mobile browser capture shows the ordinary public root
+        // document at m.z3.fm. Select that layout before making any request;
+        // never change host in response to an access denial.
+        var address=query.Length==0?"https://m.z3.fm/":"https://m.z3.fm/mp3/search?keywords="+Uri.EscapeDataString(query);
+        return new Uri(address+(page>1?(query.Length==0?"?":"&")+"page="+page:""));
     }
     private async Task<(string,Uri)> GetText(string source,Uri uri,CancellationToken ct,HttpMethod? method=null,string? body=null,Uri? referer=null,HttpClient? siteSession=null)
     {
@@ -367,6 +371,35 @@ Rnnyp58XRStJ
         }
         return title;
     }
+    // Public mobile layout observed in m.z3.fm.har (2026-12-09).
+    // Only metadata is read. No challenge fields, scripts, cookies, or
+    // audio URLs are harvested or inferred from the numeric recording ID.
+    private static List<Track> Z3ObservedMobileRows(HtmlNode root,Uri actual)
+    {
+        if(actual.Host!="m.z3.fm"||!Host("Z3.FM",actual))return new();
+        var rows=new List<Track>();
+        foreach(var row in Nodes(root,"//li["+Cl("tracks-item")+" and @data-id]").Take(500)){
+            if(!Visible(row))continue;
+            var id=Attr(row,"data-id");
+            if(!Regex.IsMatch(id,@"^[0-9]{1,14}$"))continue;
+            var names=Nodes(row,".//*["+Cl("tracks-name-title")+"]").Where(Visible).ToArray();
+            var artists=Nodes(row,".//*["+Cl("tracks-name-artist")+"]").Where(Visible).ToArray();
+            var times=Nodes(row,".//*["+Cl("tracks-time")+"]").Where(Visible).ToArray();
+            if(names.Length!=1||artists.Length!=1||times.Length!=1)continue;
+            var title=Text(names[0]);var artist=Text(artists[0]);var duration=Text(times[0]);
+            if(title.Length is 0 or >300||artist.Length is 0 or >300||!Regex.IsMatch(duration,@"^\d{1,3}:[0-5]\d$"))continue;
+            var pages=Nodes(row,".//a[@href and "+Cl("tracks-info")+"]").Where(Visible).Select(n=>Link(actual,Attr(n,"href"),"Z3.FM")).OfType<Uri>()
+                .Where(u=>IsPage("Z3.FM",u)).Distinct().ToArray();
+            if(pages.Length!=1||pages[0].AbsolutePath.TrimEnd('/')!="/song/"+id)continue;
+            // Do not accept conflicting public song links in the same row.
+            if(Nodes(row,".//a[@href]").Select(n=>Link(actual,Attr(n,"href"),"Z3.FM")).OfType<Uri>()
+                .Any(u=>IsPage("Z3.FM",u)&&u.AbsolutePath.TrimEnd('/')!="/song/"+id))continue;
+            var art=Nodes(row,".//*["+Cl("tracks-pic")+"]").Select(Row=>RowArtwork(Row,actual))
+                .FirstOrDefault(u=>u.Length>0&&!u.Contains("tracks-blank",StringComparison.OrdinalIgnoreCase))??"";
+            rows.Add(new Track("Z3.FM:/song/"+id,title,artist,"Z3.FM",pages[0].AbsoluteUri,duration,ArtworkUrl:art));
+        }
+        return rows.DistinctBy(t=>t.Id).Take(200).ToList();
+    }
     private static IEnumerable<Track> Z3MobileRows(HtmlNode root,Uri actual)
     {
         // Port the Android catalog's explicit tracks-description parser.
@@ -527,6 +560,10 @@ Rnnyp58XRStJ
                 if(p==null&&rowId.Length>0&&!links.Any(a=>Link(actual,Attr(a,"href"),source) is Uri u&&IsPage(source,u)))p=new Uri(actual,"/song/"+rowId);
                 if(p!=null&&title.Length>0&&artist.Length>0)results.Add(new Track(source+":"+p.AbsolutePath.TrimEnd('/'),Z3CleanTitle(title,artist),artist,source,p.AbsoluteUri,Regex.Match(Text(row),@"\b\d{1,3}:[0-5]\d\b").Value,ArtworkUrl:RowArtwork(row,actual)));
             }
+        }
+        if(source=="Z3.FM"){
+            var observed=Z3ObservedMobileRows(doc.DocumentNode,actual);
+            if(observed.Count>0)return observed;
         }
         if(source=="Z3.FM")return results.Concat(Z3MobileRows(doc.DocumentNode,actual)).Concat(Z3PublicRows(doc.DocumentNode,actual)).Concat(Z3ArtworkRows(doc.DocumentNode,actual))
             .GroupBy(t=>Z3MetadataId(t.Title,t.Artist)).Select(group=>{
@@ -767,7 +804,7 @@ Rnnyp58XRStJ
         if(offset>0&&(res.StatusCode!=HttpStatusCode.PartialContent||res.Content.Headers.ContentRange?.From!=offset)){res.Dispose();throw new IOException("Сервер не поддерживает запрошенную перемотку");}
         return res;
     }
-    private static bool IsAudio(HttpResponseMessage r,bool attachment)
+    internal static bool IsAudio(HttpResponseMessage r,bool attachment)
     {
         var types=r.Content.Headers.TryGetValues("Content-Type",out var values)?values.SelectMany(x=>x.Split(',')).Select(x=>x.Split(';')[0].Trim().ToLowerInvariant()).ToArray():new[]{""};
         var file=r.Content.Headers.ContentDisposition?.DispositionType=="attachment";
