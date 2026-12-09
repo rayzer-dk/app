@@ -46,6 +46,8 @@ public sealed class Library
     public QueueCatalogResume? LastQueueCatalog {get;set;}
     public long LastPosition {get;set;}
     public string StartMode {get;set;}="window";
+    public bool ResumeOnStartup {get;set;}
+    public bool EqualizerEnabled {get;set;}=true;
     public float[] EqualizerBands {get;set;}=new float[10];
     public float EqualizerPreamp {get;set;}
     public bool GlobalHotkeys {get;set;}=true;
@@ -64,7 +66,7 @@ public sealed class Library
         try { var result=JsonSerializer.Deserialize<Library>(File.ReadAllText(FilePath)) ?? new();
             // Old releases enabled topmost implicitly; turn it off once on upgrade.
             if(result.MiniLayoutRevision<1){result.MiniTopmost=false;result.MainTopmost=false;result.MiniLayoutRevision=1;}
-            result.MigrateLoudness();return result; }
+            result.MigrateLoudness();if(result.StartMode!="tray")result.StartMode="window";return result; }
         catch(JsonException) { return new(); }
         catch(IOException) { return new(); }
     }
