@@ -52,7 +52,8 @@ internal static class QueueNavigation
         _=>false
     };
 }
-internal sealed class ProviderHttpException(int code,string host="",string phase=""):IOException("Источник вернул HTTP "+code+(host.Length>0?" · "+host:"")+(phase.Length>0?" · "+phase:""))
+internal sealed class ProviderHttpException(int code,string host="",string phase="",bool browserChallenge=false):IOException("Источник вернул HTTP "+code+(host.Length>0?" · "+host:"")+(phase.Length>0?" · "+phase:"")+(browserChallenge?" · Cloudflare требует проверки браузера":""))
 {
     internal int Code {get;}=code;
+    internal bool BrowserChallenge {get;}=browserChallenge;
 }
