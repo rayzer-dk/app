@@ -120,7 +120,7 @@ internal static class Artwork
             using var timeout=CancellationTokenSource.CreateLinkedTokenSource(ct);timeout.CancelAfter(TimeSpan.FromSeconds(10));
             using var response=await (url.StartsWith("radio-logo:",StringComparison.Ordinal)?Radio.OpenLogo(url[11..],timeout.Token):OpenImage(url,timeout.Token)).ConfigureAwait(false);
             if(!response.IsSuccessStatusCode||response.Content.Headers.ContentLength is >4_000_000)return null;
-            if(response.Content.Headers.ContentType?.MediaType is not ("image/jpeg" or "image/png" or "image/webp" or "image/x-icon" or "image/vnd.microsoft.icon" or "image/gif"))return null;
+            if(response.Content.Headers.ContentType?.MediaType is not ("image/jpeg" or "image/png" or "image/webp" or "image/x-icon" or "image/vnd.microsoft.icon" or "image/gif" or "image/bmp" or "image/x-ms-bmp"))return null;
             using var input=await response.Content.ReadAsStreamAsync(timeout.Token).ConfigureAwait(false);
             using var mem=new MemoryStream();var buf=new byte[16384];
             while(true){var n=await input.ReadAsync(buf,timeout.Token).ConfigureAwait(false);if(n==0)break;if(mem.Length+n>4_000_000)return null;mem.Write(buf,0,n);}
@@ -187,6 +187,13 @@ public sealed class CoverView:Grid
             var size=Width>100?320:96;
             var bitmap=await Artwork.Local(LocalFile,size,cts.Token);
             if(bitmap==null)bitmap=await Artwork.Get(Address,size).WaitAsync(cts.Token);
+            // A visible radio row may have arrived when the shared thumbnail
+            // queue was full. Retry once after a short wait; real failed URLs
+            // remain in the negative cache, and recycling cancels the wait.
+            if(bitmap==null&&Address.StartsWith("radio-logo:",StringComparison.Ordinal)){
+                await Task.Delay(750,cts.Token);
+                bitmap=await Artwork.Get(Address,size).WaitAsync(cts.Token);
+            }
             if(stamp!=generation||!IsLoaded||bitmap==null||cts.IsCancellationRequested)return;
             image.Source=bitmap;image.Visibility=Visibility.Visible;placeholder.Visibility=Visibility.Collapsed;
         }catch(OperationCanceledException){}
