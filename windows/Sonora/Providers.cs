@@ -178,7 +178,11 @@ Rnnyp58XRStJ
                 if(next==null||body!=null)throw new IOException("Неожиданное перенаправление");
                 current=next.IsAbsoluteUri?next:new Uri(current,next);continue;
             }
-            if(!res.IsSuccessStatusCode){var code=(int)res.StatusCode;res.Dispose();throw new ProviderHttpException(code,current.Host,media?"аудио":"страница");}
+            if(!res.IsSuccessStatusCode){
+                var code=(int)res.StatusCode;
+                var challenge=source=="Z3.FM"&&res.Headers.TryGetValues("cf-mitigated",out var mitigation)&&mitigation.Any(v=>v.Trim().Equals("challenge",StringComparison.OrdinalIgnoreCase));
+                res.Dispose();throw new ProviderHttpException(code,current.Host,media?"аудио":"страница",challenge);
+            }
             return res;
         }
         throw new IOException("Слишком много перенаправлений");
