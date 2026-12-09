@@ -19,6 +19,8 @@ public sealed class Playback : IDisposable
     private int volume=75;
     private float[] bands=new float[10];
     private float preamp;
+    private bool equalizerEnabled=true;
+    private Track? selectedTrack;
     private string device="";
     internal int CrossfadeMilliseconds {get;set;}=0;
     internal int FadeInMilliseconds {get;set;}=0;
@@ -105,14 +107,15 @@ public sealed class Playback : IDisposable
     public void SetDevice(string id){lock(mixLock){device=id;first.Player.SetOutputDevice(id);if(second!=null)second.Player.SetOutputDevice(id);}}
     private bool ApplyEq(Slot slot)
     {
+        if(!equalizerEnabled)return slot.Player.SetEqualizer(null);
         using var equalizer=new Equalizer();
         equalizer.SetPreamp(Math.Clamp(preamp,-20,20));
         for(uint i=0;i<equalizer.BandCount&&i<bands.Length;i++)equalizer.SetAmp(Math.Clamp(bands[i],-20,20),i);
         return slot.Player.SetEqualizer(equalizer);
     }
-    public bool ApplyEqualizer(float[] values,float level)
+    public bool ApplyEqualizer(float[] values,float level,bool enabled=true)
     {
-        lock(mixLock){bands=values.ToArray();preamp=level;var ok=ApplyEq(first);if(second!=null)ok=ApplyEq(second)&&ok;return ok;}
+        lock(mixLock){bands=values.ToArray();preamp=level;equalizerEnabled=enabled;var ok=ApplyEq(first);if(second!=null)ok=ApplyEq(second)&&ok;return ok;}
     }
     internal static string? LocalDemux(string path)=>Path.GetExtension(path).ToLowerInvariant() switch
     {
@@ -255,11 +258,12 @@ public sealed class Playback : IDisposable
         var slot=prepared;prepared=null;preparedTrack=null;
         if(slot!=null&&slot!=selected){slot.Stop();Gains(slot,1);}
     }
+    internal static bool CanCrossfade(Track? outgoing,Track incoming)=>outgoing?.Local==true&&incoming.Local;
     public async Task Start(Track track,Providers providers,CancellationToken ct,bool seamless=false,bool automatic=false,bool recovering=false)
     {
         var old=selected;
         var duration=Math.Clamp(CrossfadeMilliseconds,0,5000);
-        var overlap=!recovering&&duration>0&&old.Player.IsPlaying&&old.Media!=null;
+        var overlap=!recovering&&duration>0&&CanCrossfade(selectedTrack,track)&&old.Player.IsPlaying&&old.Media!=null;
         var gapless=seamless&&duration==0&&!old.Player.IsPlaying&&old.Media!=null;
         var primed=gapless&&track.Local&&prepared!=null&&preparedTrack?.Id==track.Id&&preparedTrack.LocalFile==track.LocalFile&&prepared.Player.State==VLCState.Paused;
         var next=primed?prepared!:(overlap||gapless?Other(old):old);
@@ -281,10 +285,11 @@ public sealed class Playback : IDisposable
             ct.ThrowIfCancellationRequested();
             selected=next;
             overlapping=overlap&&old.Player.IsPlaying;
-            var remaining=overlap?old.Player.Length-old.Player.Time:0;
-            var ramp=Overlapping?(remaining>0?Math.Min(duration,(int)Math.Min(int.MaxValue,remaining)):duration):fadeIn;
-            await Ramp(next,overlap?old:null,Math.Max(0,ramp),ct).ConfigureAwait(false);
+            var remaining=overlapping?Math.Max(0,old.Player.Length-old.Player.Time):0;
+            var ramp=overlapping?Math.Min(duration,(int)Math.Min(int.MaxValue,remaining)):overlap?0:fadeIn;
+            await Ramp(next,overlapping?old:null,Math.Max(0,ramp),ct).ConfigureAwait(false);
             if(next!=old)old.Stop();
+            selectedTrack=track;
         }
         catch
         {
@@ -297,7 +302,7 @@ public sealed class Playback : IDisposable
     }
     public void Stop()
     {
-        prepared=null;preparedTrack=null;first.Stop();second?.Stop();overlapping=false;
+        prepared=null;preparedTrack=null;selectedTrack=null;first.Stop();second?.Stop();overlapping=false;
         Gains(selected,1);
     }
     public void Dispose(){Stop();first.Dispose();second?.Dispose();vlc.Dispose();}
