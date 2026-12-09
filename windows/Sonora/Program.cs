@@ -23,7 +23,7 @@ public static class Program
         {
             // Native VLC libraries are loaded only when playback or sound settings need them.
             var app=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};
-            var window=new MainWindow();
+            var window=new MainWindow(allowStartupResume:args.Length==0);
             using var requests=new OpenRequests(paths=>app.Dispatcher.BeginInvoke(new Action(()=>window.OpenFromExplorer(paths))));
             if(args.Length>0)window.Loaded+=(_,_)=>window.OpenFromExplorer(args);
             app.Run(window);return 0;
@@ -203,6 +203,15 @@ internal static class SelfTest
             }
             Check(!Radio.PublicAddress(System.Net.IPAddress.Parse("127.0.0.1"))&&!Radio.PublicAddress(System.Net.IPAddress.Parse("192.168.1.1"))&&!Radio.PublicAddress(System.Net.IPAddress.Parse("::1")),"Radio rejects private IP");
             Check(Radio.PublicAddress(System.Net.IPAddress.Parse("8.8.8.8")),"Public IPv4");
+            Check(Radio.Logo("http://example.com/logo.png")=="radio-logo:https://example.com/logo.png"&&Radio.Logo("http://user@example.com/logo.png")==""&&Radio.Logo("http://example.com:8080/logo.png")=="","Radio logo HTTPS normalization and restrictions");
+            using(var sparseRadio=System.Text.Json.JsonDocument.Parse("["+string.Join(",",Enumerable.Repeat("""{"stationuuid":"not-a-guid","name":"Unavailable","url_resolved":"http://example.com/live"}""",Radio.PageSize))+"]")){
+                var radioPage=Radio.DecodePage(sparseRadio.RootElement);
+                Check(radioPage.Rows.Count==0&&radioPage.HasMore,"Filtered radio page must not end pagination");
+            }
+            using(var finalRadio=System.Text.Json.JsonDocument.Parse("[]"))Check(!Radio.DecodePage(finalRadio.RootElement).HasMore,"End of radio API results");
+            Check(!new Library().ResumeOnStartup&&new Library().EqualizerEnabled,"Explicit opt-in startup resume and preserved EQ defaults");
+            Check(!Playback.CanCrossfade(null,available)&&!Playback.CanCrossfade(available,missing),"Do not crossfade unbuffered online streams");
+
             var bytes=new byte[]{0,1,2,3,4,5,6,7};
             System.Net.Http.HttpResponseMessage Range(long offset)
             {
@@ -380,7 +389,7 @@ internal static class SelfTest
             window.TestQueuePagination();perf.Add("PASS: automatic queue paging 50→51, 100→101, 150→151; duplicate filtering, empty pages, original search context, mini mode, single-flight and bounded retry");
             benchClock.Restart();window.SmokeTestViews();benchClock.Stop();perfProcess.Refresh();
             perf.Add($"UI smoke scenarios: {benchClock.Elapsed.TotalMilliseconds:F1} ms; combined constructor+UI CPU {(perfProcess.TotalProcessorTime-cpuStart).TotalMilliseconds:F1} ms; process working set {perfProcess.WorkingSet64/1048576.0:F1} MiB; peak working set {perfProcess.PeakWorkingSet64/1048576.0:F1} MiB");
-            File.WriteAllText(report,"PASS: observed mobile Z3 catalog shape and audio response contracts, uniform left navigation and settings bounds, Android Z3 mobile parser fixtures, human-readable download names, numbered collisions, exact UKRtone cover selection and replacement, static ReplayGain configuration, constant playback envelope, equal-power transitions and fade migration, Easy Apps cover variants and source settings, grant separation, MP3 signature, Z3/UKRtone parsing, LibVLC local WAV playback, equalizer, main/mini window and themes, safe radio, HTTP range seeking, artwork URL validation, missing-track skip, offline fallback, all-unavailable stop interrupted-stream detection, Muzportal catalog, local M3U/M3U8 import/export, Lucide vectors, compact row templates and recursive local audio import and same-user Explorer IPC, ID3 Unicode round-trip, preservation, embedded offline artwork, PCM FFT and actual two-player overlap with local WAV."+Environment.NewLine+string.Join(Environment.NewLine,perf)+Environment.NewLine);
+            File.WriteAllText(report,"PASS: radio raw pagination, logo normalization, resume settings, EQ preferences, online crossfade restrictions, observed mobile Z3 catalog shape and audio response contracts, uniform left navigation and settings bounds, Android Z3 mobile parser fixtures, human-readable download names, numbered collisions, exact UKRtone cover selection and replacement, static ReplayGain configuration, constant playback envelope, equal-power transitions and fade migration, Easy Apps cover variants and source settings, grant separation, MP3 signature, Z3/UKRtone parsing, LibVLC local WAV playback, equalizer, main/mini window and themes, safe radio, HTTP range seeking, artwork URL validation, missing-track skip, offline fallback, all-unavailable stop interrupted-stream detection, Muzportal catalog, local M3U/M3U8 import/export, Lucide vectors, compact row templates and recursive local audio import and same-user Explorer IPC, ID3 Unicode round-trip, preservation, embedded offline artwork, PCM FFT and actual two-player overlap with local WAV."+Environment.NewLine+string.Join(Environment.NewLine,perf)+Environment.NewLine);
             return 0;
         }
         catch(Exception e){File.WriteAllText(report,"FAIL: "+e.GetType().Name+" "+e.Message);return 1;}
