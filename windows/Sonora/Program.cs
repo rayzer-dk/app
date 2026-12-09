@@ -12,6 +12,7 @@ public static class Program
     [STAThread]
     public static int Main(string[] args)
     {
+        if(args.Length==2&&args[0]=="--startup-test")return StartupTest.Run(args[1]);
         if(args.Length>0&&args[0]=="--live-test")return LiveTest.Run(args.Length>1?args[1]:Path.Combine(AppContext.BaseDirectory,"live-test.txt")).GetAwaiter().GetResult();
         if(args.Length==2&&args[0]=="--webview-test")return Z3WebWindow.TestRuntime(args[1]);
         if(args.Length==3&&args[0]=="--codec-test")return CodecTest.Run(args[1],args[2]);
@@ -20,7 +21,7 @@ public static class Program
         if(!first){if(!OpenRequests.Send(args).GetAwaiter().GetResult())MessageBox.Show("Не удалось передать файлы запущенной Sonora.","Sonora");return 0;}
         try
         {
-            Core.Initialize();
+            // Native VLC libraries are loaded only when playback or sound settings need them.
             var app=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};
             var window=new MainWindow();
             using var requests=new OpenRequests(paths=>app.Dispatcher.BeginInvoke(new Action(()=>window.OpenFromExplorer(paths))));
@@ -31,6 +32,39 @@ public static class Program
         {
             MessageBox.Show("Не удалось запустить Sonora: "+e.GetType().Name,"Sonora",MessageBoxButton.OK,MessageBoxImage.Error);return 1;
         }
+    }
+}
+internal static class StartupTest
+{
+    internal static int Run(string report)
+    {
+        // Fresh process, first rendered WPF frame, no network and dummy audio.
+        // The workflow also launches the installed executable normally.
+        var clock=System.Diagnostics.Stopwatch.StartNew();
+        var app=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};
+        var window=new MainWindow(smokeTest:true,deferAudio:true);
+        var constructor=clock.Elapsed.TotalMilliseconds;
+        var result=1;bool finished=false;
+        var timeout=new System.Windows.Threading.DispatcherTimer{Interval=TimeSpan.FromSeconds(35)};
+        async System.Threading.Tasks.Task Finish(string message,int code){
+            if(finished)return;finished=true;timeout.Stop();result=code;
+            File.WriteAllText(report,message);
+            await window.CloseStartupProbeAsync();app.Shutdown();
+        }
+        timeout.Tick+=async (_,_)=>await Finish("FAIL: startup test timed out",1);
+        window.ContentRendered+=async (_,_)=>{
+            if(finished)return;
+            var frame=clock.Elapsed.TotalMilliseconds;
+            try{
+                if(window.AudioInitialized||window.InitialSource!=Providers.DefaultSource||Providers.CatalogChoices()[0]!=Providers.DefaultSource)
+                    throw new InvalidOperationException("Startup must not initialize audio; Zaycev must be selected first");
+                var engine=System.Diagnostics.Stopwatch.StartNew();
+                await window.EnsureAudioAsync();engine.Stop();
+                if(!window.AudioInitialized)throw new InvalidOperationException("Deferred audio initialization did not complete");
+                await Finish($"PASS: fresh process constructor {constructor:F1} ms; first rendered window {frame:F1} ms; no audio engine before first frame; default source {window.InitialSource}; deferred dummy audio initialization {engine.Elapsed.TotalMilliseconds:F1} ms. No network; not a physical-device latency measurement.",0);
+            }catch(Exception e){await Finish("FAIL: "+e.GetType().Name+" · "+e.Message,1);}
+        };
+        timeout.Start();app.Run(window);return result;
     }
 }
 internal static class SelfTest
