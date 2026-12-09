@@ -294,6 +294,8 @@ internal static class SelfTest
                 Check(originalDefaults.CrossfadeMs==0&&originalDefaults.FadeInMs==0&&originalDefaults.FadeOutMs==0,"Migrate old default fade effects");
                 var custom=new Library{CrossfadeMs=3000,FadeInMs=350,FadeOutMs=500};custom.MigrateLoudness();
                 Check(custom.CrossfadeMs==3000&&custom.FadeInMs==350&&custom.FadeOutMs==500,"Retain custom fade settings");
+                Check(engine.ApplyEqualizer(new float[10],0,false),"Native equalizer bypass");
+                Check(engine.ApplyEqualizer(new float[10],0,true),"Native equalizer re-enable");
                 engine.SetVolume(63);Thread.Sleep(400);
                 Check(engine.CurrentEnvelope==1&&engine.CurrentRequestedVolume==63,"Master volume command remains constant during track");
                 // The dummy audio backend has no physical volume control. Record
