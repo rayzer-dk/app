@@ -107,7 +107,7 @@ public sealed class Playback : IDisposable
     public void SetDevice(string id){lock(mixLock){device=id;first.Player.SetOutputDevice(id);if(second!=null)second.Player.SetOutputDevice(id);}}
     private bool ApplyEq(Slot slot)
     {
-        if(!equalizerEnabled)return slot.Player.SetEqualizer(null);
+        if(!equalizerEnabled)return slot.Player.UnsetEqualizer();
         using var equalizer=new Equalizer();
         equalizer.SetPreamp(Math.Clamp(preamp,-20,20));
         for(uint i=0;i<equalizer.BandCount&&i<bands.Length;i++)equalizer.SetAmp(Math.Clamp(bands[i],-20,20),i);
@@ -192,6 +192,7 @@ public sealed class Playback : IDisposable
         {
             ct.ThrowIfCancellationRequested();
             var fraction=Math.Clamp(clock.Elapsed.TotalMilliseconds/milliseconds,0,1);
+            if(outgoing!=null&&!outgoing.Player.IsPlaying){Gains(incoming,1,outgoing,0);return;}
             if(outgoing==null)Gains(incoming,Ease(fraction));
             else{var mix=Mix(fraction);Gains(incoming,mix.Incoming,outgoing,mix.Outgoing);}
             if(fraction>=1)return;
