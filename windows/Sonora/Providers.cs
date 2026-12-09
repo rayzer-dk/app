@@ -15,16 +15,17 @@ using HtmlAgilityPack;
 namespace Sonora;
 public sealed class Providers : IDisposable
 {
-    public static readonly string[] Names={"Z3.FM","Зайцев.NET","UKRtone","Easy Apps RU","Easy Apps UA","Музпортал",Radio.Source};
+    internal const string DefaultSource="Зайцев.NET";
+    public static readonly string[] Names={DefaultSource,"Z3.FM","UKRtone","Easy Apps RU","Easy Apps UA","Музпортал",Radio.Source};
     public const string AllSources="Общий поиск";
     internal const string VkWebSource="VK Музыка (браузер)";
     internal static readonly string VkWebAddress="https://music.vk.com/";
-    internal static string[] CatalogChoices()=>new[]{AllSources}.Concat(Names.Where(x=>x!=Radio.Source)).Append(VkWebSource).ToArray();
+    internal static string[] CatalogChoices()=>new[]{DefaultSource,AllSources}.Concat(Names.Where(x=>x!=Radio.Source&&x!=DefaultSource)).Append(VkWebSource).ToArray();
 
     internal sealed record SourceLink(string Name,string Address,string Description,string Action);
     internal static readonly SourceLink[] SourceLinks={
-        new("Z3.FM","https://z3.fm/","Публичный музыкальный сайт","Открыть сайт"),
         new("Зайцев.NET","https://zaycev.net/","Публичный музыкальный сайт","Открыть сайт"),
+        new("Z3.FM","https://z3.fm/","Публичный музыкальный сайт","Открыть сайт"),
         new("UKRtone","https://ukrtone.com/","Украинский каталог; возможны региональные ограничения","Открыть сайт"),
         new("Easy Apps RU (ZK)","https://labs.easyapps.kz/apps/z3/data/popular?page=1","Сервер каталога RU (JSON), не веб-плеер","Открыть каталог"),
         new("Easy Apps UA (ZK)","https://labs.easyapps.kz/apps/z3/uk/popular/page/1","Сервер каталога UA (JSON), не веб-плеер","Открыть каталог"),
