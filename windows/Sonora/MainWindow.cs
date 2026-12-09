@@ -156,7 +156,7 @@ public sealed class MainWindow:Window
                queue.All(t=>saved.Sources.Contains(t.Source)))
                 queuePages=new QueuePageState(saved.Source,saved.Query??"",saved.Sources.Distinct().ToArray(),saved.Page,saved.Ended);
         }
-        Title="Sonora v0.4.0";Width=mainWidth;Height=mainHeight;MinWidth=440;MaxWidth=650;MinHeight=390;
+        Title="Sonora v0.4.1";Width=mainWidth;Height=mainHeight;MinWidth=440;MaxWidth=650;MinHeight=390;
         WindowStartupLocation=WindowStartupLocation.CenterScreen;WindowStyle=WindowStyle.None;
         WindowChrome.SetWindowChrome(this,new WindowChrome{CaptionHeight=0,ResizeBorderThickness=new Thickness(6),CornerRadius=new CornerRadius(12),GlassFrameThickness=new Thickness(0)});
         UseLayoutRounding=true;SnapsToDevicePixels=true;Topmost=library.MainTopmost;
@@ -323,7 +323,7 @@ public sealed class MainWindow:Window
         g.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star)});g.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});
         var brand=Horizontal();var logo=new Border{Width=22,Height=22,CornerRadius=new CornerRadius(6),Background=B("Accent"),Child=new LucideGlyph{Icon="music",Width=15,Height=15,Foreground=B("AccentInk"),HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center}};
         brand.Children.Add(logo);var text=Label(compact?"Sonora":"Sonora",compact?13:15,false,true);text.Margin=new Thickness(6,0,0,0);brand.Children.Add(text);
-        if(!compact){var version=Label("v0.4.0",11,true);version.Margin=new Thickness(7,1,0,0);brand.Children.Add(version);}
+        if(!compact){var version=Label("v0.4.1",11,true);version.Margin=new Thickness(7,1,0,0);brand.Children.Add(version);}
 
         Add(g,brand,0);
         var buttons=Horizontal();
@@ -386,7 +386,7 @@ public sealed class MainWindow:Window
         if(!library.CompactRows)list.ItemTemplate=normalRowTemplate??=(DataTemplate)XamlReader.Parse(@"<DataTemplate xmlns=""http://schemas.microsoft.com/winfx/2006/xaml/presentation"" xmlns:local=""clr-namespace:Sonora;assembly=Sonora""><Grid Margin=""3,1"" Height=""43""><Grid.ColumnDefinitions><ColumnDefinition Width=""40""/><ColumnDefinition Width=""*""/><ColumnDefinition Width=""Auto""/><ColumnDefinition Width=""Auto""/></Grid.ColumnDefinitions><Border Background=""{DynamicResource Surface}"" CornerRadius=""9"" Width=""32"" Height=""32"" HorizontalAlignment=""Left""><local:CoverView Cursor=""Hand"" ToolTip=""Информация о композиции"" LocalFile=""{Binding LocalFile}"" Address=""{Binding ArtworkUrl}""/></Border><StackPanel Grid.Column=""1"" VerticalAlignment=""Center""><TextBlock Text=""{Binding Title}"" FontSize=""13"" FontWeight=""SemiBold"" TextTrimming=""CharacterEllipsis""/><TextBlock Text=""{Binding Artist}"" HorizontalAlignment=""Left"" Tag=""artist-search"" Cursor=""Hand"" ToolTip=""Найти композиции исполнителя"" Foreground=""{DynamicResource Muted}"" FontSize=""12"" TextTrimming=""CharacterEllipsis""/></StackPanel><Button Grid.Column=""2"" Tag=""favorite"" CommandParameter=""{Binding}"" Margin=""2"" ToolTip=""Избранное""><local:LucideGlyph Icon=""heart"" Width=""17"" Height=""17""/></Button><Button Grid.Column=""3"" Tag=""download"" CommandParameter=""{Binding}"" Margin=""2"" ToolTip=""Скачать""><local:LucideGlyph Icon=""download"" Width=""17"" Height=""17""/></Button></Grid></DataTemplate>");
         if(library.CompactRows){var compactTemplate=@"<DataTemplate xmlns=""http://schemas.microsoft.com/winfx/2006/xaml/presentation"" xmlns:local=""clr-namespace:Sonora;assembly=Sonora""><Grid Margin=""4,1"" Height=""33""><Grid.ColumnDefinitions><ColumnDefinition Width=""36""/><ColumnDefinition Width=""*""/><ColumnDefinition Width=""Auto""/><ColumnDefinition Width=""Auto""/></Grid.ColumnDefinitions><local:CoverView Cursor=""Hand"" ToolTip=""Информация о композиции"" Width=""25"" Height=""25"" HorizontalAlignment=""Left"" LocalFile=""{Binding LocalFile}"" Address=""{Binding ArtworkUrl}""/><StackPanel Grid.Column=""1"" VerticalAlignment=""Center""><TextBlock Text=""{Binding Title}"" FontSize=""13"" TextTrimming=""CharacterEllipsis""/><TextBlock Text=""{Binding Artist}"" HorizontalAlignment=""Left"" Tag=""artist-search"" Cursor=""Hand"" ToolTip=""Найти композиции исполнителя"" Foreground=""{DynamicResource Muted}"" FontSize=""10"" TextTrimming=""CharacterEllipsis""/></StackPanel><Button Grid.Column=""2"" Tag=""favorite"" CommandParameter=""{Binding}"" Margin=""2"" Padding=""7,2"" ToolTip=""Избранное""><local:LucideGlyph Icon=""heart"" Width=""15"" Height=""15""/></Button><Button Grid.Column=""3"" Tag=""download"" CommandParameter=""{Binding}"" Margin=""2"" Padding=""7,2"" ToolTip=""Скачать""><local:LucideGlyph Icon=""download"" Width=""15"" Height=""15""/></Button></Grid></DataTemplate>";list.ItemTemplate=compactRowTemplate??=(DataTemplate)XamlReader.Parse(compactTemplate);}
         if(rowContainerStyle==null){var itemStyle=new Style(typeof(ListBoxItem));itemStyle.Setters.Add(new Setter(Control.HorizontalContentAlignmentProperty,HorizontalAlignment.Stretch));itemStyle.Setters.Add(new Setter(Control.PaddingProperty,new Thickness(0)));itemStyle.Setters.Add(new Setter(Control.ForegroundProperty,new DynamicResourceExtension("Fg")));
-        itemStyle.Setters.Add(new Setter(Control.TemplateProperty,(ControlTemplate)XamlReader.Parse(@"<ControlTemplate xmlns=""http://schemas.microsoft.com/winfx/2006/xaml/presentation"" xmlns:x=""http://schemas.microsoft.com/winfx/2006/xaml"" TargetType=""ListBoxItem""><Border x:Name=""row"" Background=""Transparent"" CornerRadius=""9"" BorderBrush=""Transparent"" BorderThickness=""1""><ContentPresenter/></Border><ControlTemplate.Triggers><Trigger Property=""Tag"" Value=""playing""><Setter TargetName=""row"" Property=""Background"" Value=""{DynamicResource Hover}""/><Setter TargetName=""row"" Property=""BorderBrush"" Value=""{DynamicResource Accent}""/></Trigger><Trigger Property=""IsMouseOver"" Value=""True""><Setter TargetName=""row"" Property=""Background"" Value=""{DynamicResource Surface}""/></Trigger><Trigger Property=""IsSelected"" Value=""True""><Setter TargetName=""row"" Property=""Background"" Value=""{DynamicResource Hover}""/><Setter TargetName=""row"" Property=""BorderBrush"" Value=""{DynamicResource Accent}""/></Trigger></ControlTemplate.Triggers></ControlTemplate>")));
+        itemStyle.Setters.Add(new Setter(Control.TemplateProperty,(ControlTemplate)XamlReader.Parse(@"<ControlTemplate xmlns=""http://schemas.microsoft.com/winfx/2006/xaml/presentation"" xmlns:x=""http://schemas.microsoft.com/winfx/2006/xaml"" TargetType=""ListBoxItem""><Border x:Name=""row"" Background=""Transparent"" CornerRadius=""9"" BorderBrush=""Transparent"" BorderThickness=""1""><ContentPresenter/></Border><ControlTemplate.Triggers><Trigger Property=""IsMouseOver"" Value=""True""><Setter TargetName=""row"" Property=""Background"" Value=""{DynamicResource Surface}""/></Trigger><Trigger Property=""IsSelected"" Value=""True""><Setter TargetName=""row"" Property=""Background"" Value=""{DynamicResource Surface}""/></Trigger><Trigger Property=""Tag"" Value=""playing""><Setter TargetName=""row"" Property=""Background"" Value=""{DynamicResource Hover}""/><Setter TargetName=""row"" Property=""BorderBrush"" Value=""{DynamicResource Accent}""/></Trigger></ControlTemplate.Triggers></ControlTemplate>")));
         rowContainerStyle=itemStyle;}list.ItemContainerStyle=rowContainerStyle;
         var owner=list;
         owner.ItemContainerGenerator.StatusChanged+=(_,_)=>QueueVisibleRows(owner);
@@ -585,8 +585,38 @@ public sealed class MainWindow:Window
             queueTestLoader=null;ResetQueuePages();queue=oldQueue;queuePages=oldState;current=oldTrack;section=oldSection;mini=oldMini;repeat=oldRepeat;shuffle=oldShuffle;catalogReady=oldReady;nextQueueCheck=oldCheck;SynchronizationContext.SetSynchronizationContext(oldContext);
         }
     }
+    private void TestPlaybackRowFollowing()
+    {
+        var oldQueue=queue;var oldCurrent=current;var oldSection=section;var oldState=queuePages;var oldShuffle=shuffle;
+        try{
+            var first=new Track("row-one","First","Artist","Зайцев.NET","");
+            var second=first with{Id="row-two",Title="Second"};
+            var third=first with{Id="row-three",Title="Third"};
+            section="Очередь";queue=new List<Track>{first,second,third};queuePages=null;shuffle=false;
+            current=first;Build();
+            if(list==null)throw new InvalidOperationException("Queue list missing");
+            list.SelectedItem=first;
+            current=second;FollowPlaybackRow();
+            if(!Equals(list.SelectedItem,second)||QueueNext(current.Id,1)?.Id!=third.Id)
+                throw new InvalidOperationException("Selection must follow actual playing track and queue order");
+            list.SelectedItem=first;
+            if(QueueNext(current.Id,1)?.Id!=third.Id)
+                throw new InvalidOperationException("Old mouse selection must not control next track");
+            current=third;FollowPlaybackRow();
+            if(!Equals(list.SelectedItem,third))throw new InvalidOperationException("Old selected row must clear");
+            // Accent border belongs only to the playing state, not the normal selection.
+            if(rowContainerStyle?.Setters.OfType<Setter>().FirstOrDefault(x=>x.Property==Control.TemplateProperty)?.Value is not ControlTemplate template)
+                throw new InvalidOperationException("Row control template missing");
+            var playingTrigger=template.Triggers.OfType<Trigger>().Single(x=>x.Property==FrameworkElement.TagProperty&&Equals(x.Value,"playing"));
+            var selectionTrigger=template.Triggers.OfType<Trigger>().Single(x=>x.Property==ListBoxItem.IsSelectedProperty);
+            if(!playingTrigger.Setters.OfType<Setter>().Any(x=>x.Property==Border.BorderBrushProperty)||
+                selectionTrigger.Setters.OfType<Setter>().Any(x=>x.Property==Border.BorderBrushProperty))
+                throw new InvalidOperationException("Only current playback row gets the accent border");
+        }finally{queue=oldQueue;current=oldCurrent;section=oldSection;queuePages=oldState;shuffle=oldShuffle;Build();}
+    }
     internal void SmokeTestViews()
     {
+        TestPlaybackRowFollowing();
         catalog.Add(new Track("fixture","Test song","Test artist","Z3.FM","https://z3.fm/song/123"));RefreshRows();
         if(list?.ItemTemplate.LoadContent() is not Grid template)throw new InvalidOperationException("Catalog row template");
         if(search?.Height!=29||sources?.Height!=29||MaxWidth>812.5||MinWidth>MaxWidth)throw new InvalidOperationException("Compact search");
@@ -662,11 +692,21 @@ public sealed class MainWindow:Window
             if(queue.Any(t=>t.Id==current.Id)){RememberScroll();section="Очередь";Build();}
             else{revealCurrentPending=true;return;}
         }
+        FollowPlaybackRow();
+    }
+    // Selection belongs to the current list; a new playback attempt must not
+    // leave the previous song selected. Never switch sections from this helper.
+    private void FollowPlaybackRow()
+    {
+        if(mini||current==null||list==null||exiting)return;
         var view=list;var id=current.Id;
+        var target=view.Items.OfType<Track>().FirstOrDefault(t=>t.Id==id);
+        view.SelectedItem=target;
+        UpdateVisibleRows();
+        if(target==null)return;
         Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle,new Action(()=>{
-            if(exiting||mini||view==null||list!=view||current?.Id!=id)return;
-            var target=view.Items.OfType<Track>().FirstOrDefault(t=>t.Id==id);
-            if(target!=null){view.SelectedItem=target;view.ScrollIntoView(target);UpdateVisibleRows();}
+            if(exiting||mini||!IsVisible||list!=view||current?.Id!=id||!ReferenceEquals(view.SelectedItem,target))return;
+            view.ScrollIntoView(target);UpdateVisibleRows();
         }));
     }
     private void SelectSection(string name){RememberScroll();var wasRadio=source==Radio.Source;section=name;if(name=="Радио"){source=Radio.Source;query="";Build();if(!wasRadio)_=LoadCatalog(false);}else if(name=="Каталог"&&wasRadio){source=Providers.DefaultSource;query="";Build();_=LoadCatalog(false);}else Build();}
@@ -726,7 +766,9 @@ public sealed class MainWindow:Window
     {
         if(list==null)return;var target=list;var id=(target.SelectedItem as Track)?.Id;var offset=Child<ScrollViewer>(target)?.VerticalOffset??0;
         if(target.ItemsSource==null&&scrollPositions.TryGetValue(ScrollKey(),out var saved)){id=saved.Id;offset=saved.Offset;}
-        var rows=Rows();target.ItemsSource=new ObservableCollection<Track>(rows);target.SelectedItem=rows.FirstOrDefault(t=>t.Id==id);
+        var rows=Rows();
+        if(target.ItemsSource==null&&current!=null&&rows.Any(t=>t.Id==current.Id))id=current.Id;
+        target.ItemsSource=new ObservableCollection<Track>(rows);target.SelectedItem=rows.FirstOrDefault(t=>t.Id==id);
         Dispatcher.BeginInvoke(DispatcherPriority.Loaded,new Action(()=>{if(!exiting&&list==target){Child<ScrollViewer>(target)?.ScrollToVerticalOffset(offset);UpdateVisibleRows();}}));
     }
     private void SetStatus(string text){status=text;if(statusText!=null)statusText.Text=text;if(z3WebNotice!=null)z3WebNotice.Visibility=section=="Каталог"&&source=="Z3.FM"&&catalog.Count==0&&text.StartsWith("Z3.FM: HTTP 403",StringComparison.Ordinal)?Visibility.Visible:Visibility.Collapsed;}
@@ -856,7 +898,7 @@ public sealed class MainWindow:Window
             if(!more)catalog.Clear();
             var added=QueueNavigation.AppendUnique(catalog,rows);page=requested;catalogReady=selectedSource!=Providers.AllSources||failed<selectedSources.Length;loadedCatalogSources=selectedSources;endOfCatalog=selectedSource==Radio.Source?!radioHasMore:more&&added.Count==0&&failed==0&&q.Length==0;
             if(more&&catalogReady&&queuePages is { } continuation&&SameCatalog(continuation)&&continuation.Pending==null&&continuation.Page+1==requested)AcceptQueuePage(continuation,requested,rows);if(more&&(section is "Каталог" or "Радио")&&list?.ItemsSource is ObservableCollection<Track> visible){foreach(var track in added)visible.Add(track);UpdateVisibleRows();}else RefreshRows();
-            if(pendingScrollKey==ScrollKey()&&scrollPositions.TryGetValue(pendingScrollKey,out var saved)){var view=list;Dispatcher.BeginInvoke(DispatcherPriority.Loaded,new Action(()=>{if(view!=null&&list==view){Child<ScrollViewer>(view)?.ScrollToVerticalOffset(saved.Offset);view.SelectedItem=catalog.FirstOrDefault(t=>t.Id==saved.Id);}}));}pendingScrollKey=null;
+            if(pendingScrollKey==ScrollKey()&&scrollPositions.TryGetValue(pendingScrollKey,out var saved)){var view=list;Dispatcher.BeginInvoke(DispatcherPriority.Loaded,new Action(()=>{if(view!=null&&list==view){if(current!=null&&view.Items.OfType<Track>().Any(t=>t.Id==current.Id))FollowPlaybackRow();else{Child<ScrollViewer>(view)?.ScrollToVerticalOffset(saved.Offset);view.SelectedItem=catalog.FirstOrDefault(t=>t.Id==saved.Id);}}}));}pendingScrollKey=null;
             if(revealCurrentPending)RevealCurrent();
             var stale=selectedSource==Providers.AllSources?library.SearchSources.Any(x=>providers.IsStaleCatalog(x,q,requested)):providers.IsStaleCatalog(selectedSource,q,requested);
             SetStatus(catalog.Count+(selectedSource==Radio.Source?" станций · ":" композиций · ")+selectedSource+(stale?" · сохранённый каталог, временно нет связи":"")+(failed>0?" · недоступно источников: "+failed:"")+(q.Length>0&&selectedSource is "UKRtone" or "Зайцев.NET" or "Easy Apps UA" or "Музпортал" or Providers.AllSources?" · часть поиска по страницам каталога":""));
@@ -922,7 +964,7 @@ public sealed class MainWindow:Window
             await playbackGate.WaitAsync(token);acquired=true;token.ThrowIfCancellationRequested();
             opening=true;failureHandled=false;stoppedForUnavailable=false;
             playerSnapshot=default;current=t;playingFile=QueueNavigation.PreferOffline(t,library.Downloads);
-            Interlocked.Exchange(ref lastKnownPosition,resumePosition);UpdatePlayer();UpdateVisibleRows();SetStatus("Подключение · "+playingFile.Source);
+            Interlocked.Exchange(ref lastKnownPosition,resumePosition);UpdatePlayer();FollowPlaybackRow();SetStatus("Подключение · "+playingFile.Source);
             if(audioEngine==null){SetStatus("Запуск аудиодвижка…");await EnsureAudioAsync();token.ThrowIfCancellationRequested();SetStatus("Подключение · "+playingFile.Source);}
             var file=playingFile;var seamless=automatic&&!recovering&&library.SeamlessLocal&&file.Local;await Task.Run(()=>audio.Start(file,providers,token,seamless,automatic,recovering),token);token.ThrowIfCancellationRequested();
         }
@@ -944,7 +986,7 @@ public sealed class MainWindow:Window
         {
             rememberedAttempt=attempt;library.LastTrack=current;library.LastPosition=Math.Max(0,audio.Player.Time);
             try{library.Remember(current,save:false);Persist();}catch(Exception e)when(e is IOException or UnauthorizedAccessException){SetStatus("Не удалось сохранить историю");}
-            if(section=="История"||section=="Очередь")RefreshRows();
+            if(section=="История"||section=="Очередь"){RefreshRows();FollowPlaybackRow();}
         }
         UpdatePlayer();
     }
@@ -1129,7 +1171,7 @@ public sealed class MainWindow:Window
         transitionTimer.Stop();resumePosition=0;
         if(!automatic){skippedTracks.Clear();stoppedForUnavailable=false;}
         if(automatic&&!fromFailure&&repeat&&current!=null&&!skippedTracks.Contains(current.Id)&&delta>0){Play(current,true,automatic:true);return;}
-        var id=pendingTrack?.Id??current?.Id;
+        var id=automatic?current?.Id??pendingTrack?.Id:pendingTrack?.Id??current?.Id;
         var next=QueueNext(id,delta);
         if(next==null&&delta>0&&queuePages is { } state&&!state.Ended){
             var ticket=advanceEpoch;waitingAdvance=true;
