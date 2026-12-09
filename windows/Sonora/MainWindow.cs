@@ -217,8 +217,16 @@ public sealed class MainWindow:Window
         var engine=await Task.Run(()=>CreatePlayback(testMode,gain,volume,bands,preamp,output,crossfade,fadeIn,fadeOut));
         if(exiting){await Task.Run(engine.Dispose);throw new OperationCanceledException();}
         // Volume may have been changed while the native engine was starting.
-        engine.SetVolume(library.Volume);
-        audioEngine=engine;BindAudio(engine);
+        try{engine.SetVolume(library.Volume);engine.ApplyEqualizer(library.EqualizerBands,library.EqualizerPreamp);audioEngine=engine;BindAudio(engine);}
+        catch{await Task.Run(engine.Dispose);audioEngine=null;throw;}
+    }
+    internal async Task CloseStartupProbeAsync()
+    {
+        if(!testMode)throw new InvalidOperationException("Test-only startup probe");
+        exiting=true;timer.Stop();transitionTimer.Stop();persistTimer.Stop();
+        if(audioInitialization is Task pending){try{await pending;}catch(Exception e){System.Diagnostics.Debug.WriteLine(e.GetType().Name);}}
+        if(audioEngine is Playback engine)await Task.Run(engine.Dispose);
+        providers.Dispose();tray.Dispose();Close();
     }
     private SolidColorBrush Color(string hex)=>new((Color)ColorConverter.ConvertFromString(hex));
     private Brush B(string key)=>(Brush)Resources[key];
