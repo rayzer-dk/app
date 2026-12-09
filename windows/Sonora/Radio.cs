@@ -40,14 +40,21 @@ internal static class Radio
             }
             throw new IOException("Нет доступного публичного радиосервера");
         }}){Timeout=Timeout.InfiniteTimeSpan};
-    internal static string Logo(string raw)=>Uri.TryCreate(raw,UriKind.Absolute,out var uri)&&Safe(uri)?"radio-logo:"+uri.AbsoluteUri:"";
+    internal const int PageSize=100,MaxPages=500;
+    internal static string Logo(string raw)
+    {
+        if(!Uri.TryCreate(raw,UriKind.Absolute,out var uri))return "";
+        // Legacy published HTTP favicon URLs frequently also work on HTTPS.
+        if(uri.Scheme=="http"&&uri.Port==80&&uri.UserInfo.Length==0&&uri.Fragment.Length==0)uri=new UriBuilder(uri){Scheme="https",Port=443}.Uri;
+        return Safe(uri)?"radio-logo:"+uri.AbsoluteUri:"";
+    }
     internal static async Task<HttpResponseMessage> OpenLogo(string raw,CancellationToken ct)
     {
         if(!Uri.TryCreate(raw,UriKind.Absolute,out var current)||!Safe(current))throw new IOException("Недопустимый логотип");
         var seen=new HashSet<string>();
         for(int i=0;i<4;i++){
             if(!Safe(current)||!seen.Add(current.AbsoluteUri))throw new IOException("Недопустимое перенаправление логотипа");
-            using var req=new HttpRequestMessage(HttpMethod.Get,current);req.Headers.UserAgent.ParseAdd("SonoraDesktop");
+            using var req=new HttpRequestMessage(HttpMethod.Get,current);req.Headers.UserAgent.ParseAdd("SonoraDesktop");req.Headers.Accept.ParseAdd("image/*");
             var res=await Client.SendAsync(req,HttpCompletionOption.ResponseHeadersRead,ct).ConfigureAwait(false);
             if((int)res.StatusCode is 301 or 302 or 303 or 307 or 308){var next=res.Headers.Location;res.Dispose();if(next==null)throw new IOException("Нет адреса логотипа");current=next.IsAbsoluteUri?next:new Uri(current,next);continue;}
             return res;
@@ -55,25 +62,33 @@ internal static class Radio
         throw new IOException("Слишком много перенаправлений логотипа");
     }
     private static string Field(JsonElement e,string key)=>e.TryGetProperty(key,out var v)&&v.ValueKind!=JsonValueKind.Null?v.ToString():"";
-    internal static async Task<List<Track>> Catalog(string query,int page,CancellationToken ct,string country="",string language="",string genre="")
+    internal sealed record StationPage(List<Track> Rows,bool HasMore);
+    internal static async Task<List<Track>> Catalog(string query,int page,CancellationToken ct,string country="",string language="",string genre="")=>
+        (await CatalogPage(query,page,ct,country,language,genre)).Rows;
+    internal static async Task<StationPage> CatalogPage(string query,int page,CancellationToken ct,string country="",string language="",string genre="")
     {
+        if(page<1||page>MaxPages)throw new ArgumentOutOfRangeException(nameof(page));
         using var limit=CancellationTokenSource.CreateLinkedTokenSource(ct);limit.CancelAfter(TimeSpan.FromSeconds(20));
-        var api=new Uri("https://de1.api.radio-browser.info/json/stations/search?hidebroken=true&codec=MP3&order=votes&reverse=true&limit=40&offset="+(page-1)*40+"&name="+Uri.EscapeDataString(query)+(country.Length==0?"":"&countrycode="+Uri.EscapeDataString(country))+(language.Length==0?"":"&language="+Uri.EscapeDataString(language))+(genre.Length==0?"":"&tag="+Uri.EscapeDataString(genre)));
+        var api=new Uri("https://de1.api.radio-browser.info/json/stations/search?hidebroken=true&codec=MP3&order=votes&reverse=true&limit="+PageSize+"&offset="+(page-1)*PageSize+"&name="+Uri.EscapeDataString(query)+(country.Length==0?"":"&countrycode="+Uri.EscapeDataString(country))+(language.Length==0?"":"&language="+Uri.EscapeDataString(language))+(genre.Length==0?"":"&tag="+Uri.EscapeDataString(genre)));
         using var req=new HttpRequestMessage(HttpMethod.Get,api);req.Headers.UserAgent.ParseAdd("SonoraDesktop/0.1.8");
         using var response=await Client.SendAsync(req,HttpCompletionOption.ResponseHeadersRead,limit.Token);
         if(!response.IsSuccessStatusCode)throw new IOException("Радио: HTTP "+(int)response.StatusCode);
         using var input=await response.Content.ReadAsStreamAsync(limit.Token);
         using var mem=new MemoryStream();var buf=new byte[16384];
         while(true){var n=await input.ReadAsync(buf,limit.Token);if(n==0)break;if(mem.Length+n>2_000_000)throw new IOException("Слишком большой каталог радио");mem.Write(buf,0,n);}
-        using var json=JsonDocument.Parse(mem.ToArray());var rows=new List<Track>();
-        foreach(var e in json.RootElement.EnumerateArray().Take(40))
+        using var json=JsonDocument.Parse(mem.ToArray());return DecodePage(json.RootElement);
+    }
+    internal static StationPage DecodePage(JsonElement entries)
+    {
+        var rows=new List<Track>();
+        foreach(var e in entries.EnumerateArray().Take(PageSize))
         {
             var id=Field(e,"stationuuid");var name=Field(e,"name").Trim();
             var stream=Field(e,"url_resolved");
             if(Guid.TryParse(id,out _)&&name.Length>0&&Uri.TryCreate(stream,UriKind.Absolute,out var u)&&Safe(u))
                 rows.Add(new Track("radio:"+id,name,Field(e,"country"),Source,u.AbsoluteUri,"LIVE",ArtworkUrl:Logo(Field(e,"favicon"))));
         }
-        return rows.DistinctBy(x=>x.Id).ToList();
+        return new StationPage(rows.DistinctBy(x=>x.Id).ToList(),entries.GetArrayLength()>=PageSize);
     }
     internal static async Task<HttpResponseMessage> Open(Track t,CancellationToken ct)
     {
