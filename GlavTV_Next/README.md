@@ -1,0 +1,2 @@
+GlavTV Next 0.1.1 — independent Android / Android TV player.
+Kotlin, Compose, Material3, Media3, Coil. HTTPS M3U and JSON feeds and direct HTTPS/RTSP playback. No executable remote providers. Includes quality fallback, explicit remote media keys, focus highlighting and TV launcher. Original provider modules not included. Compile with Android SDK 36 by default. Android 17: gradle -PandroidCompileSdk=37 -PandroidTargetSdk=37 :app:assembleDebug when API 37 is available. Device testing pending.

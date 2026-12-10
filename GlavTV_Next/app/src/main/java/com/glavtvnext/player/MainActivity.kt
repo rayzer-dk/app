@@ -1,0 +1,238 @@
+package com.glavtvnext.player
+
+import android.os.Bundle
+import android.app.UiModeManager
+import android.view.KeyEvent
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.foundation.border
+import android.content.res.Configuration
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.*
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.PlayerView
+import coil3.compose.AsyncImage
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.CancellationException
+
+private val night = darkColorScheme(primary = Color(0xFF5EEAD4), background = Color(0xFF10151F), surface = Color(0xFF182331), onSurface = Color(0xFFF0F5F9), surfaceVariant = Color(0xFF263746))
+private val day = lightColorScheme(primary = Color(0xFF006B60), background = Color(0xFFF5F8FA), surface = Color.White)
+@androidx.annotation.OptIn(UnstableApi::class)
+class MainActivity : ComponentActivity() {
+    private var activePlayer: ExoPlayer? = null
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent { App(Store(this)) { activePlayer = it } }
+    }
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val p = activePlayer ?: return super.dispatchKeyEvent(event)
+        val key = event.keyCode
+        if (key in listOf(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE, KeyEvent.KEYCODE_MEDIA_REWIND, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD)) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) when (key) {
+                KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> if (p.playWhenReady) p.pause() else p.play()
+                KeyEvent.KEYCODE_MEDIA_PLAY -> p.play()
+                KeyEvent.KEYCODE_MEDIA_PAUSE -> p.pause()
+                KeyEvent.KEYCODE_MEDIA_REWIND -> if (p.isCurrentMediaItemSeekable) p.seekBack()
+                KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> if (p.isCurrentMediaItemSeekable) p.seekForward()
+            }
+            return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
+    override fun onStop() { activePlayer?.pause(); super.onStop() }
+}
+
+@androidx.annotation.OptIn(UnstableApi::class)
+@Composable
+fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
+    var page by remember { mutableStateOf("Каталог") }
+    var theme by remember { mutableStateOf(store.get("theme", "Системная")) }
+    var quality by remember { mutableStateOf(store.get("quality", "Авто")) }
+    var feeds by remember { mutableStateOf(store.feeds()) }
+    var videos by remember { mutableStateOf(store.cache()) }
+    var favorites by remember { mutableStateOf(store.ids("favorites")) }
+    var history by remember { mutableStateOf(store.ids("history")) }
+    var query by remember { mutableStateOf("") }
+    var category by remember { mutableStateOf("Все") }
+    var playing by remember { mutableStateOf<Video?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var notice by remember { mutableStateOf("") }
+    var adding by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    fun refresh(next: List<Feed> = feeds) {
+        if (busy) return
+        busy = true; notice = ""
+        scope.launch {
+            try {
+                val result = mutableListOf<Video>()
+                for (feed in next) result += loadFeed(feed)
+                videos = result.distinctBy { it.id }; store.cache(videos)
+                notice = "Каталог обновлён: ${videos.size} записей"
+                if (category != "Все" && videos.none { it.category == category }) category = "Все"
+            } catch (e: CancellationException) { throw e } catch (e: Exception) { notice = "Не удалось обновить каталог. Сохранены предыдущие данные. ${e.javaClass.simpleName}" }
+            finally { busy = false }
+        }
+    }
+    fun toggle(id: String) { favorites = if (id in favorites) favorites-id else favorites+id; store.ids("favorites", favorites) }
+    fun play(video: Video) { history = history+video.id; store.ids("history",history); playing = video }
+    val context = LocalContext.current
+    val tv = (context.getSystemService(android.content.Context.UI_MODE_SERVICE) as UiModeManager).currentModeType == Configuration.UI_MODE_TYPE_TELEVISION
+    val initialFocus = remember { FocusRequester() }
+    val pages = listOf("Каталог", "Избранное", "История", "Источники", "Настройки")
+    MaterialTheme(colorScheme = if (theme == "Тёмная" || theme == "Системная" && isSystemInDarkTheme()) night else day) {
+        Surface(Modifier.fillMaxSize()) {
+            val current = playing
+            if (current != null) {
+                BackHandler { playing = null }
+                Playback(current, quality, store, { quality = it; store.set("quality", it) }, { playing = null }, playerChanged)
+            } else {
+                BoxWithConstraints(Modifier.fillMaxSize().systemBarsPadding()) {
+                    val wide = tv || maxWidth >= 700.dp
+                    val nav: @Composable () -> Unit = {
+                        if (wide) Column(Modifier.width(if(tv) 210.dp else 180.dp).fillMaxHeight().background(MaterialTheme.colorScheme.surface).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("GLAVTV / NEXT", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)
+                            Spacer(Modifier.height(20.dp))
+                            pages.forEachIndexed { index, p ->
+                                var focused by remember { mutableStateOf(false) }
+                                val m = Modifier.fillMaxWidth().then(if(index==0 && tv) Modifier.focusRequester(initialFocus) else Modifier).onFocusChanged{focused=it.isFocused}.border(if(focused) 3.dp else 0.dp, if(focused) MaterialTheme.colorScheme.primary else Color.Transparent, RoundedCornerShape(24.dp))
+                                if (page == p) Button(onClick = {page=p}, modifier=m) { Text(p) } else OutlinedButton(onClick={page=p},modifier=m) {Text(p)}
+                            }
+                        } else Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).horizontalScroll(rememberScrollState()).padding(8.dp), horizontalArrangement=Arrangement.spacedBy(6.dp)) { pages.forEach { p -> FilterChip(selected=page==p,onClick={page=p},label={Text(p)}) } }
+                    }
+                    val body: @Composable (Modifier) -> Unit = { modifier ->
+                        Column(modifier.padding(14.dp), verticalArrangement=Arrangement.spacedBy(10.dp)) {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment=Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) { Text("GLAVTV NEXT",color=MaterialTheme.colorScheme.primary,style=MaterialTheme.typography.labelLarge); Text(page,style=MaterialTheme.typography.headlineMedium) }
+                                if(page=="Каталог" || page=="Источники") OutlinedButton(onClick={refresh()},enabled=!busy && feeds.isNotEmpty()) {Text("Обновить")}
+                            }
+                            if(busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                            if(notice.isNotEmpty()) Text(notice,style=MaterialTheme.typography.bodySmall)
+                            when(page) {
+                                "Источники" -> {
+                                    Button(onClick={adding=true},enabled=!busy) {Text("Добавить источник")}
+                                    Text("Поддерживаются HTTPS-плейлисты M3U, JSON-каталоги и прямые ссылки на видео.")
+                                    val demo = Feed("Big Buck Bunny — тест HLS", "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8", "Видео")
+                                    if(feeds.none{it.url==demo.url}) OutlinedButton(onClick={val next=feeds+demo;feeds=next;store.feeds(next);refresh(next)},enabled=!busy){Text("Добавить тестовый фильм")}
+                                    LazyColumn(verticalArrangement=Arrangement.spacedBy(8.dp)) {items(feeds) { feed -> Card { Row(Modifier.fillMaxWidth().padding(12.dp),verticalAlignment=Alignment.CenterVertically) {Column(Modifier.weight(1f)){Text(feed.name,style=MaterialTheme.typography.titleMedium);Text(feed.type)};TextButton(onClick={val next=feeds-feed;feeds=next;store.feeds(next);refresh(next)},enabled=!busy){Text("Удалить")}} } }}
+                                }
+                                "Настройки" -> Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+                                    Text("Качество видео",style=MaterialTheme.typography.titleLarge)
+                                    Options(listOf("Авто","480p","720p","1080p"),quality){quality=it;store.set("quality",it)}
+                                    Text("Если дорожки выбранного разрешения нет, используется лучшее доступное качество не выше выбранного; если ниже нет — минимальное доступное; в плеере отображается фактическое разрешение.")
+                                    Text("Оформление",style=MaterialTheme.typography.titleLarge)
+                                    Options(listOf("Системная","Тёмная","Светлая"),theme){theme=it;store.set("theme",it)}
+                                    OutlinedButton(onClick={history=emptySet();store.ids("history",history)}){Text("Очистить историю")}
+                                    Text("Версия 0.1.1 • Media3 / Compose")
+                                }
+                                else -> {
+                                    OutlinedTextField(query,{query=it},modifier=Modifier.fillMaxWidth(),label={Text("Поиск по названию")},singleLine=true,trailingIcon={if(query.isNotEmpty())TextButton(onClick={query=""}){Text("Сброс")}})
+                                    if(page=="Каталог") Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)){ (listOf("Все")+videos.map{it.category}.distinct().sorted()).forEach{c-> FilterChip(selected=c==category,onClick={category=c},label={Text(c)})} }
+                                    val shown=videos.filter{v-> (query.isBlank()||v.title.contains(query,true)||v.description.contains(query,true)) && when(page){"Избранное"->v.id in favorites;"История"->v.id in history;else->category=="Все"||v.category==category}}
+                                    if(shown.isEmpty()) Column(Modifier.fillMaxWidth().padding(top=40.dp),horizontalAlignment=Alignment.CenterHorizontally){Text(if(feeds.isEmpty())"Добавьте свой первый источник" else "Ничего не найдено",style=MaterialTheme.typography.titleLarge);if(feeds.isEmpty())Button(onClick={adding=true}){Text("Добавить источник")}}
+                                    else LazyVerticalGrid(columns=GridCells.Adaptive(if(tv) 240.dp else if(wide) 210.dp else 150.dp),verticalArrangement=Arrangement.spacedBy(12.dp),horizontalArrangement=Arrangement.spacedBy(12.dp)){items(shown,key={it.id}){v-> VideoCard(v,v.id in favorites,{play(v)},{toggle(v.id)})}}
+                                }
+                            }
+                        }
+                    }
+                    if(wide) Row(Modifier.fillMaxSize()){nav();body(Modifier.weight(1f).fillMaxHeight()); if(tv) LaunchedEffect(Unit){initialFocus.requestFocus()}} else Column(Modifier.fillMaxSize()){body(Modifier.weight(1f).fillMaxWidth());nav()}
+                }
+            }
+            if(adding) AddFeed(onDismiss={adding=false},onAdd={f-> if(feeds.none{it.url==f.url}){val next=feeds+f;feeds=next;store.feeds(next);refresh(next)};adding=false;page="Каталог"})
+        }
+    }
+}
+@Composable private fun Options(options: List<String>, current: String, onSelect: (String)->Unit) { Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)){options.forEach{o-> FilterChip(selected=o==current,onClick={onSelect(o)},label={Text(o)})}} }
+@Composable private fun VideoCard(v: Video, favorite: Boolean, play:()->Unit, toggle:()->Unit) {
+    var focused by remember { mutableStateOf(false) }
+    Card(onClick=play, modifier=Modifier.onFocusChanged{focused=it.isFocused}.border(if(focused) 3.dp else 0.dp,if(focused) MaterialTheme.colorScheme.primary else Color.Transparent,RoundedCornerShape(16.dp)), shape=RoundedCornerShape(16.dp)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(16f/10f).background(MaterialTheme.colorScheme.surfaceVariant),contentAlignment=Alignment.Center){
+            Text("Смотреть",color=MaterialTheme.colorScheme.onSurfaceVariant)
+            if(v.image.isNotBlank()) AsyncImage(model=v.image,contentDescription=v.title,modifier=Modifier.fillMaxSize(),contentScale=ContentScale.Crop)
+        }
+        Column(Modifier.padding(10.dp)){ Text(v.title,style=MaterialTheme.typography.titleMedium,maxLines=2,overflow=TextOverflow.Ellipsis);Text(v.category,style=MaterialTheme.typography.labelMedium,maxLines=1,overflow=TextOverflow.Ellipsis);TextButton(onClick=toggle){Text(if(favorite)"В избранном" else "В избранное")} }
+    }
+}
+@Composable private fun AddFeed(onDismiss:()->Unit,onAdd:(Feed)->Unit) {
+    var name by remember{mutableStateOf("")};var url by remember{mutableStateOf("")};var type by remember{mutableStateOf("M3U")}
+    AlertDialog(onDismissRequest=onDismiss,title={Text("Новый источник")},text={Column(verticalArrangement=Arrangement.spacedBy(8.dp)){Options(listOf("M3U","JSON","Видео"),type){type=it};OutlinedTextField(name,{name=it},label={Text("Название")},singleLine=true);OutlinedTextField(url,{url=it},label={Text(if(type=="Видео")"HTTPS / RTSP-адрес" else "HTTPS-адрес")},singleLine=true,isError=url.isNotEmpty()&&!(if(type=="Видео")playableUrl(url.trim()) else httpsUrl(url.trim())))}},confirmButton={Button(onClick={onAdd(Feed(name.trim(),url.trim(),type))},enabled=name.isNotBlank()&&(if(type=="Видео")playableUrl(url.trim()) else httpsUrl(url.trim()))){Text("Добавить")}},dismissButton={TextButton(onClick=onDismiss){Text("Отмена")}})
+}
+
+@androidx.annotation.OptIn(UnstableApi::class)
+@Composable private fun Playback(video:Video, preferred:String, store:Store,onQuality:(String)->Unit,close:()->Unit,playerChanged:(ExoPlayer?)->Unit){
+    val context=LocalContext.current
+    val player=remember(video.id){ExoPlayer.Builder(context).build()}
+    var tracks by remember{mutableStateOf(Tracks.EMPTY)}
+    var actual by remember{mutableStateOf(0)}
+    var error by remember{mutableStateOf("")}
+    var full by remember{mutableStateOf(false)}
+    BackHandler(enabled=full){full=false}
+    DisposableEffect(player){
+        val listener=object:Player.Listener{
+            override fun onTracksChanged(value:Tracks){tracks=value}
+            override fun onVideoSizeChanged(size:VideoSize){actual=size.height}
+            override fun onPlayerError(e:PlaybackException){error=e.errorCodeName}
+        }
+        player.addListener(listener);playerChanged(player)
+        val media=MediaItem.Builder().setUri(video.url).apply{if(video.mime.isNotEmpty())setMimeType(video.mime)}.build()
+        player.setMediaItem(media);player.seekTo(store.position(video.id));player.prepare();player.playWhenReady=true
+        onDispose{if(!player.isCurrentMediaItemLive)store.position(video.id,player.currentPosition.coerceAtLeast(0));player.removeListener(listener);player.release();playerChanged(null)}
+    }
+    LaunchedEffect(player){while(true){delay(5000);if(!player.isCurrentMediaItemLive)store.position(video.id,player.currentPosition.coerceAtLeast(0))}}
+    val available=tracks.groups.filter{it.type==C.TRACK_TYPE_VIDEO}.flatMap{group->(0 until group.length).filter{group.isTrackSupported(it)&&group.getTrackFormat(it).height>0}.map{Triple(group,it,group.getTrackFormat(it).height)}}
+    LaunchedEffect(preferred,tracks){
+        val target=preferred.removeSuffix("p").toIntOrNull()
+        val builder=player.trackSelectionParameters.buildUpon().clearOverridesOfType(C.TRACK_TYPE_VIDEO)
+        if(target!=null && available.isNotEmpty()){
+            val height=chooseHeight(target,available.map{it.third})
+            val chosen=available.filter{it.third==height}.maxByOrNull{it.first.getTrackFormat(it.second).bitrate}
+            if(chosen!=null) builder.addOverride(TrackSelectionOverride(chosen.first.mediaTrackGroup,listOf(chosen.second)))
+        }
+        val parameters=builder.build()
+        if(player.trackSelectionParameters!=parameters) player.trackSelectionParameters=parameters
+    }
+    val view = LocalView.current
+    DisposableEffect(full,view) {
+        val window = (context as? android.app.Activity)?.window
+        val controller = window?.let { androidx.core.view.WindowCompat.getInsetsController(it,view) }
+        if(full) { controller?.systemBarsBehavior=androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE; controller?.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars()) }
+        onDispose { if(full) controller?.show(androidx.core.view.WindowInsetsCompat.Type.systemBars()) }
+    }
+    Column(Modifier.fillMaxSize().systemBarsPadding().background(Color.Black).padding(if(full)0.dp else 12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+        if(!full)Row(verticalAlignment=Alignment.CenterVertically){TextButton(onClick=close){Text("Назад")};Text(video.title,modifier=Modifier.weight(1f),color=Color.White,maxLines=1,overflow=TextOverflow.Ellipsis)}
+        AndroidView(factory={PlayerView(it).apply{this.player=player;useController=true;keepScreenOn=true;isFocusable=true;isFocusableInTouchMode=true;setShowSubtitleButton(true);post{requestFocus()}}},update={it.player=player},modifier=Modifier.weight(1f).fillMaxWidth())
+        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.End){TextButton(onClick={full=!full}){Text(if(full)"Выйти из полного экрана" else "На весь экран")}}
+        if(!full){
+            Options(listOf("Авто")+(listOf(480,720,1080)+available.map{it.third}).distinct().sorted().map{"${it}p"},preferred,onQuality)
+            Text("Фактическое качество: ${if(actual>0)"${actual}p" else "определяется"}",color=Color.White)
+            val requested=preferred.removeSuffix("p").toIntOrNull()
+            val selectedHeight=chooseHeight(requested,available.map{it.third})
+            if(requested!=null && selectedHeight!=null && requested!=selectedHeight) Text("${requested}p недоступно — выбрано ${selectedHeight}p",color=Color(0xFFFFD180))
+            Text("Доступно: ${available.map{it.third}.distinct().sorted().joinToString{ "${it}p" }.ifBlank{"определяется"}}",color=Color.LightGray)
+            if(error.isNotBlank())Row(verticalAlignment=Alignment.CenterVertically){Text("Ошибка: $error",color=Color.White,modifier=Modifier.weight(1f));Button(onClick={error="";player.prepare();player.play()}){Text("Повторить")}}
+        }
+    }
+}

@@ -1,0 +1,56 @@
+package com.glavtvnext.player
+
+import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.URL
+import java.net.URI
+import javax.net.ssl.HttpsURLConnection
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+data class Feed(val name: String, val url: String, val type: String)
+class Store(context: Context) {
+    private val prefs = context.getSharedPreferences("catalog", Context.MODE_PRIVATE)
+    fun get(key: String, fallback: String = "") = prefs.getString(key, fallback) ?: fallback
+    fun set(key: String, value: String) { prefs.edit().putString(key, value).apply() }
+    fun ids(key: String): Set<String> = get(key).split(',').filter { it.isNotBlank() }.toSet()
+    fun ids(key: String, value: Set<String>) = set(key, value.joinToString(","))
+    fun position(id: String): Long = prefs.getLong("pos_$id", 0)
+    fun position(id: String, value: Long) { prefs.edit().putLong("pos_$id", value).apply() }
+    fun feeds(): List<Feed> = runCatching { val a = JSONArray(get("feeds", "[]")); (0 until a.length()).map { a.getJSONObject(it).let { o -> Feed(o.getString("name"), o.getString("url"), o.getString("type")) } } }.getOrDefault(emptyList())
+    fun feeds(items: List<Feed>) = set("feeds", JSONArray().apply { items.forEach { put(JSONObject().put("name", it.name).put("url", it.url).put("type", it.type)) } }.toString())
+    fun cache(): List<Video> = runCatching { parseJson(get("cache", "[]")) }.getOrDefault(emptyList())
+    fun cache(items: List<Video>) = set("cache", JSONArray().apply { items.forEach { put(JSONObject().put("title",it.title).put("url",it.url).put("image",it.image).put("category",it.category).put("description",it.description).put("mime",it.mime)) } }.toString())
+}
+fun parseJson(text: String): List<Video> {
+    val a = JSONArray(text)
+    return (0 until a.length()).mapNotNull { i ->
+        val o = a.optJSONObject(i) ?: return@mapNotNull null
+        val url = o.optString("url")
+        if (!playableUrl(url)) return@mapNotNull null
+        Video(videoId(url), o.optString("title").ifBlank { URI(url).host }, url, o.optString("image").takeIf(::httpsUrl).orEmpty(), o.optString("category").ifBlank { "Видео" }, o.optString("description"), o.optString("mime").takeIf { it in setOf("application/x-mpegURL", "application/dash+xml", "video/mp4", "application/vnd.ms-sstr+xml", "application/rtsp") }.orEmpty())
+    }.distinctBy { it.id }
+}
+suspend fun loadFeed(feed: Feed): List<Video> = withContext(Dispatchers.IO) {
+    if (feed.type == "Видео") { require(playableUrl(feed.url)); return@withContext listOf(Video(videoId(feed.url), feed.name, feed.url)) }
+    require(httpsUrl(feed.url)) { "Требуется HTTPS" }
+    var current = feed.url
+    repeat(5) {
+        val conn = URL(current).openConnection() as HttpsURLConnection
+        try {
+            conn.instanceFollowRedirects = false; conn.connectTimeout = 10000; conn.readTimeout = 15000
+            val status = conn.responseCode
+            if (status in setOf(301,302,303,307,308)) {
+                current = URI(current).resolve(conn.getHeaderField("Location") ?: error("Нет адреса перенаправления")).toString()
+                require(httpsUrl(current)) { "Небезопасное перенаправление" }
+            } else {
+                check(status in 200..299) { "HTTP $status" }
+                val bytes = conn.inputStream.use { input -> val out = java.io.ByteArrayOutputStream(); val buf = ByteArray(8192); while (true) { val n = input.read(buf); if (n < 0) break; check(out.size()+n <= 8*1024*1024) { "Каталог больше 8 МБ" }; out.write(buf,0,n) }; out.toByteArray() }
+                val body = bytes.toString(Charsets.UTF_8)
+                return@withContext if (feed.type == "JSON") parseJson(body) else parseM3u(body, current)
+            }
+        } finally { conn.disconnect() }
+    }
+    error("Слишком много перенаправлений")
+}
