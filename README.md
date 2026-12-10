@@ -31,3 +31,6 @@ Device media library from Android MediaStore (explicit optional media permission
 
 ## 0.1.8
 Optional native Android audio-session equalizer for Media3 with device-supported frequency bands, four profiles, saved levels and release when disabled/stopped. Optional local-video seek thumbnails use a single debounced MediaMetadataRetriever task, scaled to 240x135, only during visible seeking; disabled by default, no pre-generation. Avoid rescanning completed library results after playback; refresh explicitly. Both features depend on device/format support. LibVLC equivalent background/audio effect and device measurements remain pending. No new runtime dependencies.
+
+## 0.1.9
+Redesigned launcher and in-app icon: centered four-corner video-frame mark with matched top/bottom details and optically balanced play glyph. Consistent television banner and monochrome adaptive icon. All graphics remain vector resources and introduce no runtime dependency.
