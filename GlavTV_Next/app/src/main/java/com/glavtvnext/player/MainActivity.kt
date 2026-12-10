@@ -281,7 +281,7 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
                                         }
                                         items(feeds.filter { showRestricted || !it.ageRestricted },key={"feed:"+it.id}) { feed ->
                                             Card { Row(Modifier.fillMaxWidth().padding(12.dp),verticalAlignment=Alignment.CenterVertically) {
-                                                SourceMark(feed.name,feed.logo);Spacer(Modifier.width(10.dp))
+                                                SourceMark(feed.name,feed.logo,sourceId=feed.sourceId);Spacer(Modifier.width(10.dp))
                                                 Column(Modifier.weight(1f)){Text(feed.name,style=MaterialTheme.typography.titleMedium);Text(sourceStatus[feed.id] ?: "Подключён; ожидает обновления",style=MaterialTheme.typography.bodySmall)}
                                                 TextButton(onClick={val next=feeds-feed;feeds=next;store.feeds(next);refresh(next)},enabled=!busy){Text("Удалить")}
                                             }}
@@ -289,7 +289,7 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
                                         items(sources,key={"source:"+it.id}) { source ->
                                             val connections=linked[source.id].orEmpty()
                                             Card { Row(Modifier.fillMaxWidth().padding(12.dp),verticalAlignment=Alignment.CenterVertically) {
-                                                SourceMark(source.title,connections.firstOrNull()?.logo.orEmpty());Spacer(Modifier.width(10.dp))
+                                                SourceMark(source.title,connections.firstOrNull()?.logo.orEmpty(),sourceId=source.id);Spacer(Modifier.width(10.dp))
                                                 Column(Modifier.weight(1f)){
                                                     Text(source.title,style=MaterialTheme.typography.titleMedium)
                                                     Text(if(connections.isEmpty()) source.status else "Настроено каталогов: ${connections.size}",style=MaterialTheme.typography.bodySmall)
@@ -361,7 +361,7 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
     var focused by remember{mutableStateOf(false)}
     Card(onClick=onOpen,modifier=Modifier.onFocusChanged{focused=it.isFocused}.border(if(focused)2.dp else 0.dp,if(focused)MaterialTheme.colorScheme.primary else Color.Transparent,RoundedCornerShape(12.dp)),shape=RoundedCornerShape(12.dp),colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surfaceVariant)){
         Column(Modifier.fillMaxWidth().padding(10.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(4.dp)){
-            SourceMark(group.title,group.logo,52)
+            SourceMark(group.title,group.logo,52,group.id.removePrefix("source:"))
             Text(group.title,style=MaterialTheme.typography.titleSmall,maxLines=1,overflow=TextOverflow.Ellipsis)
             if(group.count>0) Text(group.count.toString(),style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.primary)
             else Text(if(group.connected)"Нет видео" else "Не подключён",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant,maxLines=1)
@@ -389,11 +389,13 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
         Text(v.title,modifier=Modifier.fillMaxWidth().height(48.dp).padding(horizontal=8.dp,vertical=5.dp),style=MaterialTheme.typography.bodyMedium,maxLines=2,overflow=TextOverflow.Ellipsis)
     }
 }
-@Composable private fun SourceMark(name: String, logo: String, size: Int = 44) {
+@Composable private fun SourceMark(name: String, logo: String, size: Int = 44, sourceId:String="") {
     Surface(modifier=Modifier.size(size.dp),shape=RoundedCornerShape(10.dp),color=MaterialTheme.colorScheme.surfaceVariant) {
         Box(contentAlignment=Alignment.Center) {
             Text(name.trim().take(2).uppercase(),style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
-            if(logo.isNotBlank()) AsyncImage(model=logo,contentDescription="Логотип "+name,modifier=Modifier.fillMaxSize().padding(3.dp),contentScale=ContentScale.Fit)
+            val local=when(sourceId){"tivix"->R.drawable.source_tivix;"hdrezka"->R.drawable.source_hdrezka;"peredelka"->R.drawable.source_peredelka;"kinogo"->R.drawable.source_kinogo;"svoyaigra"->R.drawable.source_svoyaigra;else->null}
+            if(local!=null) Image(painterResource(local),contentDescription="Логотип "+name,modifier=Modifier.fillMaxSize(),contentScale=ContentScale.Fit)
+            else if(logo.isNotBlank()) AsyncImage(model=logo,contentDescription="Логотип "+name,modifier=Modifier.fillMaxSize().padding(3.dp),contentScale=ContentScale.Fit)
         }
     }
 }

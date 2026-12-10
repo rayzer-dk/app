@@ -32,3 +32,5 @@ Local M3U/JSON documents can be imported using Android Storage Access Framework.
 0.2.4: grouped catalog home, catalog name search and per-catalog video search, scoped category filters, Back navigation, connected and not-connected states, test videos off by default. Local JVM org.json dependency fixes two failing FirstChannel parser tests (test-only). Actual publisher playback still needs emulator confirmation. Unconnected provider descriptors are not live adapters.
 
 0.2.5: compact icon-only mobile navigation, single-line header, collapsible search, concise catalog cards, landscape video artwork and two-line titles, overlay favorite icon, orange-accent themes, YouTube thumbnail fallback based on validated public video ID. Original source logos and unimplemented provider adapters remain incomplete. Network image availability requires validation on device.
+
+0.2.5 artwork: five source marks extracted from user-supplied GlavTV 6.5.76 APK resources (Tivix res/-T.png, HDRezka res/HW.png, Peredelka res/Ny.png, KinoGo res/RR.png, Svoya Igra res/X8.png). Downscaled to 48px WebP, local assets, no network request. Marks do not imply active stream integration.
