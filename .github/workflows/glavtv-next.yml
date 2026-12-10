@@ -106,12 +106,20 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+      - name: Discover installed or available stable TV system image
+        id: tv-image
+        shell: bash
+        run: |
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ]; then SDKMANAGER=$(command -v sdkmanager); fi
+          "$SDKMANAGER" --list --channel=0 > "$RUNNER_TEMP/tv-sdk-list.txt"
+          python3 -c 'import re,sys; txt=open(sys.argv[1]).read(); rows=set(re.findall(r"system-images;android-(\d+);(android-tv|google-tv);(x86_64|x86)\b",txt)); rows=[r for r in rows if int(r[0])>=26]; assert rows,"No stable x86 Android TV or Google TV system image"; api,target,arch=max(rows,key=lambda r:(r[2]=="x86_64",int(r[0]),r[1]=="android-tv")); print(f"api={api}\ntarget={target}\narch={arch}")' "$RUNNER_TEMP/tv-sdk-list.txt" >> "$GITHUB_OUTPUT"
       - name: Android TV navigation and resource audit
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 34
-          target: android-tv
-          arch: x86_64
+          api-level: ${{ steps.tv-image.outputs.api }}
+          target: ${{ steps.tv-image.outputs.target }}
+          arch: ${{ steps.tv-image.outputs.arch }}
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
           script: cd GlavTV_Next && gradle --no-daemon :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.glavtvnext.player.NavigationSmokeTest && bash ../.github/scripts/glavtv-device-audit.sh
