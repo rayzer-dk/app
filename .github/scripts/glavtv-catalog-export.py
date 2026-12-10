@@ -40,6 +40,15 @@ def choose(nodes, labels):
         return True
 
     names = [name(n) for n in nodes]
+    # The last audit was blocked by the emulator launcher ANR, not GlavTV.
+    if any("pixel launcher" in n and ("responding" in n or "не отвечает" in n) for n in names):
+        for n in nodes:
+            if n.get("package") in {"android","com.android.systemui"} and name(n) in {"close app","закрыть приложение"}:
+                if tap(n):
+                    time.sleep(2)
+                    shell("monkey","-p",package,"-c","android.intent.category.LAUNCHER","1",check=False)
+                    return True
+        return False
     updater = any(("обновление до" in n or "update to" in n) and ("шаг" in n or "step" in n) for n in names)
     if updater:
         # Close only after the actual success message; never dismiss an in-progress update.
