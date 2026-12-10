@@ -1,0 +1,16 @@
+package dk.rayzer.nexplay
+import org.junit.Assert.*
+import org.junit.Test
+class PlaybackMathTest {
+    @Test fun seekBounds() {
+        assertEquals(0L, seekTarget(100, -500, 1000))
+        assertEquals(1000L, seekTarget(900, 500, 1000))
+        assertEquals(400L, seekTarget(300, 100, 1000))
+    }
+    @Test fun subtitleTypes() {
+        assertEquals("application/x-subrip", subtitleMime("film.SRT"))
+        assertEquals("text/x-ssa", subtitleMime("film.ass"))
+        assertEquals("text/vtt", subtitleMime("film.vtt"))
+        assertNull(subtitleMime("film.exe"))
+    }
+}
