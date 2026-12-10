@@ -77,29 +77,55 @@ def find_provider(ns,row):
     expected={norm(row["title"]),norm(row["id"])}
     return next((n for n in ns if name(n) in expected and n.get("enabled")!="false"),None)
 
+def scroll_menu(ns):
+    # Work with the normal visible scroll container; do not guess hidden provider links.
+    areas=[]
+    for n in ns:
+        if n.get("scrollable")!="true":continue
+        coords=list(map(int,re.findall(r"\d+",n.get("bounds",""))))
+        if len(coords)!=4:continue
+        x1,y1,x2,y2=coords
+        if x2-x1>=60 and y2-y1>=160:areas.append((x1,y1,x2,y2))
+    if not areas:
+        return False
+    x1,y1,x2,y2=max(areas,key=lambda r:(r[2]-r[0])*(r[3]-r[1]))
+    x=(x1+x2)//2
+    adb("shell","input","swipe",str(x),str(y1+int((y2-y1)*.84)),str(x),str(y1+int((y2-y1)*.22)),"450")
+    time.sleep(2)
+    return True
+
 def scan(depth=0):
     root=nodes()
     if not root:return
-    root_sig=signature(root)
-    for row in rows:
-        rec=results[row["id"]]
-        if rec["catalog_ui"]!="not_reached":continue
+    seen=set()
+    for page in range(16):
         current=nodes()
-        n=find_provider(current,row)
-        if n is None:continue
-        before=signature(current)
-        if not tap(n):continue
-        after=wait_screen()
-        if signature(after)==before:
-            rec["catalog_ui"]="unchanged_after_tap"
-        else:
-            rec["catalog_ui"]=inspect(after)
-            if not restore(before):
-                rec["return_to_menu"]="unconfirmed"
-                save()
-                return
-        print(row["id"]+": "+rec["catalog_ui"],flush=True)
-        save()
+        if not current:break
+        fingerprint=signature(current)
+        if fingerprint in seen:break
+        seen.add(fingerprint)
+        for row in rows:
+            rec=results[row["id"]]
+            if rec["catalog_ui"]!="not_reached":continue
+            current=nodes()
+            n=find_provider(current,row)
+            if n is None:continue
+            before=signature(current)
+            if not tap(n):continue
+            after=wait_screen()
+            if signature(after)==before:
+                rec["catalog_ui"]="unchanged_after_tap"
+            else:
+                rec["catalog_ui"]=inspect(after)
+                if not restore(before):
+                    rec["return_to_menu"]="unconfirmed"
+                    save()
+                    return
+            print(row["id"]+": "+rec["catalog_ui"],flush=True)
+            save()
+        current=nodes()
+        if not scroll_menu(current):break
+        if signature(nodes())==signature(current):break
     if depth<2:
         visited=set()
         for n in root:
