@@ -52,7 +52,8 @@ private suspend fun loadFeedRaw(feed: Feed, context: Context): List<Video> = wit
         return@withContext when {
             text.startsWith("[") -> parseJson(text)
             text.startsWith("#EXTM3U") -> parseM3u(text, "")
-            else -> error("Поддерживаются только M3U и JSON")
+            text.startsWith("<") -> parseGlavXml(text)
+            else -> error("Поддерживаются M3U, JSON и GlavTV XML")
         }
     }
     if (feed.type == "Видео") { require(playableUrl(feed.url)); return@withContext listOf(Video(videoId(feed.url), feed.name, feed.url)) }
@@ -70,7 +71,11 @@ private suspend fun loadFeedRaw(feed: Feed, context: Context): List<Video> = wit
                 check(status in 200..299) { "HTTP $status" }
                 val bytes = conn.inputStream.use { input -> val out = java.io.ByteArrayOutputStream(); val buf = ByteArray(8192); while (true) { val n = input.read(buf); if (n < 0) break; check(out.size()+n <= 8*1024*1024) { "Каталог больше 8 МБ" }; out.write(buf,0,n) }; out.toByteArray() }
                 val body = bytes.toString(Charsets.UTF_8)
-                return@withContext if (feed.type == "JSON") parseJson(body) else parseM3u(body, current)
+                return@withContext when (feed.type) {
+                    "JSON" -> parseJson(body)
+                    "GlavTV XML" -> parseGlavXml(body)
+                    else -> parseM3u(body, current)
+                }
             }
         } finally { conn.disconnect() }
     }

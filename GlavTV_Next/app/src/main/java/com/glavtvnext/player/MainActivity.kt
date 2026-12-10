@@ -212,8 +212,8 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
                                 "Источники" -> {
                                     OutlinedButton(onClick={showSourceAudit=true}) { Text("Статус оригинальных источников (53)") }
                                     Button(onClick={selectedSource=null;adding=true},enabled=!busy) {Text("Добавить источник")}
-                                    OutlinedButton(onClick={importCatalog.launch(arrayOf("*/*"))},enabled=!busy) {Text("Импорт M3U / JSON из файла")}
-                                    Text("Поддерживаются HTTPS-плейлисты M3U, JSON-каталоги и прямые ссылки на видео.")
+                                    OutlinedButton(onClick={importCatalog.launch(arrayOf("*/*"))},enabled=!busy) {Text("Импорт M3U / JSON / GlavTV XML")}
+                                    Text("Поддерживаются HTTPS-плейлисты M3U, JSON, GlavTV XML и прямые ссылки на видео.")
                                     Row(Modifier.fillMaxWidth(), verticalAlignment=Alignment.CenterVertically) {
                                         Text("Открытые тестовые потоки HLS / DASH", Modifier.weight(1f))
                                         Switch(checked=showSamples,onCheckedChange={showSamples=it;store.set("showSamples",it.toString())})
@@ -241,7 +241,7 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
                                     Text("Оформление",style=MaterialTheme.typography.titleLarge)
                                     Options(listOf("Системная","Тёмная","Светлая"),theme){theme=it;store.set("theme",it)}
                                     OutlinedButton(onClick={history=emptySet();store.ids("history",history)}){Text("Очистить историю")}
-                                    Text("Версия 0.1.6 • Media3 / Compose")
+                                    Text("Версия 0.1.7 • Media3 / Compose")
                                 }
                                 else -> {
                                     OutlinedTextField(query,{query=it},modifier=Modifier.fillMaxWidth(),label={Text("Поиск по названию")},singleLine=true,trailingIcon={if(query.isNotEmpty())TextButton(onClick={query=""}){Text("Сброс")}})
@@ -257,7 +257,7 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
             }
             if(showSourceAudit) AlertDialog(onDismissRequest={showSourceAudit=false},title={Text("Источники GlavTV — аудит")},text={
                 Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
-                    Text("53 описания получены. Показано: ${visibleSources(showRestricted).size}. Прямые адаптеры не подтверждены. Можно привязать разрешённый каталог M3U/JSON.")
+                    Text("53 описания получены. Показано: ${visibleSources(showRestricted).size}. Прямые адаптеры не подтверждены. Можно привязать разрешённый каталог M3U/JSON/XML.")
                     LazyColumn(Modifier.heightIn(max=400.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
                         items(visibleSources(showRestricted),key={it.id}) { source ->
                             Column { Text(source.title,style=MaterialTheme.typography.titleMedium);Text(source.status,style=MaterialTheme.typography.bodySmall)
@@ -286,7 +286,7 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
 }
 @Composable private fun AddFeed(source:SourceDescriptor?,onDismiss:()->Unit,onAdd:(Feed)->Unit) {
     var name by remember(source){mutableStateOf(source?.title.orEmpty())};var url by remember{mutableStateOf("")};var type by remember{mutableStateOf("M3U")};var restricted by remember{mutableStateOf(false)}
-    AlertDialog(onDismissRequest=onDismiss,title={Text("Новый источник")},text={Column(verticalArrangement=Arrangement.spacedBy(8.dp)){Options(listOf("M3U","JSON","Видео"),type){type=it};OutlinedTextField(name,{name=it},label={Text("Название")},singleLine=true);OutlinedTextField(url,{url=it},label={Text(if(type=="Видео")"HTTPS / RTSP-адрес" else "HTTPS-адрес")},singleLine=true,isError=url.isNotEmpty()&&!(if(type=="Видео")playableUrl(url.trim()) else httpsUrl(url.trim())));Row(verticalAlignment=Alignment.CenterVertically){Checkbox(checked=restricted,onCheckedChange={restricted=it});Text("Пометить источник как 18+")}}},confirmButton={Button(onClick={onAdd(Feed(name.trim(),url.trim(),type,source?.id.orEmpty(),restricted))},enabled=name.isNotBlank()&&(if(type=="Видео")playableUrl(url.trim()) else httpsUrl(url.trim()))){Text("Добавить")}},dismissButton={TextButton(onClick=onDismiss){Text("Отмена")}})
+    AlertDialog(onDismissRequest=onDismiss,title={Text("Новый источник")},text={Column(verticalArrangement=Arrangement.spacedBy(8.dp)){Options(listOf("M3U","JSON","GlavTV XML","Видео"),type){type=it};OutlinedTextField(name,{name=it},label={Text("Название")},singleLine=true);OutlinedTextField(url,{url=it},label={Text(if(type=="Видео")"HTTPS / RTSP-адрес" else "HTTPS-адрес")},singleLine=true,isError=url.isNotEmpty()&&!(if(type=="Видео")playableUrl(url.trim()) else httpsUrl(url.trim())));Row(verticalAlignment=Alignment.CenterVertically){Checkbox(checked=restricted,onCheckedChange={restricted=it});Text("Пометить источник как 18+")}}},confirmButton={Button(onClick={onAdd(Feed(name.trim(),url.trim(),type,source?.id.orEmpty(),restricted))},enabled=name.isNotBlank()&&(if(type=="Видео")playableUrl(url.trim()) else httpsUrl(url.trim()))){Text("Добавить")}},dismissButton={TextButton(onClick=onDismiss){Text("Отмена")}})
 }
 
 @androidx.annotation.OptIn(UnstableApi::class)
