@@ -142,6 +142,51 @@ def export_services():
     print(f"EXPORTED {len(rows)} installed service descriptors; playback not verified",flush=True)
     return True
 
+
+def export_module_inventory():
+    """Inspect installed service modules after the normal updater. Export public technical metadata,
+    not credentials, executable third-party PHP, private URLs or account configuration."""
+    import hashlib
+    from urllib.parse import urlsplit
+    allowed = {"animespirit","antenasport","arjlover","baskino","dokonline","domatvnet","filmix","filmix2","filmpalast","goblins","hdrezka","hdvb","kadikama","kinokong","kinotochka","kinovibe","kodik","livetvru","mosfilm","multlove","mults","rufilmtv","tivix","vikstv","vkt","voenhronika","youtube","zona"}
+    listing = shell("find",root+"/services",root+"/providers","-maxdepth","2","-type","f",check=False).decode(errors="replace").splitlines()
+    report=[]
+    for path in sorted(set(listing)):
+        service=re.fullmatch(re.escape(root)+r"/services/([a-zA-Z0-9._-]+)/([a-zA-Z0-9._-]+)",path)
+        provider=re.fullmatch(re.escape(root)+r"/providers/([a-zA-Z0-9._-]+)\.inc",path)
+        ident=service.group(1) if service else provider.group(1) if provider else ""
+        if ident not in allowed:continue
+        name=path.rsplit("/",1)[-1]
+        if not (name.endswith(".inc") or name=="service.xml" or name=="logo.png"):continue
+        raw=adb("exec-out","cat",path,check=False)
+        if not raw or len(raw)>2*1024*1024:continue
+        row={"source":ident,"file":path[len(root)+1:],"bytes":len(raw),"sha256":hashlib.sha256(raw).hexdigest()}
+        if name=="logo.png":
+            if raw[:8]==b"\x89PNG\r\n\x1a\n":
+                dest=audit/"original-logos"
+                dest.mkdir(exist_ok=True)
+                (dest/(ident+".png")).write_bytes(raw)
+            else:continue
+        elif name.endswith(".inc"):
+            source=raw.decode("utf-8",errors="replace")
+            row["functions"]=sorted(set(re.findall(r"\bfunction\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(",source)))
+            origins=set()
+            for match in re.finditer(r"https?://[A-Za-z0-9.-]+(?::[0-9]+)?",source):
+                try:
+                    u=urlsplit(match.group())
+                    host=u.hostname or ""
+                    if not re.fullmatch(r"[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}",host) or host.endswith((".local",".internal",".localhost")):continue
+                    if u.port not in (None,80,443):continue
+                    origins.add(u.scheme+"://"+host.lower())
+                except ValueError:continue
+            row["literal_public_origins"]=sorted(origins)
+            row["has_catalog_methods"]=bool(re.search(r"\b(?:getCatalog|getFilms|getChannels|getMovies|getItems|getPage|search|loadPage)\b",source,re.I))
+        report.append(row)
+    (audit/"original-module-inventory.json").write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding="utf-8")
+    print("ORIGINAL_MODULE_INVENTORY:",len(report),"files;",
+          len({x["source"] for x in report}),"services;",
+          sum(x["file"].endswith("logo.png") for x in report),"logos",flush=True)
+
 def main():
     shell("id")
     shell("svc","wifi","enable",check=False)
@@ -179,6 +224,7 @@ def main():
         if completed_update and nodes and not updater_visible and not updating and (export_services() or export()):
             ready_count += 1
             if ready_count >= 3:
+                export_module_inventory()
                 return 0
         else:
             ready_count = 0
