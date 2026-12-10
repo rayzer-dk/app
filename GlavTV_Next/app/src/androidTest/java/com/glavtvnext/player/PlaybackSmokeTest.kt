@@ -13,6 +13,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import org.junit.Assert.*
 import org.junit.Test
+import kotlinx.coroutines.runBlocking
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
@@ -70,4 +71,15 @@ class PlaybackSmokeTest {
     @Test fun hls480() = play(publicSamples[0],480,480)
     @Test fun hlsFallback480() = play(publicSamples[1],1080,480)
     @Test fun dashAuto() = play(publicSamples[2],null,null)
+    @Test fun firstChannelActualPlayback() {
+        // Test a real public catalog entry, using the same adapter as the application.
+        // No login, region changes or access-control workarounds.
+        val entries = runBlocking { loadFirstChannel() }
+        assertTrue("Public catalog is empty", entries.isNotEmpty())
+        val item = entries.first()
+        val resolved = runBlocking { resolveFirstChannel(item) }
+        assertTrue("No playable HTTPS stream", httpsUrl(resolved.url))
+        assertTrue("Unsupported media", resolved.mime in setOf("application/x-mpegURL","application/dash+xml","video/mp4"))
+        play(PublicSample("First Channel public episode", resolved.url, resolved.mime), null, null)
+    }
 }
