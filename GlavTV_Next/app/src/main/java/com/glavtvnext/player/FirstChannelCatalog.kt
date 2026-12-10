@@ -19,6 +19,7 @@ private fun officialHost(uri: URI): Boolean {
     return httpsUrl(uri.toString()) && uri.port == -1 && (host == "1tv.ru" || host.endsWith(".1tv.ru"))
 }
 private fun safeOfficialUrl(raw: String, base: String): String? = runCatching {
+    require(raw.isNotBlank())
     val uri = URI(base).resolve(raw.trim())
     uri.toString().takeIf { officialHost(uri) }
 }.getOrNull()

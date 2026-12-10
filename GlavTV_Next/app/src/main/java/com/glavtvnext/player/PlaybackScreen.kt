@@ -227,7 +227,7 @@ private fun PlayerIcon(icon: Int, label: String, onClick: ()->Unit, modifier: Mo
                 when(menu){
                     "quality"->{
                         Text("Фактическое: "+if(actual>0)"${actual}p" else "определяется",style=MaterialTheme.typography.bodySmall)
-                        (listOf("Авто")+heights.map{"${it}p"}).forEach{q->Row(Modifier.fillMaxWidth().clickable{onQuality(q);menu="";touch()},verticalAlignment=Alignment.CenterVertically){RadioButton(selected=preferred==q,onClick=null);Text(q,Modifier.padding(12.dp))}}
+                        (listOf("Авто")+heights.map{"${it}p"}).forEach{q->Row(Modifier.fillMaxWidth().clickable{onQuality(q);menu="";touch()},verticalAlignment=Alignment.CenterVertically){RadioButton(selected=if(q=="Авто")preferred=="Авто" else preferred!="Авто" && q=="${chooseHeight(preferred.removeSuffix("p").toIntOrNull(),heights)}p",onClick=null);Text(q,Modifier.padding(12.dp))}}
                     }
                     "audio","subtitles"->{
                         val type=if(menu=="audio")C.TRACK_TYPE_AUDIO else C.TRACK_TYPE_TEXT
