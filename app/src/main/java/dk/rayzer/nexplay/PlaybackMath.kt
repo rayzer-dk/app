@@ -9,7 +9,7 @@ internal fun subtitleMime(name: String): String? = when (name.substringAfterLast
     else -> null
 }
 
-private val MEDIA_EXTENSIONS = setOf("mp4","mkv","avi","mov","webm","wmv","flv","ts","m2ts","mpg","mpeg","3gp","vob","rmvb","m4v","mp3","flac","aac","wav","ogg","opus","m4a","wma","ac3","alac")
+private val MEDIA_EXTENSIONS = setOf("mp4","mkv","avi","mov","webm","wmv","flv","ts","m2ts","mts","mpg","mpeg","mpe","3gp","3g2","vob","rm","rmvb","m4v","asf","divx","ogv","f4v","mxf","m1v","m2v","m2p","mpv","qt","mp3","flac","aac","wav","ogg","oga","opus","m4a","wma","ac3","eac3","alac","aif","aiff","ape","amr","dts","mka","mp2","mpa","au","wv","tta")
 internal fun isMediaFilename(name: String): Boolean =
     name.substringAfterLast('.', "").lowercase(java.util.Locale.ROOT) in MEDIA_EXTENSIONS
 internal fun sameSubtitleStem(video: String, subtitle: String): Boolean =

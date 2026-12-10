@@ -41,11 +41,12 @@ private val Ink = Color(0xFFF9F7F5)
 private val Glass = Color(0x98121112)
 internal fun nexColors(dark: Boolean) = if (dark) darkColorScheme(
     primary=NexOrange,onPrimary=Color(0xFF281404),primaryContainer=Color(0xFF64350D),onPrimaryContainer=Ink,
-    secondary=Color(0xFFFFB978),surface=Color(0xFF201B18),surfaceContainerHigh=Color(0xFF30251E),
+    secondary=Color(0xFFFFB978),onSecondary=Color(0xFF281404),secondaryContainer=Color(0xFF6D370D),onSecondaryContainer=Ink,
+    tertiary=Color(0xFFFFB978),tertiaryContainer=Color(0xFF563519),onTertiaryContainer=Ink,surface=Color(0xFF201B18),surfaceContainerHigh=Color(0xFF30251E),
     surfaceVariant=Color(0xFF42342C),onSurface=Ink,onSurfaceVariant=Color(0xFFD8C5B7),
     background=Color(0xFF141211),outline=Color(0xFF8A7363)
 ) else lightColorScheme(primary=Color(0xFFAD4C00),onPrimary=Color.White,
-    primaryContainer=Color(0xFFFFDDBF),onPrimaryContainer=Color(0xFF371900),secondary=Color(0xFF85532D))
+    primaryContainer=Color(0xFFFFDDBF),onPrimaryContainer=Color(0xFF371900),secondary=Color(0xFF85532D),secondaryContainer=Color(0xFFFFDDBF),onSecondaryContainer=Color(0xFF371900))
 
 internal enum class Glyph { BACK,MORE,PLAY,PAUSE,REWIND,FORWARD,LOCK,UNLOCK,CC,SETTINGS,PIP,FULL,EXIT_FULL,SOUND,SPEED,ASPECT,FOLDER,FILE,NETWORK,LIBRARY,REFRESH,SEARCH,HEADPHONES,LAYERS,TEXT,OFFSET,PALETTE,ROTATE,DECODER }
 @Composable internal fun NexIcon(glyph: Glyph, modifier: Modifier = Modifier.size(24.dp), tint: Color = Ink) {
@@ -66,10 +67,13 @@ internal enum class Glyph { BACK,MORE,PLAY,PAUSE,REWIND,FORWARD,LOCK,UNLOCK,CC,S
                 Glyph.PLAY -> poly(6f,2.5f,24f,12f,6f,21.5f,fill=true)
                 Glyph.PAUSE -> { drawRoundRect(tint,Offset(4f,2.5f),Size(5.5f,19f),androidx.compose.ui.geometry.CornerRadius(1.2f));drawRoundRect(tint,Offset(14.5f,2.5f),Size(5.5f,19f),androidx.compose.ui.geometry.CornerRadius(1.2f)) }
                 Glyph.REWIND,Glyph.FORWARD -> {
-                    val back=glyph==Glyph.REWIND
-                    drawArc(tint,if(back) 225f else -45f,if(back) -285f else 285f,false,Offset(4f,4f),Size(16f,16f),style=Stroke(1.8f,cap=StrokeCap.Round))
-                    if(back) poly(4f,3f,4f,9f,10f,9f) else poly(20f,3f,20f,9f,14f,9f)
-                    if(back) poly(13f,9f,9f,12f,13f,15f) else poly(11f,9f,15f,12f,11f,15f)
+                    if(glyph==Glyph.REWIND) {
+                        poly(11f,4f,1f,12f,11f,20f,fill=true)
+                        poly(23f,4f,13f,12f,23f,20f,fill=true)
+                    } else {
+                        poly(1f,4f,11f,12f,1f,20f,fill=true)
+                        poly(13f,4f,23f,12f,13f,20f,fill=true)
+                    }
                 }
                 Glyph.LOCK,Glyph.UNLOCK -> { rect(5f,10f,14f,11f);drawArc(tint,180f,180f,false,Offset(8f,3f),Size(8f,11f),style=Stroke(1.8f));if(glyph==Glyph.LOCK)line(16f,8f,16f,10f);line(12f,14f,12f,17f) }
                 Glyph.CC -> { rect(2f,5f,20f,14f);poly(10f,9f,7f,9f,6f,12f,7f,15f,10f,15f);poly(18f,9f,15f,9f,14f,12f,15f,15f,18f,15f) }
@@ -105,7 +109,7 @@ internal enum class Glyph { BACK,MORE,PLAY,PAUSE,REWIND,FORWARD,LOCK,UNLOCK,CC,S
         .then(if(big)Modifier.border(1.dp,NexOrange.copy(alpha=.85f),shape) else Modifier)
         .clickable(enabled=enabled,role=Role.Button,onClick=onClick)
         .semantics { contentDescription=label },contentAlignment=Alignment.Center) {
-        NexIcon(glyph,Modifier.size(if(big)29.dp else 21.dp),(if(selected)NexOrange else Ink).copy(alpha=if(enabled)1f else .38f))
+        NexIcon(glyph,Modifier.size(if(big)29.dp else 21.dp),(if(selected||glyph==Glyph.SETTINGS)NexOrange else Ink).copy(alpha=if(enabled)1f else .38f))
     }
 }
 @Composable internal fun Modifier.glassPanel():Modifier = this.clip(RoundedCornerShape(14.dp)).background(Glass)
@@ -118,23 +122,24 @@ internal enum class Glyph { BACK,MORE,PLAY,PAUSE,REWIND,FORWARD,LOCK,UNLOCK,CC,S
         GlassButton(Glyph.MORE,"Дополнительно",onMore,tv=tv,diameter=44.dp,bare=true)
     }
 }
-// The central glyph is the control itself: no decorative disk or border.
+@Composable private fun CenterControl(glyph:Glyph,label:String,action:()->Unit,diameter:Dp,iconSize:Dp,modifier:Modifier=Modifier,enabled:Boolean=true,tv:Boolean=false,primary:Boolean=false) {
+    Box(modifier.size(diameter).tvFocus(tv).clip(CircleShape)
+        .background(if(primary)NexOrange.copy(alpha=.78f)else Color(0x99171514))
+        .border(1.dp,if(primary)Color(0xFFFFC078)else Color.White.copy(alpha=.40f),CircleShape)
+        .clickable(enabled=enabled,role=Role.Button,onClick=action).semantics{contentDescription=label},contentAlignment=Alignment.Center) {
+        NexIcon(glyph,Modifier.size(iconSize),Color.White.copy(alpha=if(enabled)1f else .38f))
+    }
+}
 @Composable internal fun PlayerCenter(playing:Boolean,step:Int,seekable:Boolean,onSeek:(Long)->Unit,onToggle:()->Unit,modifier:Modifier=Modifier,tv:Boolean=false,playModifier:Modifier=Modifier) {
-    val landscape=LocalConfiguration.current.screenWidthDp>LocalConfiguration.current.screenHeightDp
-    val glyph=if(playing)Glyph.PAUSE else Glyph.PLAY
-    val glyphSize=if(tv)76.dp else if(landscape)60.dp else 68.dp
-    val label=if(playing)"Пауза" else "Воспроизвести"
-    Row(modifier,verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-        GlassButton(Glyph.REWIND,"Назад на $step секунд",{onSeek(-step*1000L)},enabled=seekable,tv=tv,diameter=48.dp,bare=true)
-        Box(playModifier.size(width=if(tv)112.dp else 100.dp,height=if(tv)100.dp else if(landscape)80.dp else 92.dp)
-            .tvFocus(tv).clip(RoundedCornerShape(16.dp))
-            .clickable(role=Role.Button,onClick=onToggle)
-            .semantics{contentDescription=label},contentAlignment=Alignment.Center) {
-            // A narrow shadow preserves visibility over bright frames without a filled background.
-            NexIcon(glyph,Modifier.offset(x=1.dp,y=2.dp).size(glyphSize),Color.Black.copy(alpha=.65f))
-            NexIcon(glyph,Modifier.size(glyphSize),Color.White)
-        }
-        GlassButton(Glyph.FORWARD,"Вперёд на $step секунд",{onSeek(step*1000L)},enabled=seekable,tv=tv,diameter=48.dp,bare=true)
+    val config=LocalConfiguration.current
+    val landscape=config.screenWidthDp>config.screenHeightDp
+    val compact=config.screenWidthDp<360 || (landscape&&config.screenHeightDp<360)
+    val mainSize=if(tv)112.dp else if(compact)80.dp else 92.dp
+    val sideSize=if(tv)84.dp else if(compact)60.dp else 72.dp
+    Row(modifier,verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(if(compact)12.dp else 20.dp)) {
+        CenterControl(Glyph.REWIND,"Назад на $step секунд",{onSeek(-step*1000L)},sideSize,sideSize*.52f,enabled=seekable,tv=tv)
+        CenterControl(if(playing)Glyph.PAUSE else Glyph.PLAY,if(playing)"Пауза" else "Воспроизвести",onToggle,mainSize,mainSize*.55f,modifier=playModifier,tv=tv,primary=true)
+        CenterControl(Glyph.FORWARD,"Вперёд на $step секунд",{onSeek(step*1000L)},sideSize,sideSize*.52f,enabled=seekable,tv=tv)
     }
 }
 @OptIn(ExperimentalMaterial3Api::class)
@@ -186,7 +191,7 @@ internal val videoModes=listOf("fit" to "Вписать","width" to "По шир
 @Composable internal fun SettingLabel(glyph:Glyph,title:String,modifier:Modifier=Modifier,subtitle:String?=null) {
     Row(modifier,verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
         NexIcon(glyph,Modifier.size(22.dp),NexOrange)
-        Column {Text(title);if(subtitle!=null)Text(subtitle,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)}
+        Column(Modifier.weight(1f)) {Text(title,color=MaterialTheme.colorScheme.onSurface);if(subtitle!=null)Text(subtitle,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)}
     }
 }
 
@@ -231,7 +236,7 @@ internal val vlcDecoderChoices=listOf("auto" to "Автоматически","hw
 @OptIn(ExperimentalLayoutApi::class)
 @Composable internal fun SettingChoices(choices:List<Pair<String,String>>,selected:String,onChoose:(String)->Unit) {
     FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp),verticalArrangement=Arrangement.spacedBy(2.dp)) {
-        choices.forEach{(id,title)->FilterChip(selected==id,{onChoose(id)},label={Text(title)})}
+        choices.forEach{(id,title)->FilterChip(selected==id,{onChoose(id)},label={Text(title)},colors=FilterChipDefaults.filterChipColors(selectedContainerColor=NexOrange,selectedLabelColor=Color(0xFF281404),labelColor=MaterialTheme.colorScheme.onSurface))}
     }
 }
 @Composable internal fun NexSettingsDialog(close:()->Unit,player:Boolean,content:@Composable ColumnScope.()->Unit) {
@@ -240,8 +245,9 @@ internal val vlcDecoderChoices=listOf("auto" to "Автоматически","hw
     androidx.compose.ui.window.Dialog(onDismissRequest=close,properties=androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth=false)) {
         MaterialTheme(colorScheme=colors) {
             val shape=RoundedCornerShape(28.dp)
+            CompositionLocalProvider(LocalContentColor provides colors.onSurface) {
             Column(Modifier.padding(14.dp).widthIn(max=560.dp).fillMaxWidth().heightIn(max=maxHeight).clip(shape)
-                .background(if(player)Color(0xED30241D)else colors.surfaceContainerHigh)
+                .background(if(player)Color(0xF2211C18)else colors.surfaceContainerHigh)
                 .border(1.dp,NexOrange.copy(alpha=.46f),shape).padding(horizontal=18.dp,vertical=12.dp)) {
                 Row(Modifier.fillMaxWidth().padding(bottom=12.dp),verticalAlignment=Alignment.CenterVertically) {
                     NexIcon(Glyph.SETTINGS,Modifier.size(26.dp),colors.primary);Spacer(Modifier.width(12.dp))
@@ -250,7 +256,8 @@ internal val vlcDecoderChoices=listOf("auto" to "Автоматически","hw
                 HorizontalDivider(color=colors.outline.copy(alpha=.35f))
                 Column(Modifier.weight(1f,fill=false).verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(vertical=12.dp),verticalArrangement=Arrangement.spacedBy(8.dp),content=content)
                 HorizontalDivider(color=colors.outline.copy(alpha=.35f))
-                Button(onClick=close,modifier=Modifier.fillMaxWidth().padding(top=10.dp),shape=RoundedCornerShape(16.dp)) {Text("Готово")}
+                Button(onClick=close,modifier=Modifier.fillMaxWidth().padding(top=10.dp),shape=RoundedCornerShape(16.dp),colors=ButtonDefaults.buttonColors(containerColor=NexOrange,contentColor=Color(0xFF281404))) {Text("Готово")}
+            }
             }
         }
     }

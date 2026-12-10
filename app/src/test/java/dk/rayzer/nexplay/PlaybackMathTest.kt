@@ -44,6 +44,7 @@ class PlaybackMathTest {
     @Test fun folderMatching() {
         assertTrue(isMediaFilename("Movie.MKV"))
         assertTrue(isMediaFilename("song.flac"))
+        for (name in listOf("iPhone.MOV","camera.MTS","old.DIVX","old.RM","audio.AIFF","film.MXF","sound.DTS")) assertTrue(name,isMediaFilename(name))
         assertFalse(isMediaFilename("movie.srt"))
         assertTrue(sameSubtitleStem("Film.MKV", "film.srt"))
         assertFalse(sameSubtitleStem("film2.mkv", "film.srt"))

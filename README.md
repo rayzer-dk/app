@@ -55,3 +55,6 @@ Long press anywhere on video uses continuous playback rate (1.5/2/3/5x, default 
 
 ## 0.2.6
 Central Play/Pause is a large white filled glyph (60dp landscape, 68dp portrait, 76dp TV), with a subtle contrast shadow, no circular background or decorative border. Large 100dp-wide touch target and secondary bare rewind/forward buttons. Shared by Media3 and VLC. Existing compact bottom toolbar and hold-speed behavior preserved. CI verifies actual APK package/version prior to uploading. Device validation remains required.
+
+## 0.2.7
+Approved orange playback styling: larger symmetrical forward/rewind buttons, orange translucent play/pause, readable settings text by explicit content color, orange selected chips and neutral dark settings backdrop. Broader media filename discovery includes legacy containers, camera formats and additional audio extensions; this does not add codecs or guarantee decoding of every discovered file. Existing Media3 HLS/DASH/RTSP and LibVLC fallback retained. No added runtime dependency. HDR, ProRes/RAW, old codecs and streams require real-device playback tests.
