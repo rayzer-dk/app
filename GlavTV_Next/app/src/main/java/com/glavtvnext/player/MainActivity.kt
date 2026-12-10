@@ -26,6 +26,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -176,6 +177,7 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
     val tv = (context.getSystemService(android.content.Context.UI_MODE_SERVICE) as UiModeManager).currentModeType == Configuration.UI_MODE_TYPE_TELEVISION
     val initialFocus = remember { FocusRequester() }
     val pages = listOf("Каталог", "Избранное", "История", "Источники", "Настройки")
+    val pageIcons = listOf(R.drawable.n_catalog,R.drawable.n_favorite,R.drawable.n_history,R.drawable.n_sources,R.drawable.p_settings)
     MaterialTheme(colorScheme = if (theme == "Тёмная" || theme == "Системная" && isSystemInDarkTheme()) night else day) {
         Surface(Modifier.fillMaxSize()) {
             val current = playing
@@ -194,15 +196,15 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
                             pages.forEachIndexed { index, p ->
                                 var focused by remember { mutableStateOf(false) }
                                 val m = Modifier.fillMaxWidth().then(if(index==0 && tv) Modifier.focusRequester(initialFocus) else Modifier).onFocusChanged{focused=it.isFocused}.border(if(focused) 3.dp else 0.dp, if(focused) MaterialTheme.colorScheme.primary else Color.Transparent, RoundedCornerShape(24.dp))
-                                Button(onClick={page=p},modifier=m,colors=ButtonDefaults.buttonColors(containerColor=if(page==p) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,contentColor=if(page==p) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant)) {Text(p)}
+                                Button(onClick={page=p},modifier=m,colors=ButtonDefaults.buttonColors(containerColor=if(page==p) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,contentColor=if(page==p) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant)) {Icon(painterResource(pageIcons[index]),contentDescription=null,modifier=Modifier.size(18.dp));Spacer(Modifier.width(8.dp));Text(p)}
                             }
-                        } else Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).horizontalScroll(rememberScrollState()).padding(8.dp), horizontalArrangement=Arrangement.spacedBy(6.dp)) { pages.forEach { p -> FilterChip(selected=page==p,onClick={page=p},label={Text(p)}) } }
+                        } else Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).horizontalScroll(rememberScrollState()).padding(8.dp), horizontalArrangement=Arrangement.spacedBy(6.dp)) { pages.forEachIndexed { index,p -> FilterChip(selected=page==p,onClick={page=p},label={Text(p)},leadingIcon={Icon(painterResource(pageIcons[index]),contentDescription=null,modifier=Modifier.size(18.dp))}) } }
                     }
                     val body: @Composable (Modifier) -> Unit = { modifier ->
                         Column(modifier.padding(14.dp), verticalArrangement=Arrangement.spacedBy(10.dp)) {
                             Row(Modifier.fillMaxWidth(), verticalAlignment=Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) { Text("GLAVTV NEXT",color=MaterialTheme.colorScheme.primary,style=MaterialTheme.typography.labelLarge); Text(page,style=MaterialTheme.typography.headlineMedium) }
-                                if(page=="Каталог" || page=="Источники") OutlinedButton(onClick={refresh()},enabled=!busy && feeds.isNotEmpty()) {Text("Обновить")}
+                                if(page=="Каталог" || page=="Источники") IconButton(onClick={refresh()},enabled=!busy && feeds.isNotEmpty()) {Icon(painterResource(R.drawable.n_refresh),contentDescription="Обновить")}
                             }
                             if(busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                             if(notice.isNotEmpty()) Text(notice,style=MaterialTheme.typography.bodySmall)
@@ -302,7 +304,7 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
             Text(v.title.take(1).uppercase().ifBlank { "▶" },style=MaterialTheme.typography.headlineLarge,color=MaterialTheme.colorScheme.onSurfaceVariant)
             if(v.image.isNotBlank()) AsyncImage(model=v.image,contentDescription=v.title,modifier=Modifier.fillMaxSize(),contentScale=ContentScale.Crop)
         }
-        Column(Modifier.padding(10.dp)){ Text(v.title,style=MaterialTheme.typography.titleMedium,maxLines=2,overflow=TextOverflow.Ellipsis);Text(v.category,style=MaterialTheme.typography.labelMedium,maxLines=1,overflow=TextOverflow.Ellipsis);if(feed!=null) Row(verticalAlignment=Alignment.CenterVertically){SourceMark(feed.name,feed.logo,24);Spacer(Modifier.width(6.dp));Text(feed.name,style=MaterialTheme.typography.labelSmall,maxLines=1,overflow=TextOverflow.Ellipsis)};TextButton(onClick=toggle){Text(if(favorite)"В избранном" else "В избранное")} }
+        Column(Modifier.padding(10.dp)){ Text(v.title,style=MaterialTheme.typography.titleMedium,maxLines=2,overflow=TextOverflow.Ellipsis);Text(v.category,style=MaterialTheme.typography.labelMedium,maxLines=1,overflow=TextOverflow.Ellipsis);if(feed!=null) Row(verticalAlignment=Alignment.CenterVertically){SourceMark(feed.name,feed.logo,24);Spacer(Modifier.width(6.dp));Text(feed.name,style=MaterialTheme.typography.labelSmall,maxLines=1,overflow=TextOverflow.Ellipsis)};IconButton(onClick=toggle){Icon(painterResource(R.drawable.n_favorite),contentDescription=if(favorite)"Удалить из избранного" else "Добавить в избранное",tint=if(favorite)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)} }
     }
 }
 @Composable private fun SourceMark(name: String, logo: String, size: Int = 44) {
