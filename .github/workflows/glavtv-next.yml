@@ -39,7 +39,7 @@ jobs:
             GlavTV_Next/app/build/test-results/
       - uses: actions/upload-artifact@v4
         with:
-          name: GlavTV-Next-0.2.6-debug
+          name: GlavTV-Next-0.2.7-debug
           path: GlavTV_Next/app/build/outputs/apk/debug/*.apk
   playback:
     needs: build
@@ -78,7 +78,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: GlavTV-Next-playback-results-0.2.6
+          name: GlavTV-Next-playback-results-0.2.7
           path: |
             GlavTV_Next/app/build/reports/androidTests/
             GlavTV_Next/app/build/outputs/androidTest-results/
@@ -127,7 +127,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: GlavTV-Next-TV-results-0.2.6
+          name: GlavTV-Next-TV-results-0.2.7
           path: |
             GlavTV_Next/app/build/reports/androidTests/
             GlavTV_Next/app/build/outputs/androidTest-results/
@@ -179,4 +179,23 @@ jobs:
           rows=[x for x in data["data"] if isinstance(x,dict) and x.get("title") and "/shows/chto-gde-kogda/" in x.get("href","")]
           assert rows,"No matching public episodes"
           print("FIRST_CHANNEL_CATALOG_OK:",len(rows),"entries; playback not verified")
+          PY
+  ntv-catalog:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Validate publisher public episode links
+        run: |
+          python3 - <<'PY'
+          import urllib.request, re
+          from urllib.parse import urlparse
+          url="https://www.ntv.ru/peredacha/svoya_igra/issues/58980?page=1"
+          with urllib.request.urlopen(url,timeout=25) as response:
+              host=urlparse(response.geturl()).hostname or ""
+              assert host=="ntv.ru" or host.endswith(".ntv.ru")
+              data=response.read(8*1024*1024+1)
+              assert len(data)<=8*1024*1024
+          ids=set(re.findall(r"/peredacha/svoya_igra/m\d+/o\d+",data.decode("utf-8",errors="replace")))
+          assert ids,"No public episodes"
+          print("NTV_CATALOG_OK:",len(ids),"episode links; playback separately tested")
           PY

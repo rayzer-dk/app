@@ -5,10 +5,10 @@ import org.junit.Assert.*
 
 class BuiltinCatalogTest {
     @Test fun defaultSourcesAndDisable() {
-        assertEquals(4,mergeBuiltinFeeds(emptyList(),emptySet()).size)
+        assertEquals(5,mergeBuiltinFeeds(emptyList(),emptySet()).size)
         val f=builtinFeeds.first()
-        assertEquals(3,mergeBuiltinFeeds(emptyList(),setOf(f.id)).size)
-        assertEquals(4,mergeBuiltinFeeds(listOf(f),emptySet()).size)
+        assertEquals(4,mergeBuiltinFeeds(emptyList(),setOf(f.id)).size)
+        assertEquals(5,mergeBuiltinFeeds(listOf(f),emptySet()).size)
         assertTrue(builtinFeeds.filter{it.type==YOUTUBE_ATOM}.all { officialChannelFor(it)!=null })
         assertNull(officialChannelFor(f.copy(sourceId="peredelka")))
     }

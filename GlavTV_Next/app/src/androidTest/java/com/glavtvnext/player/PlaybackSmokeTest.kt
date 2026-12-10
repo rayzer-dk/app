@@ -71,6 +71,12 @@ class PlaybackSmokeTest {
     @Test fun hls480() = play(publicSamples[0],480,480)
     @Test fun hlsFallback480() = play(publicSamples[1],1080,480)
     @Test fun dashAuto() = play(publicSamples[2],null,null)
+    @Test fun ntvActualPlayback(){
+        val entries=runBlocking{loadNtvCatalog()}
+        assertTrue(entries.isNotEmpty())
+        val resolved=runBlocking{resolveNtv(entries.first())}
+        play(PublicSample("NTV public episode",resolved.url,resolved.mime),null,null)
+    }
     @Test fun firstChannelActualPlayback() {
         // Test a real public catalog entry, using the same adapter as the application.
         // No login, region changes or access-control workarounds.

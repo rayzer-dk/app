@@ -187,12 +187,12 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
     fun toggle(id: String) { favorites = if (id in favorites) favorites-id else favorites+id; store.ids("favorites", favorites) }
     fun play(video: Video) {
         if (video.ageRestricted && !showRestricted) return
-        if(video.mime==FIRST_CHANNEL_PAGE){
+        if(video.mime==FIRST_CHANNEL_PAGE || video.mime==NTV_PAGE){
             if(busy)return
-            busy=true;notice="Загрузка видеопотока Первого канала…"
+            busy=true;notice="Загрузка видеопотока…"
             scope.launch {
                 try{
-                    val resolved=resolveFirstChannel(video)
+                    val resolved=if(video.mime==NTV_PAGE)resolveNtv(video) else resolveFirstChannel(video)
                     history=history+video.id;store.ids("history",history);notice="";playing=resolved
                 }catch(e:CancellationException){throw e}
                 catch(_:Exception){notice="Открытый видеопоток недоступен. Ограничения сервиса сохранены."}
@@ -329,7 +329,7 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
                                     Text("Оформление",style=MaterialTheme.typography.titleLarge)
                                     Options(listOf("Системная","Тёмная","Светлая"),theme){theme=it;store.set("theme",it)}
                                     OutlinedButton(onClick={history=emptySet();store.ids("history",history)}){Text("Очистить историю")}
-                                    Text("Версия 0.2.6 • Media3 / Compose")
+                                    Text("Версия 0.2.7 • Media3 / Compose")
                                 }
                                 else -> {
                                     if(page=="Каталог" && activeGroup==null){
