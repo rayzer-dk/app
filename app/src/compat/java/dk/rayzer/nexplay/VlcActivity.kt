@@ -8,7 +8,6 @@ import android.content.res.Configuration
 import android.content.pm.PackageManager
 import android.util.Rational
 import android.content.Context
-import android.content.pm.ActivityInfo
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
@@ -51,7 +50,6 @@ class VlcActivity : ComponentActivity() {
     private var uiVisible by mutableStateOf(false)
     private val isTv by lazy { packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK) }
     private var playing by mutableStateOf(false)
-    private var ready by mutableStateOf(false)
     private var pendingPosition = 0L
     private var ended = false
     private var attached = false
@@ -88,7 +86,7 @@ class VlcActivity : ComponentActivity() {
                 if (player !== p || isFinishing) return@runOnUiThread
                 when(e.type) {
                     MediaPlayer.Event.Playing -> {
-                        playing = true; ready = true; ended = false
+                        playing = true; ended = false
                         if (uiVisible && !pip && p.videoTracksCount > 0) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                         if (pendingPosition > 0 && p.isSeekable) { p.setTime(pendingPosition); pendingPosition = 0 }
                     }
@@ -109,7 +107,7 @@ class VlcActivity : ComponentActivity() {
     private fun save() {
         val p = player ?: return
         val uri = intent.data ?: return
-        if (p.length > 0) getSharedPreferences("playback", MODE_PRIVATE).edit()
+        if (uri.scheme == "content" && p.length > 0) getSharedPreferences("playback", MODE_PRIVATE).edit()
             .putLong("position:" + uri.toString(), if (ended) 0L else p.time.coerceAtLeast(0L)).apply()
     }
     override fun onSaveInstanceState(outState: Bundle) { outState.putLong("position", player?.time?.coerceAtLeast(0L) ?: pendingPosition); super.onSaveInstanceState(outState) }
@@ -136,11 +134,11 @@ class VlcActivity : ComponentActivity() {
     override fun onDestroy() {
         if (focusHeld) { audio.abandonAudioFocusRequest(focus); focusHeld = false }
         val p = player; player = null
-        runCatching { p?.setEventListener(null); p?.stop(); if (attached) p?.detachViews() }
+        runCatching { p?.setEventListener(null) }; runCatching { p?.stop() }; runCatching { if (attached) p?.detachViews() }; attached = false
         runCatching { p?.release() }; runCatching { lib?.release() }; runCatching { mediaFd?.close() }
         super.onDestroy()
     }
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         val p = player
         if (isTv && p != null && event.keyCode in TV_MEDIA_KEYS) {
             if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
@@ -156,7 +154,12 @@ class VlcActivity : ComponentActivity() {
             }
             return true
         }
-        return super.dispatchKeyEvent(event)
+        return super.onKeyDown(keyCode, event)
+    }
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
+        if (isTv && player != null && keyCode in TV_MEDIA_KEYS) return true
+        return super.onKeyUp(keyCode, event)
     }
     @Composable private fun Screen() {
         val p = player
@@ -182,7 +185,7 @@ class VlcActivity : ComponentActivity() {
             }
         }
         fun toggle() { if (p != null) { if (playing) p.pause() else playWithFocus(p) } }
-        LaunchedEffect(p, playing, ready, controls, uiVisible, pip) {
+        LaunchedEffect(p, playing, controls, uiVisible, pip) {
             if (p != null) {
                 do {
                     if (!drag) position = p.time.coerceAtLeast(0L)
@@ -199,7 +202,7 @@ class VlcActivity : ComponentActivity() {
                     AndroidView(factory = { ctx -> VLCVideoLayout(ctx).also { layout ->
                         p.attachViews(layout,null,true,false); attached = true; playWithFocus(p)
                     } }, modifier = Modifier.fillMaxSize(), onReset = null, onRelease = {
-                        if (attached) { p.detachViews(); attached = false }
+                        if (attached && player === p) { p.detachViews(); attached = false }
                     })
                     if (!pip && !tv) Box(Modifier.fillMaxSize()
                         .pointerInput(p, gestures) {

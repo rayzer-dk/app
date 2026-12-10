@@ -21,21 +21,25 @@ jobs:
       - name: Install Android SDK
         run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
       - name: Test and assemble
-        run: gradle --no-daemon :app:testLiteDebugUnitTest :app:testCompatDebugUnitTest :app:lintLiteDebug :app:lintCompatDebug :app:assembleLiteDebug :app:assembleCompatDebug
+        run: gradle --no-daemon --continue :app:testLiteDebugUnitTest :app:testCompatDebugUnitTest :app:lintLiteDebug :app:lintCompatDebug :app:assembleLiteDebug :app:assembleCompatDebug
+      - name: Show all lint errors
+        if: always()
+        run: |
+          find app/build/intermediates -name 'lint-results-*.txt' -print -exec cat {} \;
       - name: Upload lint diagnostics
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: NexPlay-0.1.5-lint
+          name: NexPlay-0.1.6-lint
           path: app/build/reports/lint-results-*
           if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         with:
-          name: NexPlay-0.1.5-Lite-debug
+          name: NexPlay-0.1.6-Lite-debug
           path: app/build/outputs/apk/lite/debug/*.apk
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
-          name: NexPlay-0.1.5-Compat-arm64-debug
+          name: NexPlay-0.1.6-Compat-arm64-debug
           path: app/build/outputs/apk/compat/debug/*.apk
           if-no-files-found: error

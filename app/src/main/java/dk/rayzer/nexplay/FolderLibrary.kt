@@ -7,7 +7,7 @@ import android.provider.DocumentsContract.Document
 import java.util.Locale
 
 internal data class FolderEntry(val uri: Uri, val name: String, val mime: String, val bytes: Long) {
-    val media: Boolean get() = mime.startsWith("video/") || mime.startsWith("audio/") || isMediaFilename(name)
+    val media: Boolean = mime.startsWith("video/") || mime.startsWith("audio/") || isMediaFilename(name)
 }
 internal fun readFolder(resolver: ContentResolver, tree: Uri): List<FolderEntry> {
     val root = DocumentsContract.getTreeDocumentId(tree)
@@ -27,4 +27,4 @@ internal fun readFolder(resolver: ContentResolver, tree: Uri): List<FolderEntry>
     return entries.sortedBy { it.name.lowercase(Locale.ROOT) }
 }
 internal fun findSidecar(entry: FolderEntry, files: List<FolderEntry>): FolderEntry? =
-    files.filter { subtitleMime(it.name) != null }.firstOrNull { sameSubtitleStem(entry.name, it.name) }
+    files.firstOrNull { subtitleMime(it.name) != null && sameSubtitleStem(entry.name, it.name) }

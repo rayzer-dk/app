@@ -26,6 +26,8 @@ import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -58,7 +60,6 @@ import kotlin.math.roundToInt
 class MainActivity : ComponentActivity() {
     private var engine: ExoPlayer? by mutableStateOf(null)
     private var bound = false
-    private var started = false
     private var uiVisible by mutableStateOf(false)
     private var suspended = false
     private val isTv by lazy { packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK) }
@@ -72,7 +73,7 @@ class MainActivity : ComponentActivity() {
             if (CompatibilityEngine.available && prefs.getBoolean("autoCompat", true) && e.errorCode in setOf(
                     PlaybackException.ERROR_CODE_DECODER_INIT_FAILED, PlaybackException.ERROR_CODE_DECODING_FAILED,
                     PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED, PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED)) {
-                window.decorView.post { if (failed != null && source == failed && started && !isFinishing && !pip) switchEngine() }
+                window.decorView.post { if (failed != null && source == failed && uiVisible && !isFinishing && !pip) switchEngine() }
             }
         }
         override fun onVideoSizeChanged(videoSize: VideoSize) { updatePipParams(); updateScreenAwake() }
@@ -95,7 +96,7 @@ class MainActivity : ComponentActivity() {
                 }
             } else if (p.currentMediaItem != null) restoreFromPlayer(p)
             restoreSubtitle = null; restorePaused = false
-            updatePipParams()
+            updatePipParams(); updateScreenAwake()
         }
         override fun onServiceDisconnected(name: ComponentName) { engine = null; error = "Сервис воспроизведения отключён" }
     }
@@ -116,7 +117,7 @@ class MainActivity : ComponentActivity() {
     private fun pickSubtitle() {
         runCatching { openSubtitle.launch(arrayOf("*/*")) }.onFailure { error = "Нет доступного файлового менеджера." }
     }
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         val p = engine
         if (source != null && p != null && isTv && event.keyCode in TV_MEDIA_KEYS) {
             if (event.action == KeyEvent.ACTION_DOWN && (event.repeatCount == 0 || event.keyCode == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD || event.keyCode == KeyEvent.KEYCODE_MEDIA_REWIND)) {
@@ -132,7 +133,12 @@ class MainActivity : ComponentActivity() {
             }
             return true
         }
-        return super.dispatchKeyEvent(event)
+        return super.onKeyDown(keyCode, event)
+    }
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
+        if (source != null && engine != null && isTv && keyCode in TV_MEDIA_KEYS) return true
+        return super.onKeyUp(keyCode, event)
     }
     private fun restoreFromPlayer(p: ExoPlayer) {
         val item = p.currentMediaItem ?: return
@@ -188,13 +194,14 @@ class MainActivity : ComponentActivity() {
         runCatching { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
     }
     private fun nameOf(uri: Uri): String =
-        runCatching { contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+        if (uri.scheme != "content") uri.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() } ?: "Сетевой поток"
+        else runCatching { contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
             if (it.moveToFirst()) it.getString(0) else null
         } }.getOrNull() ?: uri.lastPathSegment?.substringAfterLast('/') ?: "Видео"
     private fun savePosition() {
         val uri = source ?: return
         val p = engine ?: return
-        if (p.duration > 0) prefs.edit().putLong("position:" + uri.toString(), if (p.playbackState == Player.STATE_ENDED) 0 else p.currentPosition).apply()
+        if (uri.scheme == "content" && p.duration > 0) prefs.edit().putLong("position:" + uri.toString(), if (p.playbackState == Player.STATE_ENDED) 0 else p.currentPosition).apply()
     }
     private fun switchEngine() {
         val uri = source ?: return
@@ -214,7 +221,7 @@ class MainActivity : ComponentActivity() {
     }
     private fun load(uri: Uri, text: Uri? = null, keepPosition: Boolean = false, autoplayOverride: Boolean? = null) {
         val p = engine ?: return
-        val position = if (keepPosition) p.currentPosition else { savePosition(); prefs.getLong("position:" + uri.toString(), 0) }
+        val position = if (keepPosition) p.currentPosition else { savePosition(); if (uri.scheme == "content") prefs.getLong("position:" + uri.toString(), 0) else 0L }
         val autoplay = autoplayOverride ?: (!keepPosition || p.playWhenReady)
         suspended = false
         source = uri; subtitle = text; displayName = nameOf(uri); error = null
@@ -285,7 +292,7 @@ class MainActivity : ComponentActivity() {
         updateScreenAwake()
     }
     override fun onStart() {
-        super.onStart(); started = true; uiVisible = true
+        super.onStart(); uiVisible = true
         engine?.let { p ->
             p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, false).build()
             if (suspended && p.currentMediaItem != null) { suspended = false; p.prepare() }
@@ -293,7 +300,7 @@ class MainActivity : ComponentActivity() {
         updateScreenAwake()
     }
     override fun onStop() {
-        started = false; uiVisible = false; savePosition()
+        uiVisible = false; savePosition()
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         if (!isInPictureInPictureMode) engine?.let { p ->
             if (!isTv && prefs.getBoolean("backgroundEnabled", false) && p.playWhenReady && p.playbackState != Player.STATE_ENDED) {
@@ -373,7 +380,8 @@ class MainActivity : ComponentActivity() {
             val sidecar = if (autoSidecar) findSidecar(entry, folderFiles) else null
             load(entry.uri, sidecar?.uri)
         }
-        val visibleFiles = remember(folderFiles, folderSearch) { folderFiles.filter { it.media && it.name.contains(folderSearch, ignoreCase = true) } }
+        val mediaFiles = remember(folderFiles) { folderFiles.filter { it.media } }
+        val visibleFiles = remember(mediaFiles, folderSearch) { if (folderSearch.isBlank()) mediaFiles else mediaFiles.filter { it.name.contains(folderSearch, ignoreCase = true) } }
         LaunchedEffect(pip) {
             if (pip) { settings = false; selectType = null; moreMenu = false; qualityMenu = false; mediaInfo = false; speedMenu = false; controls = false }
             else { controls = true; controlsEpoch++ }
@@ -418,8 +426,13 @@ class MainActivity : ComponentActivity() {
                 if (source == null) {
                     LazyColumn(Modifier.widthIn(max = 920.dp).fillMaxSize().align(Alignment.CenterHorizontally), contentPadding = PaddingValues(homePadding), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         item {
-                            Text("NexPlay", style = MaterialTheme.typography.headlineLarge)
-                            Text("Лёгкий видеоплеер", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Image(painterResource(R.drawable.ic_nexplay), contentDescription = null, modifier = Modifier.size(52.dp))
+                                Column {
+                                    Text("NexPlay", style = MaterialTheme.typography.headlineLarge)
+                                    Text("Лёгкий видеоплеер", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
                         }
                         item { Button(onClick = { pickMedia() }, modifier = Modifier.fillMaxWidth().focusRequester(firstFocus).tvFocus(tv)) { Text("Открыть файл") } }
                         item { OutlinedButton(onClick = { urlDialog = true }, modifier = Modifier.fillMaxWidth().tvFocus(tv)) { Text("Открыть сетевой поток") } }
@@ -461,7 +474,7 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                         }
-                        item { Text("0.1.5 · " + if (CompatibilityEngine.available) "Compat" else "Lite", style = MaterialTheme.typography.labelMedium) }
+                        item { Text("0.1.6 · " + if (CompatibilityEngine.available) "Compat" else "Lite", style = MaterialTheme.typography.labelMedium) }
                     }
                 } else {
                     Box(Modifier.weight(1f).fillMaxWidth().background(Color.Black)) {
