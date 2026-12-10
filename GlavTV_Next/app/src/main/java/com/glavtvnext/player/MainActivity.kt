@@ -86,6 +86,10 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
     var autoRefresh by remember { mutableStateOf(store.get("autoRefresh", "true") == "true") }
     var notice by remember { mutableStateOf("") }
     var adding by remember { mutableStateOf(false) }
+    var showSourceAudit by remember { mutableStateOf(false) }
+    var showSamples by remember { mutableStateOf(store.get("showSamples", "true") == "true") }
+    val displayVideos = remember(videos, showSamples) { (videos + if (showSamples) sampleVideos() else emptyList()).distinctBy { it.id } }
+    BackHandler(enabled=showSourceAudit) { showSourceAudit = false }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     fun refresh(next: List<Feed> = feeds) {
@@ -158,11 +162,14 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
                             if(notice.isNotEmpty()) Text(notice,style=MaterialTheme.typography.bodySmall)
                             when(page) {
                                 "Источники" -> {
+                                    OutlinedButton(onClick={showSourceAudit=true}) { Text("Статус оригинальных источников (53)") }
                                     Button(onClick={adding=true},enabled=!busy) {Text("Добавить источник")}
                                     OutlinedButton(onClick={importCatalog.launch(arrayOf("*/*"))},enabled=!busy) {Text("Импорт M3U / JSON из файла")}
                                     Text("Поддерживаются HTTPS-плейлисты M3U, JSON-каталоги и прямые ссылки на видео.")
-                                    val demo = Feed("Big Buck Bunny — тест HLS", "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8", "Видео")
-                                    if(feeds.none{it.url==demo.url}) OutlinedButton(onClick={val next=feeds+demo;feeds=next;store.feeds(next);refresh(next)},enabled=!busy){Text("Добавить тестовый фильм")}
+                                    Row(Modifier.fillMaxWidth(), verticalAlignment=Alignment.CenterVertically) {
+                                        Text("Открытые тестовые потоки HLS / DASH", Modifier.weight(1f))
+                                        Switch(checked=showSamples,onCheckedChange={showSamples=it;store.set("showSamples",it.toString())})
+                                    }
                                     LazyColumn(verticalArrangement=Arrangement.spacedBy(8.dp)) {items(feeds) { feed -> Card { Row(Modifier.fillMaxWidth().padding(12.dp),verticalAlignment=Alignment.CenterVertically) {Column(Modifier.weight(1f)){Text(feed.name,style=MaterialTheme.typography.titleMedium);Text(feed.type)};TextButton(onClick={val next=feeds-feed;feeds=next;store.feeds(next);refresh(next)},enabled=!busy){Text("Удалить")}} } }}
                                 }
                                 "Настройки" -> Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)) {
@@ -178,12 +185,12 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
                                     Text("Оформление",style=MaterialTheme.typography.titleLarge)
                                     Options(listOf("Системная","Тёмная","Светлая"),theme){theme=it;store.set("theme",it)}
                                     OutlinedButton(onClick={history=emptySet();store.ids("history",history)}){Text("Очистить историю")}
-                                    Text("Версия 0.1.3 • Media3 / Compose")
+                                    Text("Версия 0.1.4 • Media3 / Compose")
                                 }
                                 else -> {
                                     OutlinedTextField(query,{query=it},modifier=Modifier.fillMaxWidth(),label={Text("Поиск по названию")},singleLine=true,trailingIcon={if(query.isNotEmpty())TextButton(onClick={query=""}){Text("Сброс")}})
-                                    if(page=="Каталог") Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)){ (listOf("Все")+videos.map{it.category}.distinct().sorted()).forEach{c-> FilterChip(selected=c==category,onClick={category=c},label={Text(c)})} }
-                                    val shown=videos.filter{v-> (query.isBlank()||v.title.contains(query,true)||v.description.contains(query,true)) && when(page){"Избранное"->v.id in favorites;"История"->v.id in history;else->category=="Все"||v.category==category}}
+                                    if(page=="Каталог") Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)){ (listOf("Все")+displayVideos.map{it.category}.distinct().sorted()).forEach{c-> FilterChip(selected=c==category,onClick={category=c},label={Text(c)})} }
+                                    val shown=displayVideos.filter{v-> (query.isBlank()||v.title.contains(query,true)||v.description.contains(query,true)) && when(page){"Избранное"->v.id in favorites;"История"->v.id in history;else->category=="Все"||v.category==category}}
                                     if(shown.isEmpty()) Column(Modifier.fillMaxWidth().padding(top=40.dp),horizontalAlignment=Alignment.CenterHorizontally){Text(if(feeds.isEmpty())"Добавьте свой первый источник" else "Ничего не найдено",style=MaterialTheme.typography.titleLarge);if(feeds.isEmpty())Button(onClick={adding=true}){Text("Добавить источник")}}
                                     else LazyVerticalGrid(columns=GridCells.Adaptive(if(tv) 240.dp else if(wide) 210.dp else 150.dp),verticalArrangement=Arrangement.spacedBy(12.dp),horizontalArrangement=Arrangement.spacedBy(12.dp)){items(shown,key={it.id}){v-> VideoCard(v,v.id in favorites,{play(v)},{toggle(v.id)})}}
                                 }
@@ -193,6 +200,16 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
                     if(wide) Row(Modifier.fillMaxSize()){nav();body(Modifier.weight(1f).fillMaxHeight()); if(tv) LaunchedEffect(Unit){initialFocus.requestFocus()}} else Column(Modifier.fillMaxSize()){body(Modifier.weight(1f).fillMaxWidth());nav()}
                 }
             }
+            if(showSourceAudit) AlertDialog(onDismissRequest={showSourceAudit=false},title={Text("Источники GlavTV — аудит")},text={
+                Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                    Text("53 описания получены. 6 источников 18+ исключены. Ни один исходный видеопоток пока не подтверждён. Это список для аудита, не активные подключения.")
+                    LazyColumn(Modifier.heightIn(max=400.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                        items(originalSources,key={it.id}) { source ->
+                            Column { Text(source.title,style=MaterialTheme.typography.titleMedium);Text(source.status,style=MaterialTheme.typography.bodySmall) }
+                        }
+                    }
+                }
+            },confirmButton={TextButton(onClick={showSourceAudit=false}){Text("Закрыть")}})
             if(adding) AddFeed(onDismiss={adding=false},onAdd={f-> if(feeds.none{it.url==f.url}){val next=feeds+f;feeds=next;store.feeds(next);refresh(next)};adding=false;page="Каталог"})
         }
     }
@@ -236,15 +253,7 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
     LaunchedEffect(player){while(true){delay(5000);if(!player.isCurrentMediaItemLive)store.position(video.id,player.currentPosition.coerceAtLeast(0))}}
     val available=tracks.groups.filter{it.type==C.TRACK_TYPE_VIDEO}.flatMap{group->(0 until group.length).filter{group.isTrackSupported(it)&&group.getTrackFormat(it).height>0}.map{Triple(group,it,group.getTrackFormat(it).height)}}
     LaunchedEffect(preferred,tracks){
-        val target=preferred.removeSuffix("p").toIntOrNull()
-        val builder=player.trackSelectionParameters.buildUpon().clearOverridesOfType(C.TRACK_TYPE_VIDEO)
-        if(target!=null && available.isNotEmpty()){
-            val height=chooseHeight(target,available.map{it.third})
-            val chosen=available.filter{it.third==height}.maxByOrNull{it.first.getTrackFormat(it.second).bitrate}
-            if(chosen!=null) builder.addOverride(TrackSelectionOverride(chosen.first.mediaTrackGroup,listOf(chosen.second)))
-        }
-        val parameters=builder.build()
-        if(player.trackSelectionParameters!=parameters) player.trackSelectionParameters=parameters
+        applyPreferredHeight(player, tracks, preferred.removeSuffix("p").toIntOrNull())
     }
     val view = LocalView.current
     DisposableEffect(full,view) {

@@ -2,7 +2,7 @@ plugins { id("com.android.application"); id("org.jetbrains.kotlin.android"); id(
 android {
     namespace = "com.glavtvnext.player"
     compileSdk = providers.gradleProperty("androidCompileSdk").orNull?.toInt() ?: 36
-    defaultConfig { applicationId = "com.glavtvnext.player"; minSdk = 26; targetSdk = providers.gradleProperty("androidTargetSdk").orNull?.toInt() ?: 36; versionCode = 4; versionName = "0.1.3" }
+    defaultConfig { applicationId = "com.glavtvnext.player"; minSdk = 26; targetSdk = providers.gradleProperty("androidTargetSdk").orNull?.toInt() ?: 36; versionCode = 5; versionName = "0.1.4"; testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner" }
     buildFeatures { compose = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }
@@ -22,4 +22,7 @@ dependencies {
     implementation("io.coil-kt.coil3:coil-compose:3.3.0")
     implementation("io.coil-kt.coil3:coil-network-okhttp:3.3.0")
     testImplementation("junit:junit:4.13.2")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
+    androidTestImplementation("androidx.test:core:1.6.1")
+    androidTestImplementation("androidx.test:runner:1.6.2")
 }
