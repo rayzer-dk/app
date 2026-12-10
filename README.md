@@ -7,3 +7,6 @@ Implemented in source: Storage Access Framework file picker, ACTION_VIEW, HTTPS/
 Not yet implemented: LibVLC fallback, custom subtitle appearance/delay, automatic sidecar discovery, media library, background service/PiP, TV D-pad navigation, NAS, pinch zoom, HDR/device-specific validation and release signing. Support for codecs and subtitle formats depends on the underlying extractor/decoder and actual device; not a claim of universal playback. Test on real media and Android devices.
 
 Build using JDK 17, Android SDK 36 and Gradle 8.13: gradle :app:testDebugUnitTest :app:lintDebug :app:assembleDebug. Debug APK is not a production release.
+
+## 0.1.1
+Fix CI by provisioning Android SDK command-line tools. Added local recent-file history (up to 20 persisted SAF URIs), system/light/dark theme, configurable gesture toggle and seek interval, caption size/color/background/bottom padding, aspect fit/zoom, preferred maximum video resolution for adaptive streams, and player back handling. Caption delay, LibVLC, media library, TV and actual Android 17 testing remain pending. All new code requires successful CI and device tests.
