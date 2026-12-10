@@ -6,7 +6,13 @@ pkg=com.glavtvnext.player
 adb shell getprop ro.build.version.sdk > "$out/api.txt"
 adb shell wm size > "$out/display.txt"
 adb shell dumpsys uimode > "$out/uimode.txt"
-adb shell am start -n "$pkg/.MainActivity" > "$out/start.txt"
+# connectedDebugAndroidTest uninstalls its target APK when the test run finishes.
+shopt -s nullglob
+apks=(app/build/outputs/apk/debug/*.apk)
+test "${#apks[@]}" -eq 1
+adb install -r "${apks[0]}" > "$out/install.txt"
+adb shell am start -W -n "$pkg/.MainActivity" > "$out/start.txt"
+grep -q 'Status: ok' "$out/start.txt"
 sleep 5
 adb shell dumpsys meminfo "$pkg" > "$out/foreground-memory.txt"
 adb shell dumpsys cpuinfo > "$out/foreground-cpu.txt"

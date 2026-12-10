@@ -2,7 +2,7 @@ name: GlavTV Next Android build
 on:
   push:
     branches: ['glavtv-next/**']
-    paths: ['GlavTV_Next/**', '.github/workflows/glavtv-next.yml']
+    paths: ['GlavTV_Next/**', '.github/workflows/glavtv-next.yml', '.github/scripts/glavtv-device-audit.sh']
   workflow_dispatch:
 jobs:
   build:
