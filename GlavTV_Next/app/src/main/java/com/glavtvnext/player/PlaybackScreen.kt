@@ -34,6 +34,8 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import androidx.media3.ui.AspectRatioFrameLayout
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import java.util.Locale
 
 internal fun playbackTime(ms: Long): String {
@@ -44,9 +46,9 @@ internal fun playbackTime(ms: Long): String {
 @Composable
 private fun PlayerIcon(icon: Int, label: String, onClick: ()->Unit, modifier: Modifier=Modifier, enabled: Boolean=true, prominent:Boolean=false) {
     var focused by remember { mutableStateOf(false) }
-    val accent=Color(0xFF5EEAD4)
-    IconButton(onClick=onClick,enabled=enabled,modifier=modifier.size(if(prominent)56.dp else 48.dp).onFocusChanged{focused=it.isFocused}.background(if(focused || prominent)accent else Color.Black.copy(alpha=.28f),CircleShape)) {
-        Icon(painterResource(icon),contentDescription=label,tint=if(!enabled)Color.Gray else if(focused||prominent)Color(0xFF07151B) else Color.White,modifier=Modifier.size(if(prominent)30.dp else 23.dp))
+    val accent=Color(0xFFFF8A24)
+    IconButton(onClick=onClick,enabled=enabled,modifier=modifier.size(if(prominent)64.dp else 48.dp).onFocusChanged{focused=it.isFocused}.background(if(focused || prominent)accent else Color.Black.copy(alpha=.28f),CircleShape)) {
+        Icon(painterResource(icon),contentDescription=label,tint=if(!enabled)Color.Gray else if(focused||prominent)Color(0xFF201006) else Color.White,modifier=Modifier.size(if(prominent)42.dp else 24.dp))
     }
 }
 @androidx.annotation.OptIn(UnstableApi::class)
@@ -61,7 +63,7 @@ private fun PlayerIcon(icon: Int, label: String, onClick: ()->Unit, modifier: Mo
     val tv = configuration.uiMode and Configuration.UI_MODE_TYPE_MASK == Configuration.UI_MODE_TYPE_TELEVISION
     val landscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
     var full by remember{mutableStateOf(tv || landscape)}
-    var zoom by remember{mutableStateOf(false)}
+    var zoom by remember{mutableStateOf(store.get("playerZoom","false")=="true")}
     var controls by remember{mutableStateOf(true)}
     var menu by remember{mutableStateOf("")}
     var touchVersion by remember{mutableIntStateOf(0)}
@@ -71,6 +73,9 @@ private fun PlayerIcon(icon: Int, label: String, onClick: ()->Unit, modifier: Mo
     var seekable by remember{mutableStateOf(false)}
     var live by remember{mutableStateOf(false)}
     var speed by remember{mutableFloatStateOf(1f)}
+    var boostActive by remember(player){mutableStateOf(false)}
+    var playerAlive by remember(player){mutableStateOf(true)}
+    val holdTimeout = androidx.compose.ui.platform.LocalViewConfiguration.current.longPressTimeoutMillis
     val rootFocus=remember{FocusRequester()}
     val playFocus=remember{FocusRequester()}
     val activity=context as? android.app.Activity
@@ -104,12 +109,12 @@ private fun PlayerIcon(icon: Int, label: String, onClick: ()->Unit, modifier: Mo
             override fun onVideoSizeChanged(size:VideoSize){actual=size.height}
             override fun onPlayerError(e:PlaybackException){error=e.errorCodeName;controls=true}
         }
-        player.addListener(listener);playerChanged(player)
+        playerAlive=true;player.addListener(listener);playerChanged(player)
         player.setAudioAttributes(AudioAttributes.DEFAULT,true)
         player.setHandleAudioBecomingNoisy(true)
         val media=MediaItem.Builder().setUri(video.url).apply{if(video.mime.isNotEmpty())setMimeType(video.mime)}.build()
         player.setMediaItem(media);player.seekTo(store.position(video.id));player.prepare();player.playWhenReady=true
-        onDispose{savePosition();player.removeListener(listener);player.release();playerChanged(null);if(activity!=null&&activity.requestedOrientation!=originalOrientation)activity.requestedOrientation=originalOrientation}
+        onDispose{playerAlive=false;savePosition();player.removeListener(listener);player.release();playerChanged(null);if(activity!=null&&activity.requestedOrientation!=originalOrientation)activity.requestedOrientation=originalOrientation}
     }
     LaunchedEffect(player,isPlaying){if(isPlaying)while(true){delay(15000);savePosition()}}
     LaunchedEffect(landscape){if(landscape && !tv)full=true}
@@ -128,8 +133,8 @@ private fun PlayerIcon(icon: Int, label: String, onClick: ()->Unit, modifier: Mo
         onDispose { if(full) controller?.show(androidx.core.view.WindowInsetsCompat.Type.systemBars()) }
     }
     val heights=remember(available){available.map{it.third}.distinct().sorted()}
-    MaterialTheme(colorScheme=darkColorScheme(primary=Color(0xFF5EEAD4),surface=Color(0xFF15222E))){
-        Column(Modifier.fillMaxSize().background(Color(0xFF0B1118)).then(if(full)Modifier else Modifier.systemBarsPadding())){
+    MaterialTheme(colorScheme=darkColorScheme(primary=Color(0xFFFF8A24),surface=Color(0xFF211A16))){
+        Column(Modifier.fillMaxSize().background(Color(0xFF100D0B)).then(if(full)Modifier else Modifier.systemBarsPadding())){
             if(!full)Row(Modifier.fillMaxWidth().padding(8.dp),verticalAlignment=Alignment.CenterVertically){
                 PlayerIcon(R.drawable.p_back,"Назад",close)
                 Text(video.title,Modifier.weight(1f).padding(horizontal=8.dp),color=Color.White,style=MaterialTheme.typography.titleMedium,maxLines=2,overflow=TextOverflow.Ellipsis)
@@ -143,16 +148,42 @@ private fun PlayerIcon(icon: Int, label: String, onClick: ()->Unit, modifier: Mo
                 }
             }.focusable(tv)){
                 AndroidView(factory={PlayerView(it).apply{this.player=player;useController=false;keepScreenOn=false;isFocusable=false;isFocusableInTouchMode=false;resizeMode=AspectRatioFrameLayout.RESIZE_MODE_FIT}},update={if(it.player!==player)it.player=player;it.keepScreenOn=keepAwake;it.resizeMode=if(zoom)AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT},onRelease={it.player=null;it.keepScreenOn=false},modifier=Modifier.fillMaxSize())
-                Box(Modifier.fillMaxSize().pointerInput(player){
-                    detectTapGestures(onTap={controls=!controls;touchVersion++},onDoubleTap={point->if(point.x<size.width/2f)seek(-10000)else seek(10000)})
+                Box(Modifier.fillMaxSize().pointerInput(player,holdTimeout){
+                    detectTapGestures(
+                        onTap={controls=!controls;touchVersion++},
+                        onDoubleTap={point->if(point.x<size.width/2f)seek(-10000)else seek(10000)},
+                        onLongPress={},
+                        onPress={
+                            coroutineScope {
+                                var previous: PlaybackParameters? = null
+                                val job=launch {
+                                    delay(holdTimeout)
+                                    if(playerAlive && player.playWhenReady && !player.isCurrentMediaItemLive){
+                                        val initial=player.playbackParameters
+                                        previous=initial
+                                        player.playbackParameters=PlaybackParameters(2f,initial.pitch)
+                                        boostActive=true
+                                        controls=false
+                                    }
+                                }
+                                try { tryAwaitRelease() }
+                                finally {
+                                    job.cancel()
+                                    if(playerAlive) previous?.let { player.playbackParameters=it }
+                                    boostActive=false
+                                }
+                            }
+                        }
+                    )
                 })
-                if(buffering && error.isBlank()) CircularProgressIndicator(Modifier.align(Alignment.Center).size(28.dp),color=Color(0xFF5EEAD4),strokeWidth=3.dp)
+                if(boostActive) Surface(Modifier.align(Alignment.TopCenter).padding(top=16.dp),shape=RoundedCornerShape(20.dp),color=Color.Black.copy(alpha=.65f)){Row(Modifier.padding(horizontal=14.dp,vertical=8.dp),verticalAlignment=Alignment.CenterVertically){Icon(painterResource(R.drawable.p_forward),contentDescription=null,tint=Color(0xFFFF8A24),modifier=Modifier.size(20.dp));Spacer(Modifier.width(6.dp));Text("2×",color=Color.White)}}
+                if(buffering && error.isBlank() && !boostActive) CircularProgressIndicator(Modifier.align(Alignment.Center).size(28.dp),color=Color(0xFFFF8A24),strokeWidth=3.dp)
                 if(controls){
                     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Black.copy(alpha=.78f),.30f to Color.Transparent,.63f to Color.Transparent,1f to Color.Black.copy(alpha=.88f))))
                     if(full)Row(Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(horizontal=12.dp,vertical=8.dp),verticalAlignment=Alignment.CenterVertically){
                         PlayerIcon(R.drawable.p_back,if(tv)"Назад" else "Выйти из полного экрана",{exitFull()})
                         Spacer(Modifier.weight(1f))
-                        if(actual>0) Text("${actual}p",color=Color(0xFF5EEAD4),style=MaterialTheme.typography.labelLarge)
+                        if(actual>0) Text("${actual}p",color=Color(0xFFFF8A24),style=MaterialTheme.typography.labelLarge)
                     }
                     Row(Modifier.align(Alignment.Center),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(if(full)24.dp else 10.dp)){
                         PlayerIcon(R.drawable.p_rewind,"Назад на 10 секунд",{seek(-10000)},enabled=seekable)
@@ -169,10 +200,10 @@ private fun PlayerIcon(icon: Int, label: String, onClick: ()->Unit, modifier: Mo
                             Slider(value=drag?:fraction,onValueChange={drag=it;touch()},onValueChangeFinished={drag?.let{player.seekTo((it*duration).toLong());position=player.currentPosition};drag=null;touch()},modifier=Modifier.fillMaxWidth().height(32.dp))
                         }
                         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
-                            if(live) Text("●",color=Color(0xFF5EEAD4),modifier=Modifier.weight(1f)) else Spacer(Modifier.weight(1f))
+                            if(live) Text("●",color=Color(0xFFFF8A24),modifier=Modifier.weight(1f)) else Spacer(Modifier.weight(1f))
                             PlayerIcon(R.drawable.p_quality,"Качество видео",{menu="quality";touch()})
                             PlayerIcon(R.drawable.p_subtitles,"Субтитры",{menu="subtitles";touch()},enabled=tracks.groups.any{it.type==C.TRACK_TYPE_TEXT})
-                            if(full || configuration.screenWidthDp>=360) PlayerIcon(R.drawable.p_zoom,"Масштаб видео",{zoom=!zoom;touch()})
+                            if(full || configuration.screenWidthDp>=360) PlayerIcon(if(zoom)R.drawable.p_min else R.drawable.p_zoom,if(zoom)"Вписать видео" else "Заполнить экран",{zoom=!zoom;store.set("playerZoom",zoom.toString());touch()})
                             PlayerIcon(R.drawable.p_settings,"Настройки воспроизведения",{menu="settings";touch()})
                             PlayerIcon(if(full)R.drawable.p_min else R.drawable.p_full,if(full)"Свернуть экран" else "Полноэкранный режим",{toggleFull()})
                         }
@@ -184,7 +215,7 @@ private fun PlayerIcon(icon: Int, label: String, onClick: ()->Unit, modifier: Mo
             }
             if(!full)Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
                 Text(video.title,color=Color.White,style=MaterialTheme.typography.headlineSmall)
-                Text(video.category,color=Color(0xFF5EEAD4),style=MaterialTheme.typography.labelLarge)
+                Text(video.category,color=Color(0xFFFF8A24),style=MaterialTheme.typography.labelLarge)
                 val selected=chooseHeight(preferred.removeSuffix("p").toIntOrNull(),heights)
                 if(selected!=null&&preferred!="Авто"&&preferred!="${selected}p")Text("Выбранное качество недоступно: ${selected}p",color=Color(0xFFFFCF85),style=MaterialTheme.typography.bodySmall)
                 if(video.description.isNotBlank())Text(video.description,color=Color.LightGray,style=MaterialTheme.typography.bodyMedium)
@@ -211,7 +242,7 @@ private fun PlayerIcon(icon: Int, label: String, onClick: ()->Unit, modifier: Mo
                             PlayerIcon(R.drawable.p_quality,"Качество видео",{menu="quality"})
                             PlayerIcon(R.drawable.p_audio,"Звуковая дорожка",{menu="audio"})
                             PlayerIcon(R.drawable.p_subtitles,"Субтитры",{menu="subtitles"})
-                            PlayerIcon(R.drawable.p_zoom,if(zoom)"Вписать видео" else "Заполнить экран",{zoom=!zoom;menu="";touch()})
+                            PlayerIcon(if(zoom)R.drawable.p_min else R.drawable.p_zoom,if(zoom)"Вписать видео" else "Заполнить экран",{zoom=!zoom;store.set("playerZoom",zoom.toString());menu="";touch()})
                         }
                         Text("Скорость воспроизведения",style=MaterialTheme.typography.labelLarge)
                         listOf(.75f,1f,1.25f,1.5f,2f).forEach{v->TextButton(onClick={speed=v;player.setPlaybackSpeed(v);menu="";touch()}){Text("${v}×"+if(speed==v)" ✓" else "")}}

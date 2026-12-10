@@ -1,0 +1,1 @@
+Lucide icons converted to Android VectorDrawable. https://github.com/lucide-icons/lucide ; ISC and applicable Feather MIT, bundled in app assets/licenses/lucide.txt. Play, pause and selected favorite use solid fill.
