@@ -55,9 +55,30 @@ def save():
     (audit/"provider-ui-results.json").write_text(json.dumps(list(results.values()),ensure_ascii=False,indent=2),encoding="utf-8")
 
 def restore(expected):
-    adb("shell","input","keyevent","KEYCODE_BACK")
-    current=wait_screen()
-    return bool(current) and (signature(current)==expected or len(set(expected)&set(signature(current)))>=max(2,len(expected)//2))
+    # Compare semantic labels, not exact pixel coordinates after a scroll or redraw.
+    expected_labels={label for label,cls,bounds in expected if label}
+    def matches(current):
+        if not current:
+            return False
+        if signature(current)==expected:
+            return True
+        labels={name(n) for n in current if name(n)}
+        return bool(expected_labels) and len(labels & expected_labels)>=max(2, (len(expected_labels)*2+2)//3)
+    current=nodes()
+    for attempt in range(4):
+        if matches(current):
+            return True
+        # Prefer the application's visible Back control if it exists.
+        back=next((n for n in current if name(n) in {"назад","back","вернуться"} and n.get("enabled")!="false"),None)
+        if back is not None:
+            tap(back)
+        elif current:
+            adb("shell","input","keyevent","KEYCODE_BACK")
+        else:
+            adb("shell","monkey","-p",package,"-c","android.intent.category.LAUNCHER","1")
+        current=wait_screen()
+    return matches(current)
+
 
 def inspect(ns):
     values=[name(n) for n in ns]
@@ -119,6 +140,7 @@ def scan(depth=0):
                 rec["catalog_ui"]=inspect(after)
                 if not restore(before):
                     rec["return_to_menu"]="unconfirmed"
+                    print(row["id"]+": return to original menu failed after retries",flush=True)
                     save()
                     return
             print(row["id"]+": "+rec["catalog_ui"],flush=True)
