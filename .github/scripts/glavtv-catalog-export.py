@@ -1,0 +1,108 @@
+#!/usr/bin/env python3
+"""Run the original app's normal first-run/update UI and export provider metadata only."""
+import json, pathlib, re, subprocess, time, xml.etree.ElementTree as ET
+
+audit = pathlib.Path("audit")
+audit.mkdir(exist_ok=True)
+root = "/data/user/0/net.glavnee.glavtv/www/GlavTV"
+package = "net.glavnee.glavtv"
+
+def adb(*args, check=True, timeout=45):
+    return subprocess.run(["adb", *args], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                          check=check, timeout=timeout).stdout
+
+def shell(*args, **kwargs):
+    return adb("shell", *args, **kwargs)
+
+def snapshot(index):
+    try:
+        shell("uiautomator", "dump", "/sdcard/glavtv-window.xml", timeout=35)
+        xml = adb("exec-out", "cat", "/sdcard/glavtv-window.xml")
+        nodes = list(ET.fromstring(xml).iter("node"))
+        (audit / f"ui-{index:02}.png").write_bytes(adb("exec-out", "screencap", "-p"))
+        return nodes
+    except (subprocess.SubprocessError, ET.ParseError):
+        return []
+
+def choose(nodes, labels):
+    for node in nodes:
+        if node.get("package") not in (package, "com.android.systemui"):
+            continue
+        name = (node.get("text") or node.get("content-desc") or "").strip().casefold()
+        if name not in labels:
+            continue
+        m = re.findall(r"\d+", node.get("bounds", ""))
+        if len(m) == 4:
+            x1,y1,x2,y2 = map(int,m)
+            if x2 > x1 and y2 > y1:
+                shell("input", "tap", str((x1+x2)//2), str((y1+y2)//2))
+                print("Tapped known setup label:", name, flush=True)
+                return True
+    return False
+
+def export():
+    paths = shell("find", root, "-name", "providers.json", check=False).decode(errors="replace").splitlines()
+    for path in paths:
+        if path != root + "/providers/providers.json":
+            continue
+        raw = adb("exec-out", "cat", path, check=False)
+        if not raw or len(raw)>8*1024*1024:
+            continue
+        try:
+            obj=json.loads(raw)
+        except (ValueError, UnicodeError):
+            continue
+        if not isinstance(obj, dict):
+            continue
+        rows=[]
+        for key, entry in obj.items():
+            if not isinstance(entry, dict) or not re.fullmatch(r"[a-zA-Z0-9._-]{1,100}",key):
+                continue
+            title=entry.get("title")
+            if not isinstance(title,str) or not title.strip() or len(title)>200 or "://" in title:
+                continue
+            row={"id":key,"title":title}
+            for k in ("SOURCE_ID","PROVIDER_VERSION","extProvider","getPlaylist"):
+                value=entry.get(k)
+                if isinstance(value,(int,bool)) or isinstance(value,str) and re.fullmatch(r"[0-9.]{1,32}",value):
+                    row[k]=value
+            rows.append(row)
+        if rows:
+            (audit/"providers-metadata.json").write_text(json.dumps(rows,ensure_ascii=False,indent=2),encoding="utf-8")
+            (audit/"result.txt").write_text(f"EXPORTED {len(rows)} provider metadata entries\n")
+            print(f"EXPORTED {len(rows)} provider metadata entries",flush=True)
+            return True
+    return False
+
+def main():
+    shell("id")
+    shell("svc","wifi","enable",check=False)
+    shell("svc","data","enable",check=False)
+    shell("settings","put","global","private_dns_mode","off",check=False)
+    shell("settings","put","secure","immersive_mode_confirmations","confirmed",check=False)
+    time.sleep(10)
+    (audit/"network.txt").write_bytes(shell("ip","route","show","table","all",check=False))
+    adb("install","/tmp/glavtv.apk",timeout=120)
+    shell("monkey","-p",package,"-c","android.intent.category.LAUNCHER","1")
+    safe_labels={"got it","зап. европа","западная европа","western europe",
+                 "установить","install","скачать и проверить","download and test",
+                 "обновить список поставщиков","update providers list"}
+    # Only normal UI actions; do not enter credentials, change the app, or bypass authentication.
+    for i in range(12):
+        time.sleep(15)
+        if export():
+            return 0
+        nodes=snapshot(i)
+        choose(nodes,safe_labels)
+    return 1
+
+try:
+    rc=main()
+finally:
+    # Record actual module names; do not expose executable third-party PHP or configuration.
+    listing=shell("find",root+"/providers",root+"/services","-maxdepth","2","-type","f",check=False)
+    (audit/"module-file-list.txt").write_bytes(listing)
+    if not (audit/"result.txt").exists():
+        (audit/"result.txt").write_text("NOT EXPORTED: provider manifest absent, empty or invalid after normal setup\n")
+    print((audit/"result.txt").read_text(),flush=True)
+raise SystemExit(rc)

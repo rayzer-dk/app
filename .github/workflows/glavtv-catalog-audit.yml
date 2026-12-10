@@ -9,7 +9,7 @@ permissions:
 jobs:
   audit:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - name: Enable KVM
         run: |
@@ -45,49 +45,11 @@ jobs:
           profile: pixel_5
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -dns-server 8.8.8.8,1.1.1.1 -netspeed full -netdelay none
-          script: |
-            adb shell getprop ro.product.cpu.abilist > audit/abi.txt
-            adb root
-            adb wait-for-device
-            adb shell id > audit/root.txt
-            adb shell svc wifi enable
-            adb shell svc data enable
-            adb shell settings put global private_dns_mode off
-            adb shell settings put secure immersive_mode_confirmations confirmed || true
-            sleep 15
-            adb shell 'settings get global airplane_mode_on; ip addr; ip route show table all; dumpsys connectivity | grep -E "VALIDATED|LinkAddresses|DnsAddresses|NetworkAgentInfo" | head -35; ping -c 1 -W 3 glavnee.net' > audit/network.txt 2>&1 || true
-            adb logcat -c
-            adb install /tmp/glavtv.apk
-            adb shell monkey -p net.glavnee.glavtv -c android.intent.category.LAUNCHER 1
-            sleep 35
-            adb exec-out screencap -p > audit/first-launch.png
-            adb shell uiautomator dump /sdcard/window.xml || true
-            adb pull /sdcard/window.xml audit/first-window.xml || true
-            # The prior screenshots establish a 2340x1080 landscape screen and the Android fullscreen confirmation.
-            # Only tap the confirmation if its label is present in UI hierarchy.
-            if grep -qi 'Got it' audit/first-window.xml; then adb shell input tap 1694 521; fi
-            sleep 25
-            adb exec-out screencap -p > audit/region-window.png
-            adb shell uiautomator dump /sdcard/window.xml || true
-            adb pull /sdcard/window.xml audit/region-window.xml || true
-            # Select Western Europe, the actual user region, only if the visible text can be identified.
-            python -c 'import xml.etree.ElementTree as E,re,subprocess,pathlib; p=pathlib.Path("audit/region-window.xml"); nodes=list(E.parse(p).iter("node")) if p.exists() else []; matches=[n for n in nodes if any(x in (n.get("text","")+" "+n.get("content-desc","")).lower() for x in ("зап. европа","западная европа","western europe"))]; print("Region matches",len(matches)); m=re.findall(r"\d+",matches[0].get("bounds","")) if matches else []; subprocess.run(["adb","shell","input","tap",str((int(m[0])+int(m[2]))//2),str((int(m[1])+int(m[3]))//2)],check=True) if len(m)==4 else None'
-            sleep 100
-            adb exec-out screencap -p > audit/after-launch.png
-            adb shell uiautomator dump /sdcard/window.xml || true
-            adb pull /sdcard/window.xml audit/after-window.xml || true
-            adb shell 'find /data/user/0/net.glavnee.glavtv -maxdepth 5 -type d 2>/dev/null' > audit/directories.txt || true
-            adb shell 'find /data/user/0/net.glavnee.glavtv -name providers.json 2>/dev/null' > audit/provider-location.txt || true
-            adb shell 'find /data/user/0/net.glavnee.glavtv/www/GlavTV/providers /data/user/0/net.glavnee.glavtv/www/GlavTV/services -maxdepth 2 -type f 2>/dev/null' > audit/provider-file-list.txt || true
-            adb shell 'test -s /data/user/0/net.glavnee.glavtv/www/GlavTV/providers/providers.json' && echo 'providers.json present' > audit/result.txt || echo 'providers.json absent or inaccessible' > audit/result.txt
-            adb logcat -d -t 3000 | grep -Ei 'UnknownHostException|SSLHandshakeException|ConnectException|FATAL EXCEPTION|Network is unreachable|Permission denied|UnsatisfiedLinkError' | sed -E 's#https?://[^ ]+#URL_REDACTED#g' | head -100 > audit/errors.txt || true
-            cat audit/result.txt
-            cat audit/provider-location.txt
-            wc -l audit/provider-file-list.txt
+          script: adb root && adb wait-for-device && python3 .github/scripts/glavtv-catalog-export.py
       - name: Upload non-sensitive fresh-install diagnostics
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: catalog-arm64-audit
+          name: catalog-arm64-export
           path: audit/
           if-no-files-found: warn
