@@ -271,8 +271,7 @@ class MainActivity : ComponentActivity() {
         pendingOpen = if (intent.action == Intent.ACTION_VIEW) intent.data else savedInstanceState?.getString("source")?.let(Uri::parse)
         restoreSubtitle = savedInstanceState?.getString("subtitle")?.let(Uri::parse)
         restorePaused = savedInstanceState != null
-        bound = bindService(Intent(this, PlaybackService::class.java).setAction(PlaybackService.LOCAL_BIND), connection, Context.BIND_AUTO_CREATE)
-        if (!bound) error = "Не удалось подключить сервис воспроизведения"
+        connectPlayback()
     }
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
@@ -310,6 +309,7 @@ class MainActivity : ComponentActivity() {
     }
     override fun onStart() {
         super.onStart(); uiVisible = true
+        connectPlayback()
         engine?.let { p ->
             p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, false).build()
             if (suspended && p.currentMediaItem != null) { suspended = false; p.prepare() }
@@ -327,13 +327,21 @@ class MainActivity : ComponentActivity() {
                 if (p.currentMediaItem != null && p.playbackState != Player.STATE_IDLE) { p.stop(); suspended = true }
             }
         }
+        if (!isInPictureInPictureMode && source == null && pendingOpen == null) releaseBinding()
         super.onStop()
     }
-    override fun onDestroy() {
+    private fun connectPlayback() {
+        if (bound) return
+        bound = bindService(Intent(this, PlaybackService::class.java).setAction(PlaybackService.LOCAL_BIND), connection, Context.BIND_AUTO_CREATE)
+        if (!bound) error = "Не удалось подключить сервис воспроизведения"
+    }
+    private fun releaseBinding() {
         engine?.removeListener(playerListener)
         if (bound) { unbindService(connection); bound = false }
-        engine = null
-        audioEqualizer = null
+        engine = null; audioEqualizer = null
+    }
+    override fun onDestroy() {
+        releaseBinding()
         super.onDestroy()
     }
 
@@ -547,7 +555,7 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                         }
-                        item { Text("0.1.9 · " + if (CompatibilityEngine.available) "Compat" else "Lite", style = MaterialTheme.typography.labelMedium) }
+                        item { Text("0.2.0 · " + if (CompatibilityEngine.available) "Compat" else "Lite", style = MaterialTheme.typography.labelMedium) }
                     }
                 } else {
                     Box(Modifier.weight(1f).fillMaxWidth().background(Color.Black)) {
@@ -711,7 +719,7 @@ class MainActivity : ComponentActivity() {
                     Switch(pipEnabled, { pipEnabled = it; prefs.edit().putBoolean("pipEnabled", it).apply() }, enabled = !tv && packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE))
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) { Text("Фоновое воспроизведение"); Text("Звук при выключенном экране. Media3", style = MaterialTheme.typography.bodySmall) }
+                    Column(Modifier.weight(1f)) { Text("Фоновое воспроизведение"); Text("Звук при выключенном экране", style = MaterialTheme.typography.bodySmall) }
                     Switch(backgroundEnabled, { backgroundEnabled = it; prefs.edit().putBoolean("backgroundEnabled", it).apply() }, enabled = !tv)
                 }
                 if (CompatibilityEngine.available) Row(verticalAlignment = Alignment.CenterVertically) {

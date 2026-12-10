@@ -34,3 +34,6 @@ Optional native Android audio-session equalizer for Media3 with device-supported
 
 ## 0.1.9
 Redesigned launcher and in-app icon: centered four-corner video-frame mark with matched top/bottom details and optically balanced play glyph. Consistent television banner and monochrome adaptive icon. All graphics remain vector resources and introduce no runtime dependency.
+
+## 0.2.0
+LibVLC playback service owns the native player, file descriptor, audio focus and native media session; background audio uses an opt-in foreground media notification, video track is disabled when leaving the visible player, video track is restored on return. No raw view or Activity retained by service. Stop and task removal release the native player. Main Media3 idle binding released when leaving an empty library or switching engines. The background mode and notifications require verification on real Android devices; the VLC equalizer is still not implemented. APK build and lint must pass before test distribution.

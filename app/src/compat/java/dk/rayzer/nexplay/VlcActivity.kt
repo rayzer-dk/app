@@ -8,12 +8,9 @@ import android.content.res.Configuration
 import android.content.pm.PackageManager
 import android.util.Rational
 import android.content.Context
-import android.media.AudioAttributes
-import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.net.Uri
 import android.os.Bundle
-import android.os.ParcelFileDescriptor
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -32,8 +29,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import org.videolan.libvlc.LibVLC
-import org.videolan.libvlc.Media
 import org.videolan.libvlc.MediaPlayer
 import org.videolan.libvlc.interfaces.IMedia
 import org.videolan.libvlc.util.VLCVideoLayout
@@ -42,75 +37,63 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 class VlcActivity : ComponentActivity() {
-    private var lib: LibVLC? = null
-    private var player: MediaPlayer? = null
-    private var mediaFd: ParcelFileDescriptor? = null
-    private var failure by mutableStateOf<String?>(null)
+    private var service by mutableStateOf<VlcPlaybackService?>(null)
+    private val player get() = service?.player
+    private val playing get() = service?.playing == true
+    private var localFailure by mutableStateOf<String?>(null)
+    private var failure: String?
+        get() = localFailure ?: service?.failure
+        set(value) { localFailure = value }
     private var pip by mutableStateOf(false)
     private var uiVisible by mutableStateOf(false)
     private val isTv by lazy { packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK) }
-    private var playing by mutableStateOf(false)
-    private var pendingPosition = 0L
-    private var ended = false
+    private var bound = false
     private var attached = false
-    private var focusHeld = false
+    private var videoLayout: VLCVideoLayout? = null
+    private var initialPosition = 0L
     private val audio by lazy { getSystemService(Context.AUDIO_SERVICE) as AudioManager }
-    private val focus by lazy { AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
-        .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MOVIE).build())
-        .setOnAudioFocusChangeListener { change -> if (change < 0) { player?.pause(); playing = false } }
-        .build() }
-    private val subtitlePicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null && player?.addSlave(IMedia.Slave.Type.Subtitle, uri, true) != true) failure = "Не удалось подключить субтитры"
+    private val connection = object : android.content.ServiceConnection {
+        override fun onServiceConnected(name: android.content.ComponentName, binder: android.os.IBinder) {
+            val playback = (binder as VlcPlaybackService.LocalBinder).service
+            service = playback
+            val uri = intent.data ?: run { finish(); return }
+            playback.setVisible(uiVisible)
+            playback.open(uri,intent.getStringExtra("subtitle")?.let(Uri::parse),intent.getStringExtra("title") ?: "Видео",initialPosition)
+        }
+        override fun onServiceDisconnected(name: android.content.ComponentName) {
+            service = null; attached = false; failure = "Сервис LibVLC отключён"
+        }
     }
-    private fun playWithFocus(p: MediaPlayer) {
-        focusHeld = audio.requestAudioFocus(focus) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
-        if (focusHeld) p.play() else failure = "Звук занят другим приложением"
+    private val subtitlePicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null && player?.addSlave(IMedia.Slave.Type.Subtitle, uri, true) != true)
+            android.widget.Toast.makeText(this,"Не удалось подключить субтитры",android.widget.Toast.LENGTH_SHORT).show()
+    }
+    private fun playWithFocus(p: MediaPlayer) { if (p === player) service?.play() }
+    private fun attachVideo() {
+        val p = player ?: return
+        val layout = videoLayout ?: return
+        if (!attached) { p.attachViews(layout,null,true,false); attached = true }
+        service?.playInitial()
+    }
+    private fun detachVideo() {
+        if (attached) { runCatching { player?.detachViews() }; attached = false }
     }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val uri = intent.data ?: run { finish(); return }
-        pendingPosition = savedInstanceState?.getLong("position") ?: intent.getLongExtra("position",0L)
-        try {
-            lib = LibVLC(this, arrayListOf("--no-video-title-show"))
-            val core = requireNotNull(lib)
-            val p = MediaPlayer(core).also { player = it }
-            val media = if (uri.scheme == "content") {
-                mediaFd = contentResolver.openFileDescriptor(uri, "r") ?: error("No file descriptor")
-                Media(core, requireNotNull(mediaFd).fileDescriptor)
-            } else Media(core, uri)
-            try {
-                media.setHWDecoderEnabled(true, false)
-                p.media = media
-            } finally { media.release() }
-            p.setEventListener { e -> runOnUiThread {
-                if (player !== p || isFinishing) return@runOnUiThread
-                when(e.type) {
-                    MediaPlayer.Event.Playing -> {
-                        playing = true; ended = false
-                        if (uiVisible && !pip && p.videoTracksCount > 0) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                        if (pendingPosition > 0 && p.isSeekable) { p.setTime(pendingPosition); pendingPosition = 0 }
-                    }
-                    MediaPlayer.Event.SeekableChanged -> if (p.isSeekable && pendingPosition > 0) { p.setTime(pendingPosition); pendingPosition = 0 }
-                    MediaPlayer.Event.Paused, MediaPlayer.Event.Stopped, MediaPlayer.Event.EndReached -> {
-                        playing = false
-                        if (e.type == MediaPlayer.Event.EndReached) ended = true
-                        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                    }
-                    MediaPlayer.Event.EncounteredError -> { playing = false; failure = "LibVLC не смог воспроизвести файл"; window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
-                }
-            } }
-            intent.getStringExtra("subtitle")?.let { runCatching { p.addSlave(IMedia.Slave.Type.Subtitle, Uri.parse(it), true) } }
-        } catch (e: Exception) { failure = "Не удалось открыть файл в LibVLC" }
-        catch (e: LinkageError) { failure = "LibVLC несовместим с устройством" }
+        if(intent.data == null) { finish(); return }
+        initialPosition = savedInstanceState?.getLong("position") ?: intent.getLongExtra("position",0L)
+        bound = bindService(android.content.Intent(this,VlcPlaybackService::class.java),connection,Context.BIND_AUTO_CREATE)
+        if(!bound) failure = "Не удалось запустить LibVLC"
         setContent { MaterialTheme(colorScheme = darkColorScheme(primary = Color(0xFF91C4FF))) { Screen() } }
     }
-    private fun save() {
-        val p = player ?: return
-        val uri = intent.data ?: return
-        if (uri.scheme == "content" && p.length > 0) getSharedPreferences("playback", MODE_PRIVATE).edit()
-            .putLong("position:" + uri.toString(), if (ended) 0L else p.time.coerceAtLeast(0L)).apply()
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
     }
-    override fun onSaveInstanceState(outState: Bundle) { outState.putLong("position", player?.time?.coerceAtLeast(0L) ?: pendingPosition); super.onSaveInstanceState(outState) }
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putLong("position", player?.time?.coerceAtLeast(0L) ?: initialPosition)
+        super.onSaveInstanceState(outState)
+    }
     private fun startPip() {
         if (isTv || !getSharedPreferences("playback", MODE_PRIVATE).getBoolean("pipEnabled", false) ||
             !packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE) || player == null) return
@@ -121,21 +104,21 @@ class VlcActivity : ComponentActivity() {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig); pip = isInPictureInPictureMode
         if (pip) window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
-    override fun onStart() { super.onStart(); uiVisible = true }
+    override fun onStart() {
+        super.onStart(); uiVisible = true
+        service?.setVisible(true); attachVideo()
+    }
     override fun onStop() {
         uiVisible = false; window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        save()
-        if (!isInPictureInPictureMode) {
-            player?.pause()
-            if (focusHeld) { audio.abandonAudioFocusRequest(focus); focusHeld = false }
-        }
+        service?.setVisible(false,isInPictureInPictureMode)
+        if(!isInPictureInPictureMode) detachVideo()
         super.onStop()
     }
     override fun onDestroy() {
-        if (focusHeld) { audio.abandonAudioFocusRequest(focus); focusHeld = false }
-        val p = player; player = null
-        runCatching { p?.setEventListener(null) }; runCatching { p?.stop() }; runCatching { if (attached) p?.detachViews() }; attached = false
-        runCatching { p?.release() }; runCatching { lib?.release() }; runCatching { mediaFd?.close() }
+        detachVideo(); videoLayout = null
+        if (isFinishing) service?.closePlayback()
+        if (bound) { unbindService(connection); bound = false }
+        service = null
         super.onDestroy()
     }
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
@@ -144,10 +127,10 @@ class VlcActivity : ComponentActivity() {
             if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
                 val step = getSharedPreferences("playback", MODE_PRIVATE).getInt("seekSeconds",10)*1000L
                 when(event.keyCode) {
-                    KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> if (playing) p.pause() else playWithFocus(p)
+                    KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> if (playing) service?.pause() else playWithFocus(p)
                     KeyEvent.KEYCODE_MEDIA_PLAY -> playWithFocus(p)
-                    KeyEvent.KEYCODE_MEDIA_PAUSE -> p.pause()
-                    KeyEvent.KEYCODE_MEDIA_STOP -> { p.pause(); if(p.isSeekable) p.setTime(0L) }
+                    KeyEvent.KEYCODE_MEDIA_PAUSE -> service?.pause()
+                    KeyEvent.KEYCODE_MEDIA_STOP -> { service?.pause(); if(p.isSeekable) p.setTime(0L) }
                     KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> if(p.isSeekable && p.length>0) p.setTime(seekTarget(p.time,step,p.length))
                     KeyEvent.KEYCODE_MEDIA_REWIND -> if(p.isSeekable && p.length>0) p.setTime(seekTarget(p.time,-step,p.length))
                 }
@@ -164,6 +147,12 @@ class VlcActivity : ComponentActivity() {
     @Composable private fun Screen() {
         val p = player
         val tv = isTv
+        val playback = service
+        LaunchedEffect(playback?.closed) { if(playback?.closed == true) finish() }
+        LaunchedEffect(p,playing,uiVisible,pip) {
+            if(uiVisible && playing && !pip && (p?.videoTracksCount ?: 0) > 0) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
         val playbackFocus = remember { FocusRequester() }
         LaunchedEffect(tv, pip) { if(tv && !pip) runCatching { playbackFocus.requestFocus() } }
         var position by remember { mutableLongStateOf(0) }
@@ -200,9 +189,9 @@ class VlcActivity : ComponentActivity() {
             Box(if (pip) Modifier.fillMaxSize() else Modifier.fillMaxSize().systemBarsPadding()) {
                 if (p != null && failure == null) {
                     AndroidView(factory = { ctx -> VLCVideoLayout(ctx).also { layout ->
-                        p.attachViews(layout,null,true,false); attached = true; playWithFocus(p)
+                        videoLayout = layout; attachVideo()
                     } }, modifier = Modifier.fillMaxSize(), onReset = null, onRelease = {
-                        if (attached && player === p) { p.detachViews(); attached = false }
+                        detachVideo(); videoLayout = null
                     })
                     if (!pip && !tv) Box(Modifier.fillMaxSize()
                         .pointerInput(p, gestures) {
@@ -229,6 +218,7 @@ class VlcActivity : ComponentActivity() {
                             }
                         })
                 }
+                if (p == null && failure == null) CircularProgressIndicator(Modifier.align(Alignment.Center))
                 failure?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.align(Alignment.Center).padding(20.dp)) }
                 if (!pip && status.isNotEmpty()) Text(status, color = Color.White, modifier = Modifier.align(Alignment.Center).background(Color(0xCC182238)).padding(16.dp))
                 if (!pip && (controls || tv || failure != null)) {
