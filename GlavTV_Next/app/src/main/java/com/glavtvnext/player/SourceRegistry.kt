@@ -1,8 +1,8 @@
 package com.glavtvnext.player
 
-data class SourceDescriptor(val id: String, val title: String, val status: String)
+data class SourceDescriptor(val id: String, val title: String, val status: String, val ageRestricted: Boolean = false)
 const val originalServiceCount = 53
-const val excludedAdultServiceCount = 6
+const val restrictedServiceCount = 6
 
 // Names are extracted from installed GlavTV 5.0.6 + SP1 service.xml descriptors.
 // They are an inventory, not working stream adapters. No remote PHP or credentials are bundled.
@@ -53,7 +53,13 @@ val originalSources = listOf(
     SourceDescriptor("worldart", "WorldArt", "Описание найдено; каталог и видео не проверены"),
     SourceDescriptor("yohoho", "Yohoho", "Описание найдено; каталог и видео не проверены"),
     SourceDescriptor("youtube", "YouTube", "Нужна официальная интеграция плеера; ограничения сервиса сохраняются"),
-    SourceDescriptor("zona", "Zona", "Описание найдено; каталог и видео не проверены")
+    SourceDescriptor("zona", "Zona", "Описание найдено; каталог и видео не проверены"),
+    SourceDescriptor("erotixtv", "Erotix-TV", "18+; доступ и воспроизведение не проверены", ageRestricted = true),
+    SourceDescriptor("hentaiz", "HentaiZ", "18+; доступ и воспроизведение не проверены", ageRestricted = true),
+    SourceDescriptor("pornolab", "PornoLab", "18+; доступ и воспроизведение не проверены", ageRestricted = true),
+    SourceDescriptor("prostoporno", "ProstoPorno", "18+; доступ и воспроизведение не проверены", ageRestricted = true),
+    SourceDescriptor("vtraxe", "Vtraxe", "18+; доступ и воспроизведение не проверены", ageRestricted = true),
+    SourceDescriptor("xnxx", "Xnxx", "18+; доступ и воспроизведение не проверены", ageRestricted = true)
 )
 
 data class PublicSample(val name: String, val url: String, val mime: String)
@@ -65,3 +71,6 @@ val publicSamples = listOf(
 fun sampleVideos(): List<Video> = publicSamples.map {
     Video(videoId(it.url), it.name, it.url, category="Тестовые видео", description="Открытый тестовый поток; не оригинальный каталог GlavTV", mime=it.mime)
 }
+
+fun visibleSources(showRestricted: Boolean): List<SourceDescriptor> = originalSources.filter { showRestricted || !it.ageRestricted }
+fun canAttachCatalog(source: SourceDescriptor): Boolean = !source.ageRestricted && source.id !in setOf("epg","fav","globalsearch","playlists","akado","radiopotok","themoviedb","kpapiunofficial")

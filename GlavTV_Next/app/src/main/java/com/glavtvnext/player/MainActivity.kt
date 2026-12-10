@@ -103,12 +103,17 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
     var notice by remember { mutableStateOf("") }
     var adding by remember { mutableStateOf(false) }
     var showSourceAudit by remember { mutableStateOf(false) }
+    var showRestricted by remember { mutableStateOf(store.get("showRestricted", "false") == "true") }
+    var confirmRestricted by remember { mutableStateOf(false) }
+    var selectedSource by remember { mutableStateOf<SourceDescriptor?>(null) }
+    var sourceStatus by remember { mutableStateOf<Map<String,String>>(emptyMap()) }
     var showSamples by remember { mutableStateOf(store.get("showSamples", "true") == "true") }
-    val displayVideos = remember(videos, showSamples) { (videos + if (showSamples) sampleVideos() else emptyList()).distinctBy { it.id } }
+    val displayVideos = remember(videos, showSamples, showRestricted) { visibleVideos(mergeVideos(videos + if (showSamples) sampleVideos() else emptyList()), showRestricted) }
     val categories = remember(displayVideos) { listOf("Все") + displayVideos.map { it.category }.distinct().sorted() }
     val shown = remember(displayVideos, query, page, favorites, history, category) {
         displayVideos.filter { v -> (query.isBlank() || v.title.contains(query,true) || v.description.contains(query,true)) && when(page) {"Избранное" -> v.id in favorites; "История" -> v.id in history; else -> category == "Все" || v.category == category} }
     }
+    LaunchedEffect(categories) { if (category !in categories) category = "Все" }
     BackHandler(enabled=showSourceAudit) { showSourceAudit = false }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -118,10 +123,30 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
         scope.launch {
             try {
                 val result = mutableListOf<Video>()
-                for (feed in next) result += loadFeed(feed, context)
-                videos = result.distinctBy { it.id }; store.cache(videos)
-                notice = "Каталог обновлён: ${videos.size} записей"
-                if (category != "Все" && videos.none { it.category == category }) category = "Все"
+                val statuses = mutableMapOf<String,String>()
+                var failures = 0
+                val cachedByFeed = videos.groupBy { it.feedId }
+                for (feed in next) {
+                    if (feed.ageRestricted && !showRestricted) {
+                        result += cachedByFeed[feed.id].orEmpty()
+                        continue
+                    }
+                    try {
+                        val entries = loadFeed(feed, context)
+                        result += entries
+                        statuses[feed.id] = if(feed.type == "Видео") "Ссылка сохранена; видео не проверено" else "Каталог загружен: ${entries.size}; видео ещё не проверено"
+                    } catch (e: CancellationException) { throw e }
+                    catch (e: Exception) {
+                        failures++
+                        result += cachedByFeed[feed.id].orEmpty()
+                        statuses[feed.id] = "Ошибка загрузки; сохранён доступный кеш"
+                    }
+                }
+                if (failures > 0) result += cachedByFeed[""].orEmpty()
+                videos = mergeVideos(result); store.cache(videos)
+                sourceStatus = statuses
+                notice = "Каталог: ${videos.size} записей; ошибок источников: $failures"
+
             } catch (e: CancellationException) { throw e } catch (e: Exception) { notice = "Не удалось обновить каталог. Сохранены предыдущие данные. ${e.javaClass.simpleName}" }
             finally { busy = false }
         }
@@ -136,7 +161,7 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
                     val imported = loadFeed(feed, context)
                     require(imported.isNotEmpty()) { "Каталог пуст или формат не поддерживается" }
                     val next = (feeds + feed).distinctBy { it.url }
-                    val merged = (videos + imported).distinctBy { it.id }
+                    val merged = mergeVideos(videos + imported)
                     store.cache(merged); store.feeds(next)
                     feeds = next; videos = merged; page = "Каталог"
                     notice = "Импортировано: ${imported.size}"
@@ -148,7 +173,8 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
     }
     LaunchedEffect(Unit) { if (autoRefresh && feeds.isNotEmpty()) refresh() }
     fun toggle(id: String) { favorites = if (id in favorites) favorites-id else favorites+id; store.ids("favorites", favorites) }
-    fun play(video: Video) { history = history+video.id; store.ids("history",history); playing = video }
+    fun play(video: Video) { if (video.ageRestricted && !showRestricted) return; history = history+video.id; store.ids("history",history); playing = video }
+    val landscape = androidx.compose.ui.platform.LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     val tv = (context.getSystemService(android.content.Context.UI_MODE_SERVICE) as UiModeManager).currentModeType == Configuration.UI_MODE_TYPE_TELEVISION
     val initialFocus = remember { FocusRequester() }
     val pages = listOf("Каталог", "Избранное", "История", "Источники", "Настройки")
@@ -160,9 +186,11 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
                 Playback(current, quality, store, { quality = it; store.set("quality", it) }, { playing = null }, playerChanged)
             } else {
                 BoxWithConstraints(Modifier.fillMaxSize().systemBarsPadding()) {
-                    val wide = tv || maxWidth >= 700.dp
+                    val wide = tv || maxWidth >= 700.dp || (landscape && maxWidth >= 600.dp)
+                    val menuWidth = if(tv) 210.dp else 180.dp
+                    val columnCount = catalogColumnCount((maxWidth - (if(wide) menuWidth else 0.dp) - 28.dp).value.toInt(), landscape, tv)
                     val nav: @Composable () -> Unit = {
-                        if (wide) Column(Modifier.width(if(tv) 210.dp else 180.dp).fillMaxHeight().background(MaterialTheme.colorScheme.surface).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (wide) Column(Modifier.width(menuWidth).fillMaxHeight().background(MaterialTheme.colorScheme.surface).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text("GLAVTV / NEXT", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)
                             Spacer(Modifier.height(20.dp))
                             pages.forEachIndexed { index, p ->
@@ -183,18 +211,18 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
                             when(page) {
                                 "Источники" -> {
                                     OutlinedButton(onClick={showSourceAudit=true}) { Text("Статус оригинальных источников (53)") }
-                                    Button(onClick={adding=true},enabled=!busy) {Text("Добавить источник")}
+                                    Button(onClick={selectedSource=null;adding=true},enabled=!busy) {Text("Добавить источник")}
                                     OutlinedButton(onClick={importCatalog.launch(arrayOf("*/*"))},enabled=!busy) {Text("Импорт M3U / JSON из файла")}
                                     Text("Поддерживаются HTTPS-плейлисты M3U, JSON-каталоги и прямые ссылки на видео.")
                                     Row(Modifier.fillMaxWidth(), verticalAlignment=Alignment.CenterVertically) {
                                         Text("Открытые тестовые потоки HLS / DASH", Modifier.weight(1f))
                                         Switch(checked=showSamples,onCheckedChange={showSamples=it;store.set("showSamples",it.toString())})
                                     }
-                                    LazyColumn(verticalArrangement=Arrangement.spacedBy(8.dp)) {items(feeds) { feed -> Card { Row(Modifier.fillMaxWidth().padding(12.dp),verticalAlignment=Alignment.CenterVertically) {Column(Modifier.weight(1f)){Text(feed.name,style=MaterialTheme.typography.titleMedium);Text(feed.type)};TextButton(onClick={val next=feeds-feed;feeds=next;store.feeds(next);refresh(next)},enabled=!busy){Text("Удалить")}} } }}
+                                    LazyColumn(verticalArrangement=Arrangement.spacedBy(8.dp)) {items(feeds.filter { showRestricted || !it.ageRestricted }) { feed -> Card { Row(Modifier.fillMaxWidth().padding(12.dp),verticalAlignment=Alignment.CenterVertically) {Column(Modifier.weight(1f)){Text(feed.name,style=MaterialTheme.typography.titleMedium);Text(feed.type);Text(sourceStatus[feed.id] ?: "Не проверено",style=MaterialTheme.typography.bodySmall)};TextButton(onClick={val next=feeds-feed;feeds=next;store.feeds(next);refresh(next)},enabled=!busy){Text("Удалить")}} } }}
                                 }
                                 "Настройки" -> Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)) {
                                     Text("Качество видео",style=MaterialTheme.typography.titleLarge)
-                                    Options(listOf("Авто","480p","720p","1080p"),quality){quality=it;store.set("quality",it)}
+                                    Options(listOf("Авто","480p","720p","1080p","2160p"),quality){quality=it;store.set("quality",it)}
                                     Text("Если дорожки выбранного разрешения нет, используется лучшее доступное качество не выше выбранного; если ниже нет — минимальное доступное; в плеере отображается фактическое разрешение.")
                                     Text("Обновление каталогов",style=MaterialTheme.typography.titleLarge)
                                     Row(Modifier.fillMaxWidth(), verticalAlignment=Alignment.CenterVertically) {
@@ -202,16 +230,24 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
                                         Switch(checked=autoRefresh,onCheckedChange={ autoRefresh=it; store.set("autoRefresh",it.toString()) })
                                     }
                                     Text("Каталоги обновляются по HTTPS. При ошибке остаётся предыдущий кеш.")
+                                    Text("Ограничения каталога",style=MaterialTheme.typography.titleLarge)
+                                    Row(Modifier.fillMaxWidth(), verticalAlignment=Alignment.CenterVertically) {
+                                        Column(Modifier.weight(1f)) {
+                                            Text("Показывать каталоги 18+")
+                                            Text("Скрывает помеченные источники и записи; не заменяет родительский контроль.",style=MaterialTheme.typography.bodySmall)
+                                        }
+                                        Switch(checked=showRestricted,onCheckedChange={if(it) confirmRestricted=true else {showRestricted=false;store.set("showRestricted","false");category="Все"}})
+                                    }
                                     Text("Оформление",style=MaterialTheme.typography.titleLarge)
                                     Options(listOf("Системная","Тёмная","Светлая"),theme){theme=it;store.set("theme",it)}
                                     OutlinedButton(onClick={history=emptySet();store.ids("history",history)}){Text("Очистить историю")}
-                                    Text("Версия 0.1.5 • Media3 / Compose")
+                                    Text("Версия 0.1.6 • Media3 / Compose")
                                 }
                                 else -> {
                                     OutlinedTextField(query,{query=it},modifier=Modifier.fillMaxWidth(),label={Text("Поиск по названию")},singleLine=true,trailingIcon={if(query.isNotEmpty())TextButton(onClick={query=""}){Text("Сброс")}})
                                     if(page=="Каталог") Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)){ categories.forEach{c-> FilterChip(selected=c==category,onClick={category=c},label={Text(c)})} }
-                                    if(shown.isEmpty()) Column(Modifier.fillMaxWidth().padding(top=40.dp),horizontalAlignment=Alignment.CenterHorizontally){Text(if(feeds.isEmpty())"Добавьте свой первый источник" else "Ничего не найдено",style=MaterialTheme.typography.titleLarge);if(feeds.isEmpty())Button(onClick={adding=true}){Text("Добавить источник")}}
-                                    else LazyVerticalGrid(columns=GridCells.Adaptive(if(tv) 240.dp else if(wide) 210.dp else 150.dp),verticalArrangement=Arrangement.spacedBy(12.dp),horizontalArrangement=Arrangement.spacedBy(12.dp)){items(shown,key={it.id}){v-> VideoCard(v,v.id in favorites,{play(v)},{toggle(v.id)})}}
+                                    if(shown.isEmpty()) Column(Modifier.fillMaxWidth().padding(top=40.dp),horizontalAlignment=Alignment.CenterHorizontally){Text(if(feeds.isEmpty())"Добавьте свой первый источник" else "Ничего не найдено",style=MaterialTheme.typography.titleLarge);if(feeds.isEmpty())Button(onClick={selectedSource=null;adding=true}){Text("Добавить источник")}}
+                                    else LazyVerticalGrid(columns=GridCells.Fixed(columnCount),modifier=Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(12.dp),horizontalArrangement=Arrangement.spacedBy(12.dp)){items(shown,key={it.id}){v-> VideoCard(v,v.id in favorites,{play(v)},{toggle(v.id)})}}
                                 }
                             }
                         }
@@ -221,22 +257,26 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
             }
             if(showSourceAudit) AlertDialog(onDismissRequest={showSourceAudit=false},title={Text("Источники GlavTV — аудит")},text={
                 Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
-                    Text("53 описания получены. 6 источников 18+ исключены. Ни один исходный видеопоток пока не подтверждён. Это список для аудита, не активные подключения.")
+                    Text("53 описания получены. Показано: ${visibleSources(showRestricted).size}. Прямые адаптеры не подтверждены. Можно привязать разрешённый каталог M3U/JSON.")
                     LazyColumn(Modifier.heightIn(max=400.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
-                        items(originalSources,key={it.id}) { source ->
-                            Column { Text(source.title,style=MaterialTheme.typography.titleMedium);Text(source.status,style=MaterialTheme.typography.bodySmall) }
+                        items(visibleSources(showRestricted),key={it.id}) { source ->
+                            Column { Text(source.title,style=MaterialTheme.typography.titleMedium);Text(source.status,style=MaterialTheme.typography.bodySmall)
+                                feeds.filter { it.sourceId == source.id }.forEach { feed -> Text(sourceStatus[feed.id] ?: "Каталог привязан; воспроизведение не проверено",style=MaterialTheme.typography.bodySmall) }
+                                if(canAttachCatalog(source)) TextButton(onClick={selectedSource=source;showSourceAudit=false;adding=true},enabled=!busy){Text("Привязать каталог")}
+                            }
                         }
                     }
                 }
             },confirmButton={TextButton(onClick={showSourceAudit=false}){Text("Закрыть")}})
-            if(adding) AddFeed(onDismiss={adding=false},onAdd={f-> if(feeds.none{it.url==f.url}){val next=feeds+f;feeds=next;store.feeds(next);refresh(next)};adding=false;page="Каталог"})
+            if(confirmRestricted) AlertDialog(onDismissRequest={confirmRestricted=false},title={Text("Показать разделы 18+?")},text={Text("Только для совершеннолетних. Настройка не снимает ограничений поставщика и не подтверждает возраст.")},confirmButton={TextButton(onClick={showRestricted=true;store.set("showRestricted","true");confirmRestricted=false;refresh()}){Text("Мне есть 18")}},dismissButton={TextButton(onClick={confirmRestricted=false}){Text("Отмена")}})
+            if(adding) AddFeed(source=selectedSource,onDismiss={adding=false;selectedSource=null},onAdd={f-> if(feeds.none{it.url==f.url}){val next=feeds+f;feeds=next;store.feeds(next);refresh(next)};adding=false;selectedSource=null;page="Каталог"})
         }
     }
 }
 @Composable private fun Options(options: List<String>, current: String, onSelect: (String)->Unit) { Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)){options.forEach{o-> FilterChip(selected=o==current,onClick={onSelect(o)},label={Text(o)})}} }
 @Composable private fun VideoCard(v: Video, favorite: Boolean, play:()->Unit, toggle:()->Unit) {
     var focused by remember { mutableStateOf(false) }
-    Card(onClick=play, modifier=Modifier.onFocusChanged{focused=it.isFocused}.border(if(focused) 3.dp else 0.dp,if(focused) MaterialTheme.colorScheme.primary else Color.Transparent,RoundedCornerShape(16.dp)), shape=RoundedCornerShape(16.dp)) {
+    Card(onClick=play, colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surface), modifier=Modifier.onFocusChanged{focused=it.isFocused}.border(if(focused) 3.dp else 0.dp,if(focused) MaterialTheme.colorScheme.primary else Color.Transparent,RoundedCornerShape(16.dp)), shape=RoundedCornerShape(16.dp)) {
         Box(Modifier.fillMaxWidth().aspectRatio(16f/10f).background(MaterialTheme.colorScheme.surfaceVariant),contentAlignment=Alignment.Center){
             Text("Смотреть",color=MaterialTheme.colorScheme.onSurfaceVariant)
             if(v.image.isNotBlank()) AsyncImage(model=v.image,contentDescription=v.title,modifier=Modifier.fillMaxSize(),contentScale=ContentScale.Crop)
@@ -244,9 +284,9 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
         Column(Modifier.padding(10.dp)){ Text(v.title,style=MaterialTheme.typography.titleMedium,maxLines=2,overflow=TextOverflow.Ellipsis);Text(v.category,style=MaterialTheme.typography.labelMedium,maxLines=1,overflow=TextOverflow.Ellipsis);TextButton(onClick=toggle){Text(if(favorite)"В избранном" else "В избранное")} }
     }
 }
-@Composable private fun AddFeed(onDismiss:()->Unit,onAdd:(Feed)->Unit) {
-    var name by remember{mutableStateOf("")};var url by remember{mutableStateOf("")};var type by remember{mutableStateOf("M3U")}
-    AlertDialog(onDismissRequest=onDismiss,title={Text("Новый источник")},text={Column(verticalArrangement=Arrangement.spacedBy(8.dp)){Options(listOf("M3U","JSON","Видео"),type){type=it};OutlinedTextField(name,{name=it},label={Text("Название")},singleLine=true);OutlinedTextField(url,{url=it},label={Text(if(type=="Видео")"HTTPS / RTSP-адрес" else "HTTPS-адрес")},singleLine=true,isError=url.isNotEmpty()&&!(if(type=="Видео")playableUrl(url.trim()) else httpsUrl(url.trim())))}},confirmButton={Button(onClick={onAdd(Feed(name.trim(),url.trim(),type))},enabled=name.isNotBlank()&&(if(type=="Видео")playableUrl(url.trim()) else httpsUrl(url.trim()))){Text("Добавить")}},dismissButton={TextButton(onClick=onDismiss){Text("Отмена")}})
+@Composable private fun AddFeed(source:SourceDescriptor?,onDismiss:()->Unit,onAdd:(Feed)->Unit) {
+    var name by remember(source){mutableStateOf(source?.title.orEmpty())};var url by remember{mutableStateOf("")};var type by remember{mutableStateOf("M3U")};var restricted by remember{mutableStateOf(false)}
+    AlertDialog(onDismissRequest=onDismiss,title={Text("Новый источник")},text={Column(verticalArrangement=Arrangement.spacedBy(8.dp)){Options(listOf("M3U","JSON","Видео"),type){type=it};OutlinedTextField(name,{name=it},label={Text("Название")},singleLine=true);OutlinedTextField(url,{url=it},label={Text(if(type=="Видео")"HTTPS / RTSP-адрес" else "HTTPS-адрес")},singleLine=true,isError=url.isNotEmpty()&&!(if(type=="Видео")playableUrl(url.trim()) else httpsUrl(url.trim())));Row(verticalAlignment=Alignment.CenterVertically){Checkbox(checked=restricted,onCheckedChange={restricted=it});Text("Пометить источник как 18+")}}},confirmButton={Button(onClick={onAdd(Feed(name.trim(),url.trim(),type,source?.id.orEmpty(),restricted))},enabled=name.isNotBlank()&&(if(type=="Видео")playableUrl(url.trim()) else httpsUrl(url.trim()))){Text("Добавить")}},dismissButton={TextButton(onClick=onDismiss){Text("Отмена")}})
 }
 
 @androidx.annotation.OptIn(UnstableApi::class)
@@ -301,7 +341,7 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
         AndroidView(factory={PlayerView(it).apply{this.player=player;useController=true;keepScreenOn=false;isFocusable=true;isFocusableInTouchMode=true;setShowSubtitleButton(true);post{requestFocus()}}},update={if(it.player!==player)it.player=player;it.keepScreenOn=keepAwake},onRelease={it.player=null;it.keepScreenOn=false},modifier=Modifier.weight(1f).fillMaxWidth())
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.End){TextButton(onClick={full=!full}){Text(if(full)"Выйти из полного экрана" else "На весь экран")}}
         if(!full){
-            Options(listOf("Авто")+(listOf(480,720,1080)+available.map{it.third}).distinct().sorted().map{"${it}p"},preferred,onQuality)
+            Options(listOf("Авто")+(listOf(480,720,1080,2160)+available.map{it.third}).distinct().sorted().map{"${it}p"},preferred,onQuality)
             Text("Фактическое качество: ${if(actual>0)"${actual}p" else "определяется"}",color=Color.White)
             val requested=preferred.removeSuffix("p").toIntOrNull()
             val selectedHeight=chooseHeight(requested,available.map{it.third})

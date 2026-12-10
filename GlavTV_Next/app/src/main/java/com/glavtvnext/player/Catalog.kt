@@ -3,7 +3,7 @@ package com.glavtvnext.player
 import java.net.URI
 import java.security.MessageDigest
 
-data class Video(val id: String, val title: String, val url: String, val image: String = "", val category: String = "Видео", val description: String = "", val mime: String = "")
+data class Video(val id: String, val title: String, val url: String, val image: String = "", val category: String = "Видео", val description: String = "", val mime: String = "", val ageRestricted: Boolean = false, val sourceId: String = "", val feedId: String = "")
 fun httpsUrl(value: String): Boolean = runCatching { URI(value).let { it.scheme.equals("https", true) && !it.host.isNullOrBlank() && it.userInfo == null } }.getOrDefault(false)
 fun playableUrl(value: String): Boolean = httpsUrl(value) || runCatching { URI(value).let { it.scheme.equals("rtsp", true) && !it.host.isNullOrBlank() && it.userInfo == null } }.getOrDefault(false)
 fun videoId(url: String): String = MessageDigest.getInstance("SHA-256").digest(url.toByteArray()).joinToString("") { "%02x".format(it) }
@@ -23,9 +23,22 @@ fun parseM3u(text: String, base: String): List<Video> {
             val comma = info.indexOfFirst { c -> if (c == '"') quoted = !quoted; c == ',' && !quoted }
             val title = if (comma >= 0) info.substring(comma + 1).trim() else ""
             result += Video(videoId(url), title.ifBlank { attrs["tvg-name"].orEmpty().ifBlank { URI(url).host } }, url,
-                attrs["tvg-logo"].orEmpty().takeIf(::httpsUrl).orEmpty(), attrs["group-title"].orEmpty().ifBlank { "Видео" })
+                attrs["tvg-logo"].orEmpty().takeIf(::httpsUrl).orEmpty(), attrs["group-title"].orEmpty().ifBlank { "Видео" }, ageRestricted = explicitlyAdult(attrs["group-title"].orEmpty()) || attrs["tvg-adult"]?.equals("true", true) == true || attrs["tvg-adult"] == "1")
         }
         info = ""
     }
-    return result.distinctBy { it.id }
+    return mergeVideos(result)
+}
+
+/** Filters explicitly labelled content; this is not automatic content classification. */
+fun explicitlyAdult(label: String): Boolean = label.trim().lowercase(java.util.Locale.ROOT) in setOf("18+", "adult", "для взрослых", "взрослые", "xxx")
+fun visibleVideos(videos: List<Video>, showRestricted: Boolean): List<Video> = videos.filter { showRestricted || !it.ageRestricted }
+fun mergeVideos(items: List<Video>): List<Video> {
+    val unique = linkedMapOf<String, Video>()
+    for (item in items) {
+        val existing = unique[item.id]
+        if (existing == null) unique[item.id] = item
+        else if (item.ageRestricted && !existing.ageRestricted) unique[item.id] = existing.copy(ageRestricted=true)
+    }
+    return unique.values.toList()
 }
