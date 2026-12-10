@@ -45,7 +45,7 @@ internal fun playbackTime(ms: Long): String {
 private fun PlayerIcon(icon: Int, label: String, onClick: ()->Unit, modifier: Modifier=Modifier, enabled: Boolean=true, prominent:Boolean=false) {
     var focused by remember { mutableStateOf(false) }
     val accent=Color(0xFF5EEAD4)
-    IconButton(onClick=onClick,enabled=enabled,modifier=modifier.size(if(prominent)56.dp else 44.dp).onFocusChanged{focused=it.isFocused}.background(if(focused || prominent)accent else Color.Black.copy(alpha=.28f),CircleShape)) {
+    IconButton(onClick=onClick,enabled=enabled,modifier=modifier.size(if(prominent)56.dp else 48.dp).onFocusChanged{focused=it.isFocused}.background(if(focused || prominent)accent else Color.Black.copy(alpha=.28f),CircleShape)) {
         Icon(painterResource(icon),contentDescription=label,tint=if(!enabled)Color.Gray else if(focused||prominent)Color(0xFF07151B) else Color.White,modifier=Modifier.size(if(prominent)30.dp else 23.dp))
     }
 }
@@ -56,6 +56,7 @@ private fun PlayerIcon(icon: Int, label: String, onClick: ()->Unit, modifier: Mo
     var tracks by remember{mutableStateOf(Tracks.EMPTY)}
     var actual by remember{mutableStateOf(0)}
     var error by remember{mutableStateOf("")}
+    var buffering by remember{mutableStateOf(true)}
     val configuration = LocalConfiguration.current
     val tv = configuration.uiMode and Configuration.UI_MODE_TYPE_MASK == Configuration.UI_MODE_TYPE_TELEVISION
     val landscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
@@ -95,6 +96,7 @@ private fun PlayerIcon(icon: Int, label: String, onClick: ()->Unit, modifier: Mo
             override fun onTracksChanged(value:Tracks){tracks=value}
             override fun onIsPlayingChanged(value:Boolean){isPlaying=value;if(!value)savePosition()}
             override fun onEvents(p:Player,events:Player.Events){
+                buffering=p.playbackState==Player.STATE_BUFFERING
                 seekable=p.isCurrentMediaItemSeekable;live=p.isCurrentMediaItemLive;duration=p.duration.coerceAtLeast(0);position=p.currentPosition.coerceAtLeast(0)
                 if(p.playbackState==Player.STATE_ENDED)controls=true
                 keepAwake=p.playWhenReady && (p.playbackState==Player.STATE_READY || p.playbackState==Player.STATE_BUFFERING)
@@ -131,7 +133,6 @@ private fun PlayerIcon(icon: Int, label: String, onClick: ()->Unit, modifier: Mo
             if(!full)Row(Modifier.fillMaxWidth().padding(8.dp),verticalAlignment=Alignment.CenterVertically){
                 PlayerIcon(R.drawable.p_back,"Назад",close)
                 Text(video.title,Modifier.weight(1f).padding(horizontal=8.dp),color=Color.White,style=MaterialTheme.typography.titleMedium,maxLines=2,overflow=TextOverflow.Ellipsis)
-                PlayerIcon(R.drawable.p_full,"На весь экран",{toggleFull()})
             }
             Box((if(full)Modifier.fillMaxSize() else Modifier.fillMaxWidth().aspectRatio(16f/9f)).background(Color.Black).focusRequester(rootFocus).onPreviewKeyEvent{e->
                 if(e.type!=KeyEventType.KeyDown)false else {
@@ -145,12 +146,13 @@ private fun PlayerIcon(icon: Int, label: String, onClick: ()->Unit, modifier: Mo
                 Box(Modifier.fillMaxSize().pointerInput(player){
                     detectTapGestures(onTap={controls=!controls;touchVersion++},onDoubleTap={point->if(point.x<size.width/2f)seek(-10000)else seek(10000)})
                 })
+                if(buffering && error.isBlank()) CircularProgressIndicator(Modifier.align(Alignment.Center).size(28.dp),color=Color(0xFF5EEAD4),strokeWidth=3.dp)
                 if(controls){
                     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Black.copy(alpha=.78f),.30f to Color.Transparent,.63f to Color.Transparent,1f to Color.Black.copy(alpha=.88f))))
                     if(full)Row(Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(horizontal=12.dp,vertical=8.dp),verticalAlignment=Alignment.CenterVertically){
                         PlayerIcon(R.drawable.p_back,if(tv)"Назад" else "Выйти из полного экрана",{exitFull()})
-                        Text(video.title,Modifier.weight(1f).padding(horizontal=8.dp),color=Color.White,maxLines=1,overflow=TextOverflow.Ellipsis)
-                        Text(if(actual>0)"${actual}p" else "Авто",color=Color(0xFF5EEAD4),style=MaterialTheme.typography.labelLarge)
+                        Spacer(Modifier.weight(1f))
+                        if(actual>0) Text("${actual}p",color=Color(0xFF5EEAD4),style=MaterialTheme.typography.labelLarge)
                     }
                     Row(Modifier.align(Alignment.Center),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(if(full)24.dp else 10.dp)){
                         PlayerIcon(R.drawable.p_rewind,"Назад на 10 секунд",{seek(-10000)},enabled=seekable)
@@ -159,29 +161,34 @@ private fun PlayerIcon(icon: Int, label: String, onClick: ()->Unit, modifier: Mo
                     }
                     Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal=10.dp,vertical=2.dp)){
                         if(seekable && duration>0){
+                            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
+                                Text(playbackTime(drag?.let{(it*duration).toLong()}?:position),color=Color.White,style=MaterialTheme.typography.labelSmall)
+                                Text(playbackTime(duration),color=Color.White,style=MaterialTheme.typography.labelSmall)
+                            }
                             val fraction=(position.toDouble()/duration).toFloat().coerceIn(0f,1f)
                             Slider(value=drag?:fraction,onValueChange={drag=it;touch()},onValueChangeFinished={drag?.let{player.seekTo((it*duration).toLong());position=player.currentPosition};drag=null;touch()},modifier=Modifier.fillMaxWidth().height(32.dp))
                         }
                         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
-                            Text(if(live)"● LIVE" else playbackTime(drag?.let{(it*duration).toLong()}?:position)+" / "+playbackTime(duration),color=Color.White,style=MaterialTheme.typography.labelMedium,modifier=Modifier.weight(1f),maxLines=1)
-                            TextButton(onClick={menu="quality";touch()},contentPadding=PaddingValues(horizontal=4.dp,vertical=0.dp)){Text(if(actual>0)"${actual}p" else "Авто")}
+                            if(live) Text("●",color=Color(0xFF5EEAD4),modifier=Modifier.weight(1f)) else Spacer(Modifier.weight(1f))
+                            PlayerIcon(R.drawable.p_quality,"Качество видео",{menu="quality";touch()})
+                            PlayerIcon(R.drawable.p_subtitles,"Субтитры",{menu="subtitles";touch()},enabled=tracks.groups.any{it.type==C.TRACK_TYPE_TEXT})
+                            if(full || configuration.screenWidthDp>=360) PlayerIcon(R.drawable.p_zoom,"Масштаб видео",{zoom=!zoom;touch()})
                             PlayerIcon(R.drawable.p_settings,"Настройки воспроизведения",{menu="settings";touch()})
                             PlayerIcon(if(full)R.drawable.p_min else R.drawable.p_full,if(full)"Свернуть экран" else "Полноэкранный режим",{toggleFull()})
                         }
                     }
                 }
                 if(error.isNotBlank())Surface(Modifier.align(Alignment.Center).padding(12.dp),shape=RoundedCornerShape(12.dp)){
-                    Column(Modifier.padding(12.dp),horizontalAlignment=Alignment.CenterHorizontally){Text("Не удалось воспроизвести видео");Text(error,style=MaterialTheme.typography.bodySmall);Button(onClick={error="";player.prepare();player.play();touch()}){Text("Повторить")}}
+                    Column(Modifier.padding(12.dp),horizontalAlignment=Alignment.CenterHorizontally){Text("Не удалось воспроизвести видео");Text(error,style=MaterialTheme.typography.bodySmall);PlayerIcon(R.drawable.p_retry,"Повторить",{error="";player.prepare();player.play();touch()})}
                 }
             }
             if(!full)Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
                 Text(video.title,color=Color.White,style=MaterialTheme.typography.headlineSmall)
                 Text(video.category,color=Color(0xFF5EEAD4),style=MaterialTheme.typography.labelLarge)
-                Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){OutlinedButton(onClick={menu="quality";touch()}){Text(if(actual>0)"Качество ${actual}p" else "Качество")};OutlinedButton(onClick={menu="settings";touch()}){Text("Настройки")}}
                 val selected=chooseHeight(preferred.removeSuffix("p").toIntOrNull(),heights)
                 if(selected!=null&&preferred!="Авто"&&preferred!="${selected}p")Text("Выбранное качество недоступно: ${selected}p",color=Color(0xFFFFCF85),style=MaterialTheme.typography.bodySmall)
                 if(video.description.isNotBlank())Text(video.description,color=Color.LightGray,style=MaterialTheme.typography.bodyMedium)
-                else Text("Доступные разрешения: "+heights.joinToString { "${it}p" }.ifBlank{"определяются"},color=Color.LightGray)
+
             }
         }
         if(menu.isNotEmpty())AlertDialog(onDismissRequest={menu="";touch()},title={Text(when(menu){"quality"->"Качество видео";"audio"->"Звуковая дорожка";"subtitles"->"Субтитры";else->"Настройки плеера"})},text={
@@ -189,7 +196,7 @@ private fun PlayerIcon(icon: Int, label: String, onClick: ()->Unit, modifier: Mo
                 when(menu){
                     "quality"->{
                         Text("Фактическое: "+if(actual>0)"${actual}p" else "определяется",style=MaterialTheme.typography.bodySmall)
-                        (listOf("Авто")+heights.map{"${it}p"}).forEach{q->Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){RadioButton(selected=preferred==q,onClick={onQuality(q);menu="";touch()});TextButton(onClick={onQuality(q);menu="";touch()}){Text(q)}}}
+                        (listOf("Авто")+heights.map{"${it}p"}).forEach{q->Row(Modifier.fillMaxWidth().clickable{onQuality(q);menu="";touch()},verticalAlignment=Alignment.CenterVertically){RadioButton(selected=preferred==q,onClick=null);Text(q,Modifier.padding(12.dp))}}
                     }
                     "audio","subtitles"->{
                         val type=if(menu=="audio")C.TRACK_TYPE_AUDIO else C.TRACK_TYPE_TEXT
@@ -200,15 +207,17 @@ private fun PlayerIcon(icon: Int, label: String, onClick: ()->Unit, modifier: Mo
                         }}
                     }
                     else->{
-                        TextButton(onClick={menu="quality"}){Text("Качество видео")}
-                        TextButton(onClick={menu="audio"}){Text("Звуковая дорожка")}
-                        TextButton(onClick={menu="subtitles"}){Text("Субтитры")}
-                        TextButton(onClick={zoom=!zoom;menu="";touch()}){Text(if(zoom)"Масштаб: заполнить — переключить" else "Масштаб: вписать — переключить")}
+                        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly){
+                            PlayerIcon(R.drawable.p_quality,"Качество видео",{menu="quality"})
+                            PlayerIcon(R.drawable.p_audio,"Звуковая дорожка",{menu="audio"})
+                            PlayerIcon(R.drawable.p_subtitles,"Субтитры",{menu="subtitles"})
+                            PlayerIcon(R.drawable.p_zoom,if(zoom)"Вписать видео" else "Заполнить экран",{zoom=!zoom;menu="";touch()})
+                        }
                         Text("Скорость воспроизведения",style=MaterialTheme.typography.labelLarge)
                         listOf(.75f,1f,1.25f,1.5f,2f).forEach{v->TextButton(onClick={speed=v;player.setPlaybackSpeed(v);menu="";touch()}){Text("${v}×"+if(speed==v)" ✓" else "")}}
                     }
                 }
             }
-        },confirmButton={TextButton(onClick={menu="";touch()}){Text("Закрыть")}})
+        },confirmButton={PlayerIcon(R.drawable.p_close,"Закрыть",{menu="";touch()})})
     }
 }
