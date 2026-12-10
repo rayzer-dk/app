@@ -13,6 +13,13 @@ class PlaybackMathTest {
         assertFalse(shouldPollProgress(true, false, false))
         assertFalse(shouldPollProgress(true, true, true))
     }
+    @Test fun equalizerProfiles() {
+        assertEquals(450, profileGain("bass", 100))
+        assertEquals(0, profileGain("bass", 1000))
+        assertEquals(300, profileGain("voice", 1000))
+        assertEquals(350, profileGain("treble", 8000))
+        assertEquals(0, profileGain("flat", 100))
+    }
     @Test fun folderPath() {
         assertEquals("Movies", joinFolderPath("", "Movies"))
         assertEquals("USB/Movies", joinFolderPath("USB", "Movies"))

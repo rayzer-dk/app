@@ -18,7 +18,17 @@ class PlaybackService : MediaSessionService() {
     companion object { const val LOCAL_BIND = "dk.rayzer.nexplay.LOCAL_PLAYBACK" }
     private var session: MediaSession? = null
     private lateinit var playback: ExoPlayer
-    inner class LocalBinder : Binder() { val player: ExoPlayer get() = playback }
+    private val audioEqualizer by lazy { PlaybackEqualizer(getSharedPreferences("playback", MODE_PRIVATE)) }
+    inner class LocalBinder : Binder() {
+        val player: ExoPlayer get() = playback
+        internal val equalizer: PlaybackEqualizer get() = audioEqualizer
+    }
+    private fun refreshEqualizer() {
+        if (!::playback.isInitialized) return
+        val audio = playback.currentTracks.groups.any { it.type == C.TRACK_TYPE_AUDIO && it.isSelected }
+        audioEqualizer.refresh(playback.audioSessionId,
+            audio && playback.playbackState != Player.STATE_IDLE && playback.playbackState != Player.STATE_ENDED)
+    }
     private val localBinder = LocalBinder()
     private fun savePosition() {
         val uri = playback.currentMediaItem?.localConfiguration?.uri ?: return
@@ -34,7 +44,13 @@ class PlaybackService : MediaSessionService() {
             setWakeMode(C.WAKE_MODE_LOCAL)
             addListener(object : Player.Listener {
                 override fun onIsPlayingChanged(isPlaying: Boolean) { if (!isPlaying) savePosition() }
-                override fun onPlaybackStateChanged(playbackState: Int) { if (playbackState == Player.STATE_ENDED) savePosition() }
+                override fun onPlaybackStateChanged(playbackState: Int) {
+                    if (playbackState == Player.STATE_ENDED) savePosition()
+                    refreshEqualizer()
+                }
+                override fun onAudioSessionIdChanged(audioSessionId: Int) { refreshEqualizer() }
+                override fun onTracksChanged(tracks: androidx.media3.common.Tracks) { refreshEqualizer() }
+                override fun onPlayerError(error: androidx.media3.common.PlaybackException) { audioEqualizer.close() }
             })
         }
         val activity = PendingIntent.getActivity(this, 0,
@@ -57,6 +73,7 @@ class PlaybackService : MediaSessionService() {
     override fun onDestroy() {
         savePosition()
         session?.release(); session = null
+        audioEqualizer.close()
         playback.release()
         super.onDestroy()
     }

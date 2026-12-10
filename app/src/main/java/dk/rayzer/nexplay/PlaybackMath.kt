@@ -18,3 +18,10 @@ internal fun sameSubtitleStem(video: String, subtitle: String): Boolean =
 internal fun shouldPollProgress(visible: Boolean, controls: Boolean, pip: Boolean): Boolean = visible && controls && !pip
 
 internal fun joinFolderPath(parent: String, child: String): String = if (parent.isBlank()) child else if (child.isBlank()) parent else "$parent/$child"
+
+internal fun profileGain(profile: String, hz: Int): Int = when (profile) {
+    "bass" -> if (hz <= 160) 450 else if (hz <= 400) 200 else 0
+    "voice" -> if (hz in 500..4000) 300 else if (hz < 200) -200 else 0
+    "treble" -> if (hz >= 6000) 350 else if (hz >= 2000) 150 else 0
+    else -> 0
+}

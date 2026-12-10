@@ -45,6 +45,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import android.graphics.Bitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -59,6 +62,7 @@ import kotlin.math.roundToInt
 @androidx.annotation.OptIn(UnstableApi::class)
 class MainActivity : ComponentActivity() {
     private var engine: ExoPlayer? by mutableStateOf(null)
+    private var audioEqualizer: PlaybackEqualizer? by mutableStateOf(null)
     private var bound = false
     private var uiVisible by mutableStateOf(false)
     private var suspended = false
@@ -82,7 +86,9 @@ class MainActivity : ComponentActivity() {
     }
     private val connection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName, binder: IBinder) {
-            val p = (binder as PlaybackService.LocalBinder).player
+            val local = binder as PlaybackService.LocalBinder
+            val p = local.player
+            audioEqualizer = local.equalizer
             engine = p
             p.addListener(playerListener)
             p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, false).build()
@@ -98,7 +104,7 @@ class MainActivity : ComponentActivity() {
             restoreSubtitle = null; restorePaused = false
             updatePipParams(); updateScreenAwake()
         }
-        override fun onServiceDisconnected(name: ComponentName) { engine = null; error = "Сервис воспроизведения отключён" }
+        override fun onServiceDisconnected(name: ComponentName) { engine = null; audioEqualizer = null; error = "Сервис воспроизведения отключён" }
     }
     private fun updateScreenAwake() {
         val p = engine
@@ -327,6 +333,7 @@ class MainActivity : ComponentActivity() {
         engine?.removeListener(playerListener)
         if (bound) { unbindService(connection); bound = false }
         engine = null
+        audioEqualizer = null
         super.onDestroy()
     }
 
@@ -366,6 +373,9 @@ class MainActivity : ComponentActivity() {
         var pipEnabled by remember { mutableStateOf(prefs.getBoolean("pipEnabled", false)) }
         var backgroundEnabled by remember { mutableStateOf(prefs.getBoolean("backgroundEnabled", false)) }
         var mediaInfo by remember { mutableStateOf(false) }
+        var equalizerDialog by remember { mutableStateOf(false) }
+        var previewEnabled by remember { mutableStateOf(prefs.getBoolean("framePreview", false)) }
+        val previewPosition = position / 1000L * 1000L
         var folderFiles by remember { mutableStateOf<List<FolderEntry>>(emptyList()) }
         var deviceFiles by remember { mutableStateOf<List<FolderEntry>>(emptyList()) }
         var deviceLoading by remember { mutableStateOf(false) }
@@ -376,33 +386,48 @@ class MainActivity : ComponentActivity() {
         var folderError by remember { mutableStateOf<String?>(null) }
         var folderSearch by remember { mutableStateOf("") }
         var reloadFolder by remember { mutableIntStateOf(0) }
+        var scannedFolder by remember { mutableStateOf<Triple<Uri,Int,Boolean>?>(null) }
+        var scannedDeviceEpoch by remember { mutableIntStateOf(-1) }
         var autoSidecar by remember { mutableStateOf(prefs.getBoolean("autoSidecar", true)) }
         var embeddedStyles by remember { mutableStateOf(prefs.getBoolean("embeddedStyles", true)) }
         var pipAvailable by remember(p) { mutableStateOf(p.currentTracks.groups.any { it.type == C.TRACK_TYPE_VIDEO && it.isSelected }) }
+        val frame by produceState<Bitmap?>(null, source, dragging, previewPosition, previewEnabled, uiVisible, pip, pipAvailable) {
+            value = null
+            val uri = source
+            if (previewEnabled && dragging && uiVisible && !pip && pipAvailable && uri?.scheme == "content") {
+                delay(300)
+                value = previewFrame(applicationContext, uri, previewPosition)
+            }
+        }
         LaunchedEffect(tv, source, pip) {
             if (tv && !pip) runCatching { if (source == null) firstFocus.requestFocus() else playbackFocus.requestFocus() }
         }
         LaunchedEffect(folderUri, reloadFolder, recursive, uiVisible, source == null) {
-            if (folderUri == null) { folderFiles = emptyList(); folderError = null; return@LaunchedEffect }
+            if (folderUri == null) { folderFiles = emptyList(); folderError = null; scannedFolder = null; return@LaunchedEffect }
             if (!uiVisible || source != null) return@LaunchedEffect
-            folderFiles = emptyList(); folderError = null
             val folder = folderUri ?: return@LaunchedEffect
+            val key = Triple(folder, reloadFolder, recursive)
+            if (scannedFolder == key) return@LaunchedEffect
+            folderFiles = emptyList(); folderError = null
             folderLoading = true
             try {
                 val result = withContext(Dispatchers.IO) { readFolder(contentResolver, folder, recursive) }
                 folderFiles = result.entries
+                scannedFolder = key
                 if (result.limited || result.skipped > 0) folderError = "Список может быть неполным: ограничение объёма или недоступные папки."
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
             catch (e: Exception) { folderError = "Не удалось прочитать папку. Проверьте доступ." }
             finally { folderLoading = false }
         }
         LaunchedEffect(deviceLibrary, mediaPermissionEpoch, uiVisible, source == null) {
-            if (!deviceLibrary) { deviceFiles = emptyList(); deviceMessage = null; return@LaunchedEffect }
+            if (!deviceLibrary) { deviceFiles = emptyList(); deviceMessage = null; scannedDeviceEpoch = -1; return@LaunchedEffect }
             if (!uiVisible || source != null) return@LaunchedEffect
+            if (scannedDeviceEpoch == mediaPermissionEpoch) return@LaunchedEffect
             deviceLoading = true; deviceMessage = null
             try {
                 val result = withContext(Dispatchers.IO) { scanDeviceMedia(this@MainActivity) }
                 deviceFiles = result.entries
+                scannedDeviceEpoch = mediaPermissionEpoch
                 if (result.limited || result.skipped > 0) deviceMessage = "Список может быть неполным."
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
             catch (e: Exception) { deviceMessage = "Не удалось получить список файлов." }
@@ -419,7 +444,7 @@ class MainActivity : ComponentActivity() {
                 (folderSearch.isBlank() || it.name.contains(folderSearch, ignoreCase = true) || it.parent.contains(folderSearch,ignoreCase = true)) }
         }
         LaunchedEffect(pip) {
-            if (pip) { settings = false; selectType = null; moreMenu = false; qualityMenu = false; mediaInfo = false; speedMenu = false; controls = false }
+            if (pip) { settings = false; selectType = null; moreMenu = false; qualityMenu = false; mediaInfo = false; speedMenu = false; equalizerDialog = false; controls = false }
             else { controls = true; controlsEpoch++ }
         }
         fun closeMedia() {
@@ -522,7 +547,7 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                         }
-                        item { Text("0.1.7 · " + if (CompatibilityEngine.available) "Compat" else "Lite", style = MaterialTheme.typography.labelMedium) }
+                        item { Text("0.1.8 · " + if (CompatibilityEngine.available) "Compat" else "Lite", style = MaterialTheme.typography.labelMedium) }
                     }
                 } else {
                     Box(Modifier.weight(1f).fillMaxWidth().background(Color.Black)) {
@@ -581,7 +606,13 @@ class MainActivity : ComponentActivity() {
                                     }
                                 }
                             })
-                        if (!pip && status.isNotEmpty()) Surface(Modifier.align(Alignment.Center), color = Color(0xCC172236), shape = MaterialTheme.shapes.medium) {
+                        if (!pip && dragging && frame != null) Surface(Modifier.align(Alignment.Center), color = Color(0xDD172236), shape = MaterialTheme.shapes.medium) {
+                            Column(Modifier.padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                frame?.let { Image(it.asImageBitmap(), contentDescription = "Кадр при перемотке", modifier = Modifier.width(160.dp).height(90.dp), contentScale = ContentScale.Fit) }
+                                Text(time(position), color = Color.White)
+                            }
+                        }
+                        if (!pip && status.isNotEmpty() && !(dragging && frame != null)) Surface(Modifier.align(Alignment.Center), color = Color(0xCC172236), shape = MaterialTheme.shapes.medium) {
                             Text(status, Modifier.padding(16.dp), color = Color.White)
                         }
                         if (!pip && locked) TextButton(onClick = { locked = false; controls = true; controlsEpoch++ }, modifier = Modifier.align(Alignment.TopEnd)) { Text("Разблокировать") }
@@ -596,6 +627,7 @@ class MainActivity : ComponentActivity() {
                                         DropdownMenuItem(text = { Text("Масштаб: вписать") }, onClick = { resize = AspectRatioFrameLayout.RESIZE_MODE_FIT; moreMenu = false })
                                         DropdownMenuItem(text = { Text("Масштаб: заполнить") }, onClick = { resize = AspectRatioFrameLayout.RESIZE_MODE_ZOOM; moreMenu = false })
                                         if (CompatibilityEngine.available) DropdownMenuItem(text = { Text("Открыть в LibVLC") }, onClick = { moreMenu = false; switchEngine() })
+                                        DropdownMenuItem(text = { Text("Эквалайзер") }, onClick = { moreMenu = false; equalizerDialog = true })
                                         DropdownMenuItem(text = { Text("Информация о файле") }, onClick = { moreMenu = false; mediaInfo = true })
                                         if (!tv && pipEnabled && pipAvailable) DropdownMenuItem(text = { Text("Картинка в картинке") }, onClick = { moreMenu = false; startPip() })
                                         DropdownMenuItem(text = { Text("Качество видео") }, onClick = { moreMenu = false; qualityMenu = true })
@@ -633,6 +665,30 @@ class MainActivity : ComponentActivity() {
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(12.dp)) }
             }
         }
+        if (equalizerDialog) audioEqualizer?.let { eq ->
+            val state by eq.state.collectAsState()
+            AlertDialog(onDismissRequest = { eq.save(); equalizerDialog = false }, title = { Text("Эквалайзер Media3") },
+                text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Включить эквалайзер", Modifier.weight(1f))
+                        Switch(state.enabled, { eq.setEnabled(it) })
+                    }
+                    if (state.enabled && state.bands.isEmpty()) Text(if (state.unavailable) "Аудиоэффект недоступен для текущего устройства или аудиоформата." else "Откройте медиафайл со звуком для настройки частот.")
+                    if (state.bands.isNotEmpty()) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            listOf("flat" to "Ровно", "bass" to "Бас").forEach { (id,title) -> TextButton(onClick = { eq.preset(id) }) { Text(title) } }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            listOf("voice" to "Голос", "treble" to "Высокие").forEach { (id,title) -> TextButton(onClick = { eq.preset(id) }) { Text(title) } }
+                        }
+                        state.bands.forEachIndexed { index, band ->
+                            Text("${band.hz} Гц · ${"%.1f".format(band.gain / 100f)} дБ")
+                            Slider(band.gain.toFloat(), { eq.updateBand(index, it.roundToInt()) },
+                                valueRange = state.min.toFloat()..state.max.toFloat(), onValueChangeFinished = { eq.save() })
+                        }
+                    }
+                } }, confirmButton = { TextButton(onClick = { eq.save(); equalizerDialog = false }) { Text("Готово") } })
+        }
         if (settings) AlertDialog(onDismissRequest = { settings = false },
             title = { Text("Настройки") },
             text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -643,6 +699,11 @@ class MainActivity : ComponentActivity() {
                 Row(verticalAlignment = Alignment.CenterVertically) { Text("Управление жестами", Modifier.weight(1f)); Switch(gestures, { gestures = it; prefs.edit().putBoolean("gestures", it).apply() }) }
                 Text("Шаг перемотки: $seekSeconds с")
                 Row { listOf(5, 10, 15, 30).forEach { value -> TextButton(onClick = { seekSeconds = value; prefs.edit().putInt("seekSeconds", value).apply() }) { Text("$value") } } }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) { Text("Предпросмотр кадров"); Text("Локальные видео, с задержкой для экономии ресурсов", style = MaterialTheme.typography.bodySmall) }
+                    Switch(previewEnabled, { previewEnabled = it; prefs.edit().putBoolean("framePreview", it).apply() })
+                }
+                TextButton(onClick = { settings = false; equalizerDialog = true }) { Text("Эквалайзер Media3") }
                 HorizontalDivider()
                 Text("Многозадачность", style = MaterialTheme.typography.titleSmall)
                 Row(verticalAlignment = Alignment.CenterVertically) {

@@ -28,3 +28,6 @@ Adaptive vector launcher icon (round/system masks, monochrome Android 13+), matc
 
 ## 0.1.7
 Device media library from Android MediaStore (explicit optional media permissions, partial video access on Android 14+, indexed internal/removable storage), USB/SD/SAF folder access with recursive option, same-directory subtitle matching, video/music filters, path search and bounded cancellable scans. No MANAGE_EXTERNAL_STORAGE, USB raw device access or continuous background scans. TV/USB storage availability depends on the system document provider and index. Large libraries are bounded to 10,000 results, and recursive scans report limits or inaccessible folders. Scan is cancelled when leaving the visible library. Device testing pending.
+
+## 0.1.8
+Optional native Android audio-session equalizer for Media3 with device-supported frequency bands, four profiles, saved levels and release when disabled/stopped. Optional local-video seek thumbnails use a single debounced MediaMetadataRetriever task, scaled to 240x135, only during visible seeking; disabled by default, no pre-generation. Avoid rescanning completed library results after playback; refresh explicitly. Both features depend on device/format support. LibVLC equivalent background/audio effect and device measurements remain pending. No new runtime dependencies.
