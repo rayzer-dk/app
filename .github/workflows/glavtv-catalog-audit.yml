@@ -2,7 +2,7 @@ name: GlavTV 2.0.813 ARM64 catalog audit
 on:
   push:
     branches: [glavtv-catalog-audit]
-    paths: ['.github/workflows/glavtv-catalog-audit.yml', '.github/scripts/glavtv-catalog-export.py']
+    paths: ['.github/workflows/glavtv-catalog-audit.yml', '.github/scripts/glavtv-catalog-export.py', '.github/scripts/glavtv-provider-ui-audit.py']
   workflow_dispatch:
 permissions:
   contents: read
@@ -13,7 +13,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Check export script syntax
-        run: python3 -m py_compile .github/scripts/glavtv-catalog-export.py
+        run: python3 -m py_compile .github/scripts/glavtv-catalog-export.py .github/scripts/glavtv-provider-ui-audit.py
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -48,7 +48,7 @@ jobs:
           profile: pixel_5
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -dns-server 8.8.8.8,1.1.1.1 -netspeed full -netdelay none
-          script: adb root && adb wait-for-device && python3 .github/scripts/glavtv-catalog-export.py && python3 .github/scripts/glavtv-provider-ui-audit.py
+          script: bash -c 'set -e; for i in $(seq 1 12); do timeout 25 adb wait-for-device && adb shell getprop sys.boot_completed | grep -q 1 && adb root && timeout 30 adb wait-for-device && adb shell id | grep -q uid=0 && break; sleep 5; done; adb shell id | grep -q uid=0; python3 .github/scripts/glavtv-catalog-export.py; python3 .github/scripts/glavtv-provider-ui-audit.py'
       - name: Upload non-sensitive fresh-install diagnostics
         if: always()
         uses: actions/upload-artifact@v4
