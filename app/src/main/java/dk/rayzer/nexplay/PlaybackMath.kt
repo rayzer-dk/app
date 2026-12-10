@@ -16,3 +16,5 @@ internal fun sameSubtitleStem(video: String, subtitle: String): Boolean =
     video.substringBeforeLast('.').equals(subtitle.substringBeforeLast('.'), ignoreCase = true)
 
 internal fun shouldPollProgress(visible: Boolean, controls: Boolean, pip: Boolean): Boolean = visible && controls && !pip
+
+internal fun joinFolderPath(parent: String, child: String): String = if (parent.isBlank()) child else if (child.isBlank()) parent else "$parent/$child"

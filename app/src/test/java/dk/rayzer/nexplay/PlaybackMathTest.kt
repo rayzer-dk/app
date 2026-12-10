@@ -13,6 +13,11 @@ class PlaybackMathTest {
         assertFalse(shouldPollProgress(true, false, false))
         assertFalse(shouldPollProgress(true, true, true))
     }
+    @Test fun folderPath() {
+        assertEquals("Movies", joinFolderPath("", "Movies"))
+        assertEquals("USB/Movies", joinFolderPath("USB", "Movies"))
+        assertEquals("USB", joinFolderPath("USB", ""))
+    }
     @Test fun folderMatching() {
         assertTrue(isMediaFilename("Movie.MKV"))
         assertTrue(isMediaFilename("song.flac"))

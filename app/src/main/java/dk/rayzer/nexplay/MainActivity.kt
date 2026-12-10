@@ -156,6 +156,17 @@ class MainActivity : ComponentActivity() {
     private val prefs by lazy { getSharedPreferences("playback", Context.MODE_PRIVATE) }
     private val audio by lazy { getSystemService(Context.AUDIO_SERVICE) as AudioManager }
     private var folderUri by mutableStateOf<Uri?>(null)
+    private var deviceLibrary by mutableStateOf(false)
+    private var mediaPermissionEpoch by mutableIntStateOf(0)
+    private val requestMediaAccess = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        deviceLibrary = hasMediaPermission(false) || hasMediaPermission(true)
+        if (!deviceLibrary) error = "Доступ к видео и музыке не разрешён. Можно выбрать папку вручную."
+        mediaPermissionEpoch++
+    }
+    private fun openDeviceLibrary() {
+        if (hasMediaPermission(false) || hasMediaPermission(true)) { deviceLibrary = true; mediaPermissionEpoch++ }
+        else requestMediaAccess.launch(mediaPermissions())
+    }
     private var pip by mutableStateOf(false)
     private val openFolder = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {
@@ -177,7 +188,7 @@ class MainActivity : ComponentActivity() {
         }
     }
     private fun canReadPersistently(uri: Uri): Boolean =
-        contentResolver.persistedUriPermissions.any {
+        canReadIndexed(uri) || contentResolver.persistedUriPermissions.any {
             it.isReadPermission && (it.uri == uri || runCatching {
                 android.provider.DocumentsContract.isTreeUri(it.uri) &&
                     android.provider.DocumentsContract.isTreeUri(uri) &&
@@ -356,6 +367,11 @@ class MainActivity : ComponentActivity() {
         var backgroundEnabled by remember { mutableStateOf(prefs.getBoolean("backgroundEnabled", false)) }
         var mediaInfo by remember { mutableStateOf(false) }
         var folderFiles by remember { mutableStateOf<List<FolderEntry>>(emptyList()) }
+        var deviceFiles by remember { mutableStateOf<List<FolderEntry>>(emptyList()) }
+        var deviceLoading by remember { mutableStateOf(false) }
+        var deviceMessage by remember { mutableStateOf<String?>(null) }
+        var recursive by remember { mutableStateOf(prefs.getBoolean("recursiveFolders", true)) }
+        var mediaType by remember { mutableStateOf("all") }
         var folderLoading by remember { mutableStateOf(false) }
         var folderError by remember { mutableStateOf<String?>(null) }
         var folderSearch by remember { mutableStateOf("") }
@@ -366,22 +382,42 @@ class MainActivity : ComponentActivity() {
         LaunchedEffect(tv, source, pip) {
             if (tv && !pip) runCatching { if (source == null) firstFocus.requestFocus() else playbackFocus.requestFocus() }
         }
-        LaunchedEffect(folderUri, reloadFolder) {
+        LaunchedEffect(folderUri, reloadFolder, recursive, uiVisible, source == null) {
+            if (folderUri == null) { folderFiles = emptyList(); folderError = null; return@LaunchedEffect }
+            if (!uiVisible || source != null) return@LaunchedEffect
             folderFiles = emptyList(); folderError = null
             val folder = folderUri ?: return@LaunchedEffect
             folderLoading = true
             try {
-                folderFiles = withContext(Dispatchers.IO) { readFolder(contentResolver, folder) }
+                val result = withContext(Dispatchers.IO) { readFolder(contentResolver, folder, recursive) }
+                folderFiles = result.entries
+                if (result.limited || result.skipped > 0) folderError = "Список может быть неполным: ограничение объёма или недоступные папки."
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
             catch (e: Exception) { folderError = "Не удалось прочитать папку. Проверьте доступ." }
             finally { folderLoading = false }
+        }
+        LaunchedEffect(deviceLibrary, mediaPermissionEpoch, uiVisible, source == null) {
+            if (!deviceLibrary) { deviceFiles = emptyList(); deviceMessage = null; return@LaunchedEffect }
+            if (!uiVisible || source != null) return@LaunchedEffect
+            deviceLoading = true; deviceMessage = null
+            try {
+                val result = withContext(Dispatchers.IO) { scanDeviceMedia(this@MainActivity) }
+                deviceFiles = result.entries
+                if (result.limited || result.skipped > 0) deviceMessage = "Список может быть неполным."
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Exception) { deviceMessage = "Не удалось получить список файлов." }
+            finally { deviceLoading = false }
         }
         fun playFolder(entry: FolderEntry) {
             val sidecar = if (autoSidecar) findSidecar(entry, folderFiles) else null
             load(entry.uri, sidecar?.uri)
         }
         val mediaFiles = remember(folderFiles) { folderFiles.filter { it.media } }
-        val visibleFiles = remember(mediaFiles, folderSearch) { if (folderSearch.isBlank()) mediaFiles else mediaFiles.filter { it.name.contains(folderSearch, ignoreCase = true) } }
+        val combinedFiles = remember(mediaFiles, deviceFiles) { (mediaFiles + deviceFiles).distinctBy { it.uri } }
+        val visibleFiles = remember(combinedFiles, folderSearch, mediaType) {
+            combinedFiles.filter { (mediaType == "all" || it.mime.startsWith(mediaType + "/")) &&
+                (folderSearch.isBlank() || it.name.contains(folderSearch, ignoreCase = true) || it.parent.contains(folderSearch,ignoreCase = true)) }
+        }
         LaunchedEffect(pip) {
             if (pip) { settings = false; selectType = null; moreMenu = false; qualityMenu = false; mediaInfo = false; speedMenu = false; controls = false }
             else { controls = true; controlsEpoch++ }
@@ -437,9 +473,10 @@ class MainActivity : ComponentActivity() {
                         item { Button(onClick = { pickMedia() }, modifier = Modifier.fillMaxWidth().focusRequester(firstFocus).tvFocus(tv)) { Text("Открыть файл") } }
                         item { OutlinedButton(onClick = { urlDialog = true }, modifier = Modifier.fillMaxWidth().tvFocus(tv)) { Text("Открыть сетевой поток") } }
                         item { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(onClick = { pickFolder() }, modifier = Modifier.weight(1f).tvFocus(tv)) { Text("Медиатека") }
+                            OutlinedButton(onClick = { pickFolder() }, modifier = Modifier.weight(1f).tvFocus(tv)) { Text("Папка / USB") }
                             OutlinedButton(onClick = { settings = true }, modifier = Modifier.weight(1f).tvFocus(tv)) { Text("Настройки") }
                         } }
+                        item { OutlinedButton(onClick = { openDeviceLibrary() }, modifier = Modifier.fillMaxWidth().tvFocus(tv)) { Text("Видео и музыка на устройстве") } }
                         if (recent.isNotEmpty()) {
                             item { Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text("Недавние файлы", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
@@ -455,26 +492,37 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                         }
-                        if (folderUri != null) {
+                        if (folderUri != null || deviceLibrary) {
                             item { Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text("Файлы папки", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                                TextButton(onClick = { reloadFolder++ }) { Text("Обновить") }
-                                TextButton(onClick = { folderUri = null; prefs.edit().remove("folder").apply() }) { Text("Убрать") }
+                                Text("Медиатека", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                                TextButton(onClick = { reloadFolder++; mediaPermissionEpoch++ }) { Text("Обновить") }
+                                TextButton(onClick = { folderUri = null; deviceLibrary = false; prefs.edit().remove("folder").apply() }) { Text("Убрать") }
                             } }
-                            if (folderLoading) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
+                            if (folderLoading || deviceLoading) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
+                            deviceMessage?.let { message -> item { Text(message, color = MaterialTheme.colorScheme.onSurfaceVariant) } }
                             folderError?.let { message -> item { Text(message, color = MaterialTheme.colorScheme.error) } }
-                            item { OutlinedTextField(folderSearch, { folderSearch = it }, Modifier.fillMaxWidth(), label = { Text("Поиск по папке") }, singleLine = true) }
+                            item { OutlinedTextField(folderSearch, { folderSearch = it }, Modifier.fillMaxWidth(), label = { Text("Поиск файлов и папок") }, singleLine = true) }
+                            item { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                listOf("all" to "Все", "video" to "Видео", "audio" to "Музыка").forEach { (type,title) ->
+                                    FilterChip(selected = mediaType == type, onClick = { mediaType = type }, label = { Text(title) })
+                                }
+                            } }
+                            if (folderUri != null) item { Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("Вложенные папки", Modifier.weight(1f))
+                                Switch(recursive, { recursive = it; prefs.edit().putBoolean("recursiveFolders",it).apply() })
+                            } }
                             item { Text("Найдено: " + visibleFiles.size, style = MaterialTheme.typography.labelMedium) }
                             items(visibleFiles, key = { "folder:" + it.uri.toString() }) { entry ->
                                 Card(Modifier.fillMaxWidth().tvFocus(tv).clickable { playFolder(entry) }) {
                                     Column(Modifier.padding(12.dp)) {
                                         Text(entry.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                        if (entry.parent.isNotBlank()) Text(entry.parent, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
                                         Text(entry.mime.substringAfter('/') + if (entry.bytes > 0) " · " + (entry.bytes / 1048576) + " МБ" else "", style = MaterialTheme.typography.labelMedium)
                                     }
                                 }
                             }
                         }
-                        item { Text("0.1.6 · " + if (CompatibilityEngine.available) "Compat" else "Lite", style = MaterialTheme.typography.labelMedium) }
+                        item { Text("0.1.7 · " + if (CompatibilityEngine.available) "Compat" else "Lite", style = MaterialTheme.typography.labelMedium) }
                     }
                 } else {
                     Box(Modifier.weight(1f).fillMaxWidth().background(Color.Black)) {
