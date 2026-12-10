@@ -9,9 +9,18 @@ import org.xml.sax.InputSource
 const val YOUTUBE_ATOM = "YouTube Atom"
 const val YOUTUBE_PAGE = "application/vnd.glavtv.youtube-page"
 const val MOSFILM_CHANNEL = "UCEK3tT7DcfWGWJpNEDBdWog"
-val builtinFeeds = listOf(Feed("Мосфильм · YouTube",
-    "https://www.youtube.com/feeds/videos.xml?channel_id=$MOSFILM_CHANNEL",
-    YOUTUBE_ATOM, sourceId="mosfilm"))
+data class OfficialChannel(val sourceId: String, val title: String, val channelId: String)
+val officialChannels = listOf(
+    OfficialChannel("mosfilm","Мосфильм",MOSFILM_CHANNEL),
+    OfficialChannel("chto_gde_kogda","Что? Где? Когда?","UCfDRjvQuyBA3YT0aXQ0DtLw"),
+    OfficialChannel("peredelka","Переделка","UCMCki87naJE-NFYB0Ex5L4g")
+)
+val builtinFeeds = officialChannels.map { channel -> Feed(channel.title+" · YouTube",
+    "https://www.youtube.com/feeds/videos.xml?channel_id="+channel.channelId,
+    YOUTUBE_ATOM, sourceId=channel.sourceId) }
+fun officialChannelFor(feed: Feed): OfficialChannel? =
+    officialChannels.firstOrNull { it.sourceId==feed.sourceId &&
+        feed.url=="https://www.youtube.com/feeds/videos.xml?channel_id="+it.channelId }
 
 fun mergeBuiltinFeeds(saved: List<Feed>, disabled: Set<String>): List<Feed> =
     (saved + builtinFeeds.filter { it.id !in disabled }).distinctBy { it.id }
@@ -40,6 +49,7 @@ fun parseYoutubeAtom(xml: String, expectedChannel: String): List<Video> {
     require(root.localName=="feed" && root.namespaceURI==atom)
     fun Element.value(ns:String, tag:String)=getElementsByTagNameNS(ns,tag).item(0)?.textContent?.trim().orEmpty()
     val entries=root.getElementsByTagNameNS(atom,"entry")
+    val category=officialChannels.firstOrNull{it.channelId==expectedChannel}?.title ?: "YouTube"
     val rows=mutableListOf<Video>()
     for(i in 0 until minOf(entries.length,100)){
         val e=entries.item(i) as? Element ?: continue
@@ -52,7 +62,7 @@ fun parseYoutubeAtom(xml: String, expectedChannel: String): List<Video> {
         val image=(e.getElementsByTagNameNS(media,"thumbnail").item(0) as? Element)?.getAttribute("url").orEmpty().takeIf {
             httpsUrl(it) && runCatching{URI(it).host=="i.ytimg.com"}.getOrDefault(false)
         }.orEmpty()
-        rows+=Video(videoId(url),title,url,image,"Мосфильм · YouTube",mime=YOUTUBE_PAGE)
+        rows+=Video(videoId(url),title,url,image,category+" · YouTube",mime=YOUTUBE_PAGE)
     }
     require(rows.isNotEmpty()){"В официальной ленте нет доступных записей"}
     return mergeVideos(rows)

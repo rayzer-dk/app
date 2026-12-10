@@ -39,7 +39,7 @@ jobs:
             GlavTV_Next/app/build/test-results/
       - uses: actions/upload-artifact@v4
         with:
-          name: GlavTV-Next-0.2.1-debug
+          name: GlavTV-Next-0.2.2-debug
           path: GlavTV_Next/app/build/outputs/apk/debug/*.apk
   playback:
     needs: build
@@ -78,7 +78,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: GlavTV-Next-playback-results-0.2.1
+          name: GlavTV-Next-playback-results-0.2.2
           path: |
             GlavTV_Next/app/build/reports/androidTests/
             GlavTV_Next/app/build/outputs/androidTest-results/
@@ -127,7 +127,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: GlavTV-Next-TV-results-0.2.1
+          name: GlavTV-Next-TV-results-0.2.2
           path: |
             GlavTV_Next/app/build/reports/androidTests/
             GlavTV_Next/app/build/outputs/androidTest-results/
@@ -136,22 +136,23 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Fetch and validate official Mosfilm YouTube Atom feed
+      - name: Fetch and validate official YouTube Atom feeds
         run: |
           python3 - <<'PY'
           import urllib.request, xml.etree.ElementTree as ET, re
-          channel="UCEK3tT7DcfWGWJpNEDBdWog"
-          url="https://www.youtube.com/feeds/videos.xml?channel_id="+channel
-          with urllib.request.urlopen(url,timeout=25) as response:
-              from urllib.parse import urlparse
-              assert urlparse(response.geturl()).hostname=="www.youtube.com"
-              data=response.read(8*1024*1024+1)
-              assert len(data)<=8*1024*1024
-          assert not re.search(br"<!\s*(DOCTYPE|ENTITY)", data, re.I)
-          root=ET.fromstring(data)
-          ns={"atom":"http://www.w3.org/2005/Atom","yt":"http://www.youtube.com/xml/schemas/2015"}
-          assert root.tag=="{http://www.w3.org/2005/Atom}feed"
-          entries=[e for e in root.findall("atom:entry",ns) if e.findtext("yt:channelId",namespaces=ns)==channel and re.fullmatch(r"[A-Za-z0-9_-]{11}",e.findtext("yt:videoId",default="",namespaces=ns)) and e.findtext("atom:title",namespaces=ns)]
-          assert entries,"No entries in official feed"
-          print("OFFICIAL_CATALOG_OK:",len(entries),"real entries; native playback not verified")
+          channels=["UCEK3tT7DcfWGWJpNEDBdWog","UCfDRjvQuyBA3YT0aXQ0DtLw","UCMCki87naJE-NFYB0Ex5L4g"]
+          for channel in channels:
+              url="https://www.youtube.com/feeds/videos.xml?channel_id="+channel
+              with urllib.request.urlopen(url,timeout=25) as response:
+                  from urllib.parse import urlparse
+                  assert urlparse(response.geturl()).hostname=="www.youtube.com"
+                  data=response.read(8*1024*1024+1)
+                  assert len(data)<=8*1024*1024
+              assert not re.search(br"<!\s*(DOCTYPE|ENTITY)", data, re.I)
+              root=ET.fromstring(data)
+              ns={"atom":"http://www.w3.org/2005/Atom","yt":"http://www.youtube.com/xml/schemas/2015"}
+              assert root.tag=="{http://www.w3.org/2005/Atom}feed"
+              entries=[e for e in root.findall("atom:entry",ns) if e.findtext("yt:channelId",namespaces=ns)==channel and re.fullmatch(r"[A-Za-z0-9_-]{11}",e.findtext("yt:videoId",default="",namespaces=ns)) and e.findtext("atom:title",namespaces=ns)]
+              assert entries,"No entries in official feed"
+              print("OFFICIAL_CATALOG_OK:",len(entries),"real entries; native playback not verified")
           PY

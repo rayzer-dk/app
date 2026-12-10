@@ -63,7 +63,7 @@ private suspend fun loadFeedRaw(feed: Feed, context: Context): List<Video> = wit
     }
     if (feed.type == "Видео") { require(playableUrl(feed.url)); return@withContext listOf(Video(videoId(feed.url), feed.name, feed.url)) }
     require(httpsUrl(feed.url)) { "Требуется HTTPS" }
-    if(feed.type==YOUTUBE_ATOM) require(builtinFeeds.any { it.id==feed.id }) { "Неизвестная официальная лента" }
+    val official = if(feed.type==YOUTUBE_ATOM) requireNotNull(officialChannelFor(feed)) { "Неизвестная официальная лента" } else null
     var current = feed.url
     repeat(5) {
         val conn = URL(current).openConnection() as HttpsURLConnection
@@ -79,7 +79,7 @@ private suspend fun loadFeedRaw(feed: Feed, context: Context): List<Video> = wit
                 val bytes = conn.inputStream.use { input -> val out = java.io.ByteArrayOutputStream(); val buf = ByteArray(8192); while (true) { val n = input.read(buf); if (n < 0) break; check(out.size()+n <= 8*1024*1024) { "Каталог больше 8 МБ" }; out.write(buf,0,n) }; out.toByteArray() }
                 val body = bytes.toString(Charsets.UTF_8)
                 return@withContext when (feed.type) {
-                    YOUTUBE_ATOM -> parseYoutubeAtom(body,MOSFILM_CHANNEL)
+                    YOUTUBE_ATOM -> parseYoutubeAtom(body,requireNotNull(official).channelId)
                     "JSON" -> parseJson(body)
                     "GlavTV XML" -> parseGlavXml(body)
                     else -> parseM3u(body, current)

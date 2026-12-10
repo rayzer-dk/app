@@ -72,5 +72,12 @@ fun sampleVideos(): List<Video> = publicSamples.map {
     Video(videoId(it.url), it.name, it.url, category="Тестовые видео", description="Открытый тестовый поток; не оригинальный каталог GlavTV", mime=it.mime)
 }
 
-fun visibleSources(showRestricted: Boolean): List<SourceDescriptor> = originalSources.filter { showRestricted || !it.ageRestricted }
+// Additional services identified in GlavTV 6.5.76; original inventory is retained unchanged.
+val additionalSources = listOf(
+    SourceDescriptor("kinogo","KinoGo","Модуль найден в 6.5.76; подключение не подтверждено"),
+    SourceDescriptor("chto_gde_kogda","Что? Где? Когда?","Официальная лента YouTube; доступ проверяется при загрузке"),
+    SourceDescriptor("peredelka","Переделка","Официальная лента YouTube; доступ проверяется при загрузке"),
+    SourceDescriptor("svoyaigra","Своя игра","Модуль найден в 6.5.76; подключение не подтверждено")
+)
+fun visibleSources(showRestricted: Boolean): List<SourceDescriptor> = (originalSources+additionalSources).distinctBy{it.id}.filter { showRestricted || !it.ageRestricted }
 fun canAttachCatalog(source: SourceDescriptor): Boolean = !source.ageRestricted && source.id !in setOf("epg","fav","globalsearch","playlists","akado","radiopotok","themoviedb","kpapiunofficial")

@@ -225,8 +225,8 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
                                     val linked = remember(feeds) { feeds.groupBy { it.sourceId } }
                                     LazyColumn(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(10.dp)) {
                                         item {
-                                            Text("Оригинальные сервисы: ${sources.size} из 53",style=MaterialTheme.typography.titleLarge)
-                                            Text("Официальная лента Мосфильма подключается автоматически. Остальным сервисам нужны рабочие интерфейсы. Подключённые каталоги обновляются при запуске.",style=MaterialTheme.typography.bodySmall)
+                                            Text("Сервисы: ${sources.size} из ${originalServiceCount+additionalSources.size}",style=MaterialTheme.typography.titleLarge)
+                                            Text("Официальные видеоленты подключаются автоматически. Остальным сервисам нужны рабочие интерфейсы. Подключённые каталоги обновляются при запуске.",style=MaterialTheme.typography.bodySmall)
                                             Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                                                 Button(onClick={selectedSource=null;adding=true},enabled=!busy,modifier=Modifier.weight(1f)){Text("Добавить")}
                                                 OutlinedButton(onClick={importCatalog.launch(arrayOf("*/*"))},enabled=!busy,modifier=Modifier.weight(1f)){Text("Импорт файла")}
@@ -251,8 +251,10 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
                                                     Text(source.title,style=MaterialTheme.typography.titleMedium)
                                                     Text(if(connections.isEmpty()) source.status else "Настроено каталогов: ${connections.size}",style=MaterialTheme.typography.bodySmall)
                                                 }
-                                                if(source.id=="mosfilm" && connections.isEmpty()) TextButton(onClick={val next=(feeds+builtinFeeds).distinctBy{it.id};feeds=next;store.feeds(next);refresh(next)},enabled=!busy){Text("Подключить")} else if(canAttachCatalog(source) && source.id!="mosfilm") TextButton(onClick={selectedSource=source;adding=true},enabled=!busy){Text("Подключить")}
-                                                if(source.id=="mosfilm") IconButton(onClick={try{context.startActivity(Intent(Intent.ACTION_VIEW,android.net.Uri.parse("https://www.youtube.com/channel/"+MOSFILM_CHANNEL)))}catch(_:android.content.ActivityNotFoundException){notice="Нет приложения для просмотра YouTube"}}){Icon(painterResource(R.drawable.p_play),contentDescription="Официальный канал Мосфильма")}
+                                                val builtin=builtinFeeds.firstOrNull{it.sourceId==source.id}
+                                                if(builtin!=null && connections.isEmpty()) TextButton(onClick={val next=(feeds+builtin).distinctBy{it.id};feeds=next;store.feeds(next);refresh(next)},enabled=!busy){Text("Подключить")} else if(canAttachCatalog(source) && builtin==null) TextButton(onClick={selectedSource=source;adding=true},enabled=!busy){Text("Подключить")}
+                                                val channel=officialChannels.firstOrNull{it.sourceId==source.id}
+                                                if(channel!=null) IconButton(onClick={try{context.startActivity(Intent(Intent.ACTION_VIEW,android.net.Uri.parse("https://www.youtube.com/channel/"+channel.channelId)))}catch(_:android.content.ActivityNotFoundException){notice="Нет приложения для просмотра YouTube"}}){Icon(painterResource(R.drawable.p_play),contentDescription="Официальный канал "+channel.title)}
                                             }}
                                         }
                                     }
@@ -278,7 +280,7 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
                                     Text("Оформление",style=MaterialTheme.typography.titleLarge)
                                     Options(listOf("Системная","Тёмная","Светлая"),theme){theme=it;store.set("theme",it)}
                                     OutlinedButton(onClick={history=emptySet();store.ids("history",history)}){Text("Очистить историю")}
-                                    Text("Версия 0.2.1 • Media3 / Compose")
+                                    Text("Версия 0.2.2 • Media3 / Compose")
                                 }
                                 else -> {
                                     OutlinedTextField(query,{query=it},modifier=Modifier.fillMaxWidth(),label={Text("Поиск по названию")},singleLine=true,trailingIcon={if(query.isNotEmpty())TextButton(onClick={query=""}){Text("Сброс")}})
