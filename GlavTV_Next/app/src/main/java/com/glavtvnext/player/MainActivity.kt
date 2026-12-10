@@ -80,6 +80,7 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
     var category by remember { mutableStateOf("Все") }
     var playing by remember { mutableStateOf<Video?>(null) }
     var busy by remember { mutableStateOf(false) }
+    var autoRefresh by remember { mutableStateOf(store.get("autoRefresh", "true") == "true") }
     var notice by remember { mutableStateOf("") }
     var adding by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -97,6 +98,7 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
             finally { busy = false }
         }
     }
+    LaunchedEffect(Unit) { if (autoRefresh && feeds.isNotEmpty()) refresh() }
     fun toggle(id: String) { favorites = if (id in favorites) favorites-id else favorites+id; store.ids("favorites", favorites) }
     fun play(video: Video) { history = history+video.id; store.ids("history",history); playing = video }
     val context = LocalContext.current
@@ -143,10 +145,16 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
                                     Text("Качество видео",style=MaterialTheme.typography.titleLarge)
                                     Options(listOf("Авто","480p","720p","1080p"),quality){quality=it;store.set("quality",it)}
                                     Text("Если дорожки выбранного разрешения нет, используется лучшее доступное качество не выше выбранного; если ниже нет — минимальное доступное; в плеере отображается фактическое разрешение.")
+                                    Text("Обновление каталогов",style=MaterialTheme.typography.titleLarge)
+                                    Row(Modifier.fillMaxWidth(), verticalAlignment=Alignment.CenterVertically) {
+                                        Text("Обновлять при запуске", Modifier.weight(1f))
+                                        Switch(checked=autoRefresh,onCheckedChange={ autoRefresh=it; store.set("autoRefresh",it.toString()) })
+                                    }
+                                    Text("Каталоги обновляются по HTTPS. При ошибке остаётся предыдущий кеш.")
                                     Text("Оформление",style=MaterialTheme.typography.titleLarge)
                                     Options(listOf("Системная","Тёмная","Светлая"),theme){theme=it;store.set("theme",it)}
                                     OutlinedButton(onClick={history=emptySet();store.ids("history",history)}){Text("Очистить историю")}
-                                    Text("Версия 0.1.1 • Media3 / Compose")
+                                    Text("Версия 0.1.2 • Media3 / Compose")
                                 }
                                 else -> {
                                     OutlinedTextField(query,{query=it},modifier=Modifier.fillMaxWidth(),label={Text("Поиск по названию")},singleLine=true,trailingIcon={if(query.isNotEmpty())TextButton(onClick={query=""}){Text("Сброс")}})
