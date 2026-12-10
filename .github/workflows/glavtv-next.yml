@@ -39,7 +39,7 @@ jobs:
             GlavTV_Next/app/build/test-results/
       - uses: actions/upload-artifact@v4
         with:
-          name: GlavTV-Next-0.2.2-debug
+          name: GlavTV-Next-0.2.3-debug
           path: GlavTV_Next/app/build/outputs/apk/debug/*.apk
   playback:
     needs: build
@@ -78,7 +78,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: GlavTV-Next-playback-results-0.2.2
+          name: GlavTV-Next-playback-results-0.2.3
           path: |
             GlavTV_Next/app/build/reports/androidTests/
             GlavTV_Next/app/build/outputs/androidTest-results/
@@ -127,7 +127,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: GlavTV-Next-TV-results-0.2.2
+          name: GlavTV-Next-TV-results-0.2.3
           path: |
             GlavTV_Next/app/build/reports/androidTests/
             GlavTV_Next/app/build/outputs/androidTest-results/
@@ -155,4 +155,21 @@ jobs:
               entries=[e for e in root.findall("atom:entry",ns) if e.findtext("yt:channelId",namespaces=ns)==channel and re.fullmatch(r"[A-Za-z0-9_-]{11}",e.findtext("yt:videoId",default="",namespaces=ns)) and e.findtext("atom:title",namespaces=ns)]
               assert entries,"No entries in official feed"
               print("OFFICIAL_CATALOG_OK:",len(entries),"real entries; native playback not verified")
+          PY
+  first-channel-catalog:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check public First Channel catalog schema
+        run: |
+          python3 - <<'PY'
+          import urllib.request,json,urllib.parse
+          url="https://api.1tv.ru/www/v1/collection/147?types=&page=1&per_page=10"
+          with urllib.request.urlopen(url,timeout=25) as response:
+              host=urllib.parse.urlparse(response.geturl()).hostname or ""
+              assert host=="1tv.ru" or host.endswith(".1tv.ru")
+              data=json.loads(response.read(8*1024*1024+1))
+          rows=[x for x in data["data"] if isinstance(x,dict) and x.get("title") and "/shows/chto-gde-kogda/" in x.get("href","")]
+          assert rows,"No matching public episodes"
+          print("FIRST_CHANNEL_CATALOG_OK:",len(rows),"entries; playback not verified")
           PY

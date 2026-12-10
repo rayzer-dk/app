@@ -174,6 +174,19 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
     fun toggle(id: String) { favorites = if (id in favorites) favorites-id else favorites+id; store.ids("favorites", favorites) }
     fun play(video: Video) {
         if (video.ageRestricted && !showRestricted) return
+        if(video.mime==FIRST_CHANNEL_PAGE){
+            if(busy)return
+            busy=true;notice="Загрузка видеопотока Первого канала…"
+            scope.launch {
+                try{
+                    val resolved=resolveFirstChannel(video)
+                    history=history+video.id;store.ids("history",history);notice="";playing=resolved
+                }catch(e:CancellationException){throw e}
+                catch(_:Exception){notice="Открытый видеопоток недоступен. Ограничения сервиса сохранены."}
+                finally{busy=false}
+            }
+            return
+        }
         if(video.mime==YOUTUBE_PAGE){
             if(!youtubeWatchUrl(video.url)){notice="Некорректная ссылка YouTube";return}
             try {
@@ -252,7 +265,7 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
                                                     Text(if(connections.isEmpty()) source.status else "Настроено каталогов: ${connections.size}",style=MaterialTheme.typography.bodySmall)
                                                 }
                                                 val builtin=builtinFeeds.firstOrNull{it.sourceId==source.id}
-                                                if(builtin!=null && connections.isEmpty()) TextButton(onClick={val next=(feeds+builtin).distinctBy{it.id};feeds=next;store.feeds(next);refresh(next)},enabled=!busy){Text("Подключить")} else if(canAttachCatalog(source) && builtin==null) TextButton(onClick={selectedSource=source;adding=true},enabled=!busy){Text("Подключить")}
+                                                if(builtin!=null && connections.isEmpty()) TextButton(onClick={val next=(feeds+builtinFeeds.filter{it.sourceId==source.id}).distinctBy{it.id};feeds=next;store.feeds(next);refresh(next)},enabled=!busy){Text("Подключить")} else if(canAttachCatalog(source) && builtin==null) TextButton(onClick={selectedSource=source;adding=true},enabled=!busy){Text("Подключить")}
                                                 val channel=officialChannels.firstOrNull{it.sourceId==source.id}
                                                 if(channel!=null) IconButton(onClick={try{context.startActivity(Intent(Intent.ACTION_VIEW,android.net.Uri.parse("https://www.youtube.com/channel/"+channel.channelId)))}catch(_:android.content.ActivityNotFoundException){notice="Нет приложения для просмотра YouTube"}}){Icon(painterResource(R.drawable.p_play),contentDescription="Официальный канал "+channel.title)}
                                             }}
@@ -280,7 +293,7 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
                                     Text("Оформление",style=MaterialTheme.typography.titleLarge)
                                     Options(listOf("Системная","Тёмная","Светлая"),theme){theme=it;store.set("theme",it)}
                                     OutlinedButton(onClick={history=emptySet();store.ids("history",history)}){Text("Очистить историю")}
-                                    Text("Версия 0.2.2 • Media3 / Compose")
+                                    Text("Версия 0.2.3 • Media3 / Compose")
                                 }
                                 else -> {
                                     OutlinedTextField(query,{query=it},modifier=Modifier.fillMaxWidth(),label={Text("Поиск по названию")},singleLine=true,trailingIcon={if(query.isNotEmpty())TextButton(onClick={query=""}){Text("Сброс")}})

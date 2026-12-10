@@ -17,7 +17,7 @@ val officialChannels = listOf(
 )
 val builtinFeeds = officialChannels.map { channel -> Feed(channel.title+" · YouTube",
     "https://www.youtube.com/feeds/videos.xml?channel_id="+channel.channelId,
-    YOUTUBE_ATOM, sourceId=channel.sourceId) }
+    YOUTUBE_ATOM, sourceId=channel.sourceId) } + firstChannelFeed
 fun officialChannelFor(feed: Feed): OfficialChannel? =
     officialChannels.firstOrNull { it.sourceId==feed.sourceId &&
         feed.url=="https://www.youtube.com/feeds/videos.xml?channel_id="+it.channelId }
