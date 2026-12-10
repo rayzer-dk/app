@@ -283,8 +283,8 @@ Rnnyp58XRStJ
         if(source==Radio.Source)return await Radio.Catalog(query,page,ct,country,language,genre);
         if(source=="Audius"){
             var route=query.Length==0?"tracks/trending?time=week":"tracks/search?query="+Uri.EscapeDataString(query[..Math.Min(query.Length,120)]);
-            var url=new Uri("https://api.audius.co/v1/"+route+"&limit=50&offset="+((page-1)*50)+"&app_name=Sonora");
-            var (json,_)=await GetText(source,url,ct).ConfigureAwait(false);
+            var audiusUrl=new Uri("https://api.audius.co/v1/"+route+"&limit=50&offset="+((page-1)*50)+"&app_name=Sonora");
+            var (json,_)=await GetText(source,audiusUrl,ct).ConfigureAwait(false);
             return ParseAudius(json);
         }
         if(source.StartsWith("Easy Apps",StringComparison.Ordinal))
