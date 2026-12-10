@@ -105,6 +105,22 @@ class MainActivity : ComponentActivity() {
         val p = engine ?: return
         if (p.duration > 0) prefs.edit().putLong("position:" + uri.toString(), if (p.playbackState == Player.STATE_ENDED) 0 else p.currentPosition).apply()
     }
+    private fun switchEngine() {
+        val uri = source ?: return
+        val p = engine ?: return
+        if (!CompatibilityEngine.available || pip || isFinishing) return
+        val position = p.currentPosition.coerceAtLeast(0L)
+        val text = subtitle
+        val title = displayName
+        savePosition()
+        p.stop(); p.clearMediaItems()
+        source = null; subtitle = null; error = null
+        window.attributes = window.attributes.apply { screenBrightness = -1f }
+        runCatching { CompatibilityEngine.open(this, uri, text, title, position) }.onFailure {
+            load(uri, text)
+            error = "Не удалось открыть резервный движок"
+        }
+    }
     private fun load(uri: Uri, text: Uri? = null, keepPosition: Boolean = false) {
         val p = engine ?: return
         val position = if (keepPosition) p.currentPosition else { savePosition(); prefs.getLong("position:" + uri.toString(), 0) }
@@ -129,7 +145,15 @@ class MainActivity : ComponentActivity() {
             setAudioAttributes(AudioAttributes.DEFAULT, true)
             setHandleAudioBecomingNoisy(true)
             addListener(object : Player.Listener {
-                override fun onPlayerError(e: PlaybackException) { error = e.localizedMessage ?: "Ошибка воспроизведения" }
+                override fun onPlayerError(e: PlaybackException) {
+                    error = "Ошибка воспроизведения: " + e.errorCodeName
+                    val failed = source
+                    if (CompatibilityEngine.available && prefs.getBoolean("autoCompat", true) && e.errorCode in setOf(
+                            PlaybackException.ERROR_CODE_DECODER_INIT_FAILED, PlaybackException.ERROR_CODE_DECODING_FAILED,
+                            PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED, PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED)) {
+                        window.decorView.post { if (failed != null && source == failed && !isFinishing && !pip) switchEngine() }
+                    }
+                }
             })
         }
         themeMode = prefs.getString("theme", "system") ?: "system"
@@ -194,6 +218,7 @@ class MainActivity : ComponentActivity() {
         var resize by remember { mutableIntStateOf(AspectRatioFrameLayout.RESIZE_MODE_FIT) }
         var moreMenu by remember { mutableStateOf(false) }
         var qualityMenu by remember { mutableStateOf(false) }
+        var autoCompat by remember { mutableStateOf(prefs.getBoolean("autoCompat", true)) }
         var mediaInfo by remember { mutableStateOf(false) }
         var folderFiles by remember { mutableStateOf<List<FolderEntry>>(emptyList()) }
         var folderLoading by remember { mutableStateOf(false) }
@@ -306,7 +331,7 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                         }
-                        item { Text("0.1.2 · Media3", style = MaterialTheme.typography.labelMedium) }
+                        item { Text("0.1.3 · " + if (CompatibilityEngine.available) "Compat" else "Lite", style = MaterialTheme.typography.labelMedium) }
                     }
                 } else {
                     Box(Modifier.weight(1f).fillMaxWidth().background(Color.Black)) {
@@ -379,6 +404,7 @@ class MainActivity : ComponentActivity() {
                                         DropdownMenuItem(text = { Text("Заблокировать") }, onClick = { locked = true; controls = false; moreMenu = false })
                                         DropdownMenuItem(text = { Text("Масштаб: вписать") }, onClick = { resize = AspectRatioFrameLayout.RESIZE_MODE_FIT; moreMenu = false })
                                         DropdownMenuItem(text = { Text("Масштаб: заполнить") }, onClick = { resize = AspectRatioFrameLayout.RESIZE_MODE_ZOOM; moreMenu = false })
+                                        if (CompatibilityEngine.available) DropdownMenuItem(text = { Text("Открыть в LibVLC") }, onClick = { moreMenu = false; switchEngine() })
                                         DropdownMenuItem(text = { Text("Информация о файле") }, onClick = { moreMenu = false; mediaInfo = true })
                                         if (pipAvailable) DropdownMenuItem(text = { Text("Картинка в картинке") }, onClick = { moreMenu = false; startPip() })
                                         DropdownMenuItem(text = { Text("Качество видео") }, onClick = { moreMenu = false; qualityMenu = true })
@@ -426,6 +452,10 @@ class MainActivity : ComponentActivity() {
                 Row(verticalAlignment = Alignment.CenterVertically) { Text("Управление жестами", Modifier.weight(1f)); Switch(gestures, { gestures = it; prefs.edit().putBoolean("gestures", it).apply() }) }
                 Text("Шаг перемотки: $seekSeconds с")
                 Row { listOf(5, 10, 15, 30).forEach { value -> TextButton(onClick = { seekSeconds = value; prefs.edit().putInt("seekSeconds", value).apply() }) { Text("$value") } } }
+                if (CompatibilityEngine.available) Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("LibVLC при ошибке декодирования", Modifier.weight(1f))
+                    Switch(autoCompat, { autoCompat = it; prefs.edit().putBoolean("autoCompat", it).apply() })
+                }
                 HorizontalDivider()
                 Row(verticalAlignment = Alignment.CenterVertically) { Text("Автопоиск субтитров в папке", Modifier.weight(1f)); Switch(autoSidecar, { autoSidecar = it; prefs.edit().putBoolean("autoSidecar", it).apply() }) }
                 Row(verticalAlignment = Alignment.CenterVertically) { Text("Сохранять стили ASS/SSA", Modifier.weight(1f)); Switch(embeddedStyles, { embeddedStyles = it; prefs.edit().putBoolean("embeddedStyles", it).apply() }) }

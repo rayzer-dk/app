@@ -10,8 +10,17 @@ android {
         applicationId = "dk.rayzer.nexplay"
         minSdk = 29
         targetSdk = 36
-        versionCode = 3
-        versionName = "0.1.2"
+        versionCode = 4
+        versionName = "0.1.3"
+    }
+    flavorDimensions += "engine"
+    productFlavors {
+        create("lite") { dimension = "engine" }
+        create("compat") {
+            dimension = "engine"
+            applicationIdSuffix = ".compat"
+            ndk { abiFilters += "arm64-v8a" }
+        }
     }
     buildFeatures { compose = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
@@ -30,5 +39,6 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer-dash:$media3")
     implementation("androidx.media3:media3-exoplayer-rtsp:$media3")
     implementation("androidx.media3:media3-ui:$media3")
+    "compatImplementation"("org.videolan.android:libvlc-all:3.7.5")
     testImplementation("junit:junit:4.13.2")
 }
