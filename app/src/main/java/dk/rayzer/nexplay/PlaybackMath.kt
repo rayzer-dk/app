@@ -35,3 +35,7 @@ internal fun networkEngine(scheme: String?, hasHost: Boolean, hasCredentials: Bo
     }
 
 internal fun seekSide(x: Float, width: Float): Int = if (width <= 0f) 0 else if (x < width * .35f) -1 else if (x > width * .65f) 1 else 0
+
+internal val holdSpeedOptions = listOf(1.5f, 2f, 3f, 5f)
+internal fun validHoldSpeed(value: Float): Float = if(value in holdSpeedOptions) value else 2f
+internal fun speedLabel(value: Float): String = if(value == value.toInt().toFloat()) value.toInt().toString()+"×" else value.toString().replace('.', ',')+"×"

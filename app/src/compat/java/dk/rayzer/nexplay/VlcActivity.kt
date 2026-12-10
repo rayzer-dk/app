@@ -49,6 +49,20 @@ class VlcActivity : ComponentActivity() {
     private var bound = false
     private var attached = false
     private var videoLayout: VLCVideoLayout? = null
+    private var holdPlayback: MediaPlayer? = null
+    private var holdOriginalRate=1f
+    private var holdWasPlaying=false
+    private fun beginHold(p:MediaPlayer,rate:Float):Boolean {
+        if(holdPlayback!=null || failure!=null)return false
+        holdPlayback=p;holdOriginalRate=p.rate;holdWasPlaying=playing
+        return runCatching {p.rate=validHoldSpeed(rate);if(!holdWasPlaying)service?.play();true}.getOrElse {endHold();false}
+    }
+    private fun endHold() {
+        val p=holdPlayback ?: return
+        val rate=holdOriginalRate;val resume=holdWasPlaying
+        holdPlayback=null
+        runCatching {p.rate=rate;if(!resume&&player===p)service?.pause()}
+    }
     private var initialPosition = 0L
     private val audio by lazy { getSystemService(Context.AUDIO_SERVICE) as AudioManager }
     private val connection = object : android.content.ServiceConnection {
@@ -108,12 +122,14 @@ class VlcActivity : ComponentActivity() {
         service?.setVisible(true); attachVideo()
     }
     override fun onStop() {
+        endHold()
         uiVisible = false; window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         service?.setVisible(false,isInPictureInPictureMode)
         if(!isInPictureInPictureMode) detachVideo()
         super.onStop()
     }
     override fun onDestroy() {
+        endHold()
         detachVideo(); videoLayout = null
         if (isFinishing) service?.closePlayback()
         if (bound) { unbindService(connection); bound = false }
@@ -172,7 +188,10 @@ class VlcActivity : ComponentActivity() {
         var pipEnabled by remember { mutableStateOf(prefs.getBoolean("pipEnabled",false)) }
         LaunchedEffect(orientation,tv,pip) {if(!tv&&!pip)applyOrientation(this@VlcActivity,orientation)}
         var locked by remember { mutableStateOf(false) }
-        var holdSide by remember { mutableIntStateOf(0) }
+        var holding by remember { mutableStateOf(false) }
+        var holdSpeed by remember { mutableFloatStateOf(validHoldSpeed(prefs.getFloat("holdSpeed",2f))) }
+        LaunchedEffect(uiVisible,pip,p) {if(!uiVisible||pip||p==null){endHold();holding=false}}
+        DisposableEffect(p) {onDispose{endHold()}}
         LaunchedEffect(fullscreen,uiVisible,pip) {if(uiVisible)setImmersive(this@VlcActivity,fullscreen&&!pip)}
         LaunchedEffect(p,videoMode,uiVisible,playing,pip) {
             if(p!=null&&uiVisible) p.setVideoScale(when(if(pip)"fit" else videoMode) {
@@ -206,10 +225,10 @@ class VlcActivity : ComponentActivity() {
             }
         }
         LaunchedEffect(status) { if (status.isNotEmpty()) { delay(1200); status = "" } }
-        LaunchedEffect(controlsEpoch,playing,controls,uiVisible,pip,tv,locked,drag,menu,tracks,eqDialog,aspectDialog,holdSide,orientationDialog,decoderDialog) {
-            if(playing&&controls&&uiVisible&&!pip&&!tv&&!locked&&!drag&&!menu&&tracks==0&&!eqDialog&&!aspectDialog&&!orientationDialog&&!decoderDialog&&holdSide==0){delay(3000);controls=false}
+        LaunchedEffect(controlsEpoch,playing,controls,uiVisible,pip,tv,locked,drag,menu,tracks,eqDialog,aspectDialog,holding,orientationDialog,decoderDialog) {
+            if(playing&&controls&&uiVisible&&!pip&&!tv&&!locked&&!drag&&!menu&&tracks==0&&!eqDialog&&!aspectDialog&&!orientationDialog&&!decoderDialog&&!holding){delay(3000);controls=false}
         }
-        LaunchedEffect(pip) { if (pip) { tracks = 0; menu = false; eqDialog = false; aspectDialog=false;orientationDialog=false;decoderDialog=false;holdSide=0;controls = false } else {controls = true;controlsEpoch++} }
+        LaunchedEffect(pip) { if (pip) { tracks = 0; menu = false; eqDialog = false; aspectDialog=false;orientationDialog=false;decoderDialog=false;holding=false;endHold();controls = false } else {controls = true;controlsEpoch++} }
         androidx.activity.compose.BackHandler(locked){locked=false;controls=true;controlsEpoch++}
         Surface(color = Color.Black, modifier = Modifier.fillMaxSize()) {
             Box(if (pip || fullscreen) Modifier.fillMaxSize() else Modifier.fillMaxSize().systemBarsPadding()) {
@@ -220,9 +239,9 @@ class VlcActivity : ComponentActivity() {
                         if(videoLayout===it){detachVideo();videoLayout=null}
                     }) }
                     if (!pip && !tv && !locked) Box(Modifier.fillMaxSize()
-                        .playerTaps(gestures,seekable,onTap={controls=!controls;controlsEpoch++},
+                        .playerTaps(gestures,true,onTap={controls=!controls;controlsEpoch++},
                             onDouble={side->if(side==0)toggle()else seek(side*step)},
-                            onHold={side->holdSide=side;seek(side*step)},onHoldEnd={holdSide=0;controlsEpoch++})
+                            onHold={if(beginHold(p,holdSpeed)){holding=true;controls=false;status=""}},onHoldEnd={if(holding){endHold();holding=false;controlsEpoch++}})
                         .pointerInput(p, gestures) {
                             if (!gestures) return@pointerInput
                             var x = 0f; var y = 0f; var mode = 0; var left = false
@@ -246,26 +265,23 @@ class VlcActivity : ComponentActivity() {
                 failure?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.align(Alignment.Center).padding(20.dp)) }
                 if (!pip && status.isNotEmpty()) Text(status, color = Color.White, modifier = Modifier.align(Alignment.Center).background(Color(0xCC182238)).padding(16.dp))
                 if(!pip && locked) GlassButton(Glyph.UNLOCK,"Разблокировать",{locked=false;controls=true;controlsEpoch++},modifier=Modifier.align(Alignment.TopEnd).padding(12.dp))
-                if(!pip && holdSide!=0) GlassButton(if(holdSide<0)Glyph.REWIND else Glyph.FORWARD,"Перемотка",{},enabled=false,selected=true,
-                    modifier=Modifier.align(if(holdSide<0)Alignment.CenterStart else Alignment.CenterEnd).padding(8.dp))
-                if (!pip && !locked && holdSide==0 && (controls || tv || failure != null)) {
-                    PlayerTop(intent.getStringExtra("title") ?: "Видео",{finish()},{menu=true;controlsEpoch++},Modifier.align(Alignment.TopCenter).padding(10.dp).fillMaxWidth(),tv,onSettings={menu=true;controlsEpoch++})
+                if(!pip && holding) HoldSpeedIndicator(holdSpeed,Modifier.align(Alignment.TopCenter).padding(top=24.dp))
+                if (!pip && !locked && !holding && (controls || tv || failure != null)) {
+                    PlayerTop(intent.getStringExtra("title") ?: "Видео",{finish()},{menu=true;controlsEpoch++},Modifier.align(Alignment.TopCenter).padding(6.dp).fillMaxWidth(),tv,onSettings={menu=true;controlsEpoch++})
                     if(p!=null&&failure==null) {
                         if(!drag&&status.isEmpty()) PlayerCenter(playing,(step/1000).toInt(),seekable,::seek,::toggle,Modifier.align(Alignment.Center),tv,Modifier.focusRequester(playbackFocus))
-                        Column(Modifier.align(Alignment.BottomCenter).padding(10.dp).widthIn(max=760.dp).fillMaxWidth().glassPanel().padding(horizontal=12.dp,vertical=6.dp)) {
+                        Column(Modifier.align(Alignment.BottomCenter).padding(6.dp).widthIn(max=680.dp).fillMaxWidth().glassPanel().padding(horizontal=8.dp,vertical=2.dp)) {
                             NexSlider(if(length>0)position.toFloat()/length else 0f,{drag=true;position=(it*length).toLong()},
-                                {if(seekable)p.setTime(position);drag=false;controlsEpoch++},seekable,Modifier.fillMaxWidth())
-                            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text(clock(position),color=Color.White);Text(clock(length),color=Color.White)}
+                                {if(seekable)p.setTime(position);drag=false;controlsEpoch++},seekable,Modifier.fillMaxWidth(),compact=true)
+                            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text(clock(position),color=Color.White,style=MaterialTheme.typography.labelSmall);Text(clock(length),color=Color.White,style=MaterialTheme.typography.labelSmall)}
                             PlayerToolRow {
-                                if(!tv)GlassButton(Glyph.LOCK,"Заблокировать",{locked=true;controls=false},diameter=42.dp)
-                                GlassButton(Glyph.SOUND,"Аудиодорожки",{tracks=1},tv=tv,diameter=42.dp)
-                                GlassButton(Glyph.CC,"Субтитры",{tracks=2},tv=tv,diameter=42.dp)
-                                GlassButton(Glyph.SPEED,"Скорость и эквалайзер",{menu=true},tv=tv,diameter=42.dp)
-                                if(!tv)GlassButton(Glyph.ROTATE,"Поворот экрана",{orientationDialog=true;controlsEpoch++},diameter=42.dp)
-                                GlassButton(Glyph.DECODER,"Декодер",{decoderDialog=true;controlsEpoch++},selected=decoder!="auto",tv=tv,diameter=42.dp)
-                                GlassButton(Glyph.ASPECT,"Масштаб видео",{aspectDialog=true},tv=tv,diameter=42.dp)
-                                GlassButton(if(fullscreen)Glyph.EXIT_FULL else Glyph.FULL,"Полноэкранный режим",{fullscreen=!fullscreen;prefs.edit().putBoolean("fullscreen",fullscreen).apply();controlsEpoch++},tv=tv,diameter=42.dp)
-                                if(!tv&&pipEnabled)GlassButton(Glyph.PIP,"Картинка в картинке",{startPip()},diameter=42.dp)
+                                GlassButton(Glyph.SOUND,"Аудиодорожки",{tracks=1},tv=tv,diameter=40.dp,bare=true)
+                                GlassButton(Glyph.CC,"Субтитры",{tracks=2},tv=tv,diameter=40.dp,bare=true)
+                                GlassButton(Glyph.SPEED,"Скорость и эквалайзер",{menu=true},tv=tv,diameter=40.dp,bare=true)
+                                if(!tv)GlassButton(Glyph.ROTATE,"Поворот экрана",{orientationDialog=true;controlsEpoch++},diameter=40.dp,bare=true)
+                                GlassButton(Glyph.DECODER,"Декодер",{decoderDialog=true;controlsEpoch++},selected=decoder!="auto",tv=tv,diameter=40.dp,bare=true)
+                                GlassButton(Glyph.ASPECT,"Масштаб видео",{aspectDialog=true},tv=tv,diameter=40.dp,bare=true)
+                                GlassButton(if(fullscreen)Glyph.EXIT_FULL else Glyph.FULL,"Полноэкранный режим",{fullscreen=!fullscreen;prefs.edit().putBoolean("fullscreen",fullscreen).apply();controlsEpoch++},tv=tv,diameter=40.dp,bare=true)
                             }
                         }
                     }
@@ -274,7 +290,7 @@ class VlcActivity : ComponentActivity() {
         }
         if(orientationDialog) PlayerChoiceDialog("Ориентация экрана",orientation,orientationChoices,{orientation=it;prefs.edit().putString("playerOrientation",it).apply()},{orientationDialog=false;controlsEpoch++})
         if(decoderDialog) PlayerChoiceDialog("Декодер LibVLC",decoder,vlcDecoderChoices,{mode->
-            if(mode!=decoder){detachVideo();videoLayout=null;decoder=mode;playback?.changeDecoder(mode)}
+            if(mode!=decoder){endHold();holding=false;detachVideo();videoLayout=null;decoder=mode;playback?.changeDecoder(mode)}
         },{decoderDialog=false;controlsEpoch++},description="HW+ использует прямой вывод аппаратного декодера. HW отключает прямой вывод. SW отключает аппаратное ускорение.")
         if(aspectDialog) VideoModeDialog(videoMode,{videoMode=it;prefs.edit().putString("videoMode",it).apply()},{aspectDialog=false;controlsEpoch++},extended=false)
         if (p != null && tracks != 0) AlertDialog(onDismissRequest={ tracks=0 },
@@ -294,6 +310,9 @@ class VlcActivity : ComponentActivity() {
         if (eqDialog && playback != null) VlcEqualizerDialog(playback.equalizer) { eqDialog = false }
         if (p != null && menu) AlertDialog(onDismissRequest={ menu=false },title={Text("Настройки воспроизведения")},
             containerColor=Color(0xED30241D), text={ Column(Modifier.verticalScroll(rememberScrollState())) {
+                if(!tv)TextButton(onClick={menu=false;locked=true;controls=false}){Text("Заблокировать")}
+                SettingLabel(Glyph.SPEED,"Скорость при удержании",subtitle="С любой стороны экрана")
+                SettingChoices(holdSpeedOptions.map{it.toString() to speedLabel(it)},holdSpeed.toString()){value->holdSpeed=validHoldSpeed(value.toFloat());prefs.edit().putFloat("holdSpeed",holdSpeed).apply()}
                 TextButton(onClick={menu=false;aspectDialog=true}) {Text("Масштаб видео")}
                 TextButton(onClick={menu=false;decoderDialog=true}) {Text("Декодер")}
                 if(!tv) {

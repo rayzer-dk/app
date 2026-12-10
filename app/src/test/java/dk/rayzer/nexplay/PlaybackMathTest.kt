@@ -13,6 +13,9 @@ class PlaybackMathTest {
         assertFalse(shouldPollProgress(true, false, false))
         assertFalse(shouldPollProgress(true, true, true))
     }
+    @Test fun holdSpeedValidation() {
+        assertEquals(2f,validHoldSpeed(2f),0f);assertEquals(1.5f,validHoldSpeed(1.5f),0f);assertEquals(3f,validHoldSpeed(3f),0f);assertEquals(5f,validHoldSpeed(5f),0f);assertEquals(2f,validHoldSpeed(0f),0f);assertEquals(2f,validHoldSpeed(Float.NaN),0f);assertEquals("1,5×",speedLabel(1.5f));assertEquals("5×",speedLabel(5f))
+    }
     @Test fun seekZones() {
         assertEquals(-1, seekSide(10f,100f)); assertEquals(0,seekSide(50f,100f)); assertEquals(1,seekSide(90f,100f)); assertEquals(0,seekSide(0f,0f))
     }

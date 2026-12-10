@@ -21,7 +21,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -35,13 +34,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 
 internal val NexOrange = Color(0xFFFF982A)
-private val Ink = Color(0xFFFFF3E9)
-private val Glass = Color(0xCE211913)
+private val Ink = Color(0xFFF9F7F5)
+private val Glass = Color(0x98121112)
 internal fun nexColors(dark: Boolean) = if (dark) darkColorScheme(
     primary=NexOrange,onPrimary=Color(0xFF281404),primaryContainer=Color(0xFF64350D),onPrimaryContainer=Ink,
     secondary=Color(0xFFFFB978),surface=Color(0xFF201B18),surfaceContainerHigh=Color(0xFF30251E),
@@ -101,44 +97,42 @@ internal enum class Glyph { BACK,MORE,PLAY,PAUSE,REWIND,FORWARD,LOCK,UNLOCK,CC,S
 }
 
 @Composable internal fun GlassButton(glyph:Glyph, label:String, onClick:()->Unit,
-    modifier:Modifier=Modifier, big:Boolean=false, enabled:Boolean=true, selected:Boolean=false, tv:Boolean=false, diameter:Dp=if(big)72.dp else 46.dp) {
+    modifier:Modifier=Modifier, big:Boolean=false, enabled:Boolean=true, selected:Boolean=false, tv:Boolean=false, diameter:Dp=if(big)60.dp else 44.dp, bare:Boolean=false) {
     val shape=CircleShape
     Box(modifier.size(diameter).tvFocus(tv).clip(shape)
-        .background(if(big || selected) Brush.verticalGradient(listOf(Color(0xDD6E3917),Color(0xDE231710))) else Brush.verticalGradient(listOf(Color(0xBC4B3528),Color(0xC31C1816))))
-        .border(if(big)1.5.dp else 1.dp,if(big||selected) NexOrange.copy(alpha=.9f) else Color.White.copy(alpha=.18f),shape)
+        .background(if(big)NexOrange.copy(alpha=.23f) else if(bare)Color.Transparent else Color.Black.copy(alpha=.34f))
+        .then(if(big)Modifier.border(1.dp,NexOrange.copy(alpha=.85f),shape) else Modifier)
         .clickable(enabled=enabled,role=Role.Button,onClick=onClick)
         .semantics { contentDescription=label },contentAlignment=Alignment.Center) {
-        NexIcon(glyph,Modifier.size(if(big)32.dp else 23.dp),Ink.copy(alpha=if(enabled)1f else .38f))
+        NexIcon(glyph,Modifier.size(if(big)29.dp else 21.dp),(if(selected)NexOrange else Ink).copy(alpha=if(enabled)1f else .38f))
     }
 }
-@Composable internal fun Modifier.glassPanel():Modifier = this.clip(RoundedCornerShape(24.dp))
-    .background(Brush.verticalGradient(listOf(Color(0xD33D291D),Glass)))
-    .border(1.dp,NexOrange.copy(alpha=.32f),RoundedCornerShape(24.dp))
+@Composable internal fun Modifier.glassPanel():Modifier = this.clip(RoundedCornerShape(14.dp)).background(Glass)
 
 @Composable internal fun PlayerTop(title:String,onBack:()->Unit,onMore:()->Unit,modifier:Modifier=Modifier,tv:Boolean=false,onSettings:(()->Unit)?=null) {
-    Row(modifier.glassPanel().padding(horizontal=8.dp,vertical=5.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
-        GlassButton(Glyph.BACK,"Назад",onBack,tv=tv)
+    Row(modifier.glassPanel().padding(horizontal=2.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)) {
+        GlassButton(Glyph.BACK,"Назад",onBack,tv=tv,bare=true)
         Text(title,Modifier.weight(1f),maxLines=1,overflow=TextOverflow.Ellipsis,color=Ink,style=MaterialTheme.typography.titleSmall)
-        if(onSettings!=null) GlassButton(Glyph.SETTINGS,"Настройки",onSettings,tv=tv,diameter=42.dp)
-        GlassButton(Glyph.MORE,"Дополнительно",onMore,tv=tv,diameter=42.dp)
+        if(onSettings!=null) GlassButton(Glyph.SETTINGS,"Настройки",onSettings,tv=tv,diameter=44.dp,bare=true)
+        GlassButton(Glyph.MORE,"Дополнительно",onMore,tv=tv,diameter=44.dp,bare=true)
     }
 }
 @Composable internal fun PlayerCenter(playing:Boolean,step:Int,seekable:Boolean,onSeek:(Long)->Unit,onToggle:()->Unit,modifier:Modifier=Modifier,tv:Boolean=false,playModifier:Modifier=Modifier) {
-    Row(modifier,verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(24.dp)) {
-        GlassButton(Glyph.REWIND,"Назад на $step секунд",{onSeek(-step*1000L)},enabled=seekable,tv=tv,diameter=54.dp)
+    Row(modifier,verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(18.dp)) {
+        GlassButton(Glyph.REWIND,"Назад на $step секунд",{onSeek(-step*1000L)},enabled=seekable,tv=tv,diameter=46.dp)
         GlassButton(if(playing)Glyph.PAUSE else Glyph.PLAY,if(playing)"Пауза" else "Воспроизвести",onToggle,modifier=playModifier,big=true,tv=tv)
-        GlassButton(Glyph.FORWARD,"Вперёд на $step секунд",{onSeek(step*1000L)},enabled=seekable,tv=tv,diameter=54.dp)
+        GlassButton(Glyph.FORWARD,"Вперёд на $step секунд",{onSeek(step*1000L)},enabled=seekable,tv=tv,diameter=46.dp)
     }
 }
 @OptIn(ExperimentalMaterial3Api::class)
-@Composable internal fun NexSlider(value:Float,onValue:(Float)->Unit,onFinish:()->Unit,enabled:Boolean=true,modifier:Modifier=Modifier,range:ClosedFloatingPointRange<Float> = 0f..1f) {
-    Slider(value.coerceIn(range.start,range.endInclusive),onValue,modifier=modifier,enabled=enabled,valueRange=range,onValueChangeFinished=onFinish,
+@Composable internal fun NexSlider(value:Float,onValue:(Float)->Unit,onFinish:()->Unit,enabled:Boolean=true,modifier:Modifier=Modifier,range:ClosedFloatingPointRange<Float> = 0f..1f,compact:Boolean=false) {
+    Slider(value.coerceIn(range.start,range.endInclusive),onValue,modifier=if(compact)modifier.height(36.dp) else modifier,enabled=enabled,valueRange=range,onValueChangeFinished=onFinish,
         colors=SliderDefaults.colors(thumbColor=NexOrange,activeTrackColor=NexOrange,inactiveTrackColor=Color(0xFF695346)),
-        thumb={ Box(Modifier.size(15.dp).background(Color.White,CircleShape).border(2.dp,NexOrange,CircleShape)) },
-        track={ state -> Canvas(Modifier.fillMaxWidth().height(5.dp)) {
+        thumb={ Box(Modifier.size(if(compact)12.dp else 15.dp).background(NexOrange,CircleShape)) },
+        track={ state -> Canvas(Modifier.fillMaxWidth().height(if(compact)3.dp else 5.dp)) {
             val t=((state.value-range.start)/(range.endInclusive-range.start)).coerceIn(0f,1f)
-            drawLine(Color(0xFF695346),Offset(0f,center.y),Offset(size.width,center.y),5.dp.toPx(),StrokeCap.Round)
-            drawLine(if(enabled)NexOrange else Color.Gray,Offset(0f,center.y),Offset(size.width*t,center.y),5.dp.toPx(),StrokeCap.Round)
+            drawLine(Color.White.copy(alpha=.30f),Offset(0f,center.y),Offset(size.width,center.y),size.height,StrokeCap.Round)
+            if(t>0f) drawLine(if(enabled)NexOrange else Color.Gray,Offset(0f,center.y),Offset(size.width*t,center.y),size.height,StrokeCap.Round)
         } })
 }
 internal fun setImmersive(activity:Activity, enabled:Boolean) {
@@ -147,18 +141,22 @@ internal fun setImmersive(activity:Activity, enabled:Boolean) {
     if(enabled)controller.hide(WindowInsetsCompat.Type.systemBars()) else controller.show(WindowInsetsCompat.Type.systemBars())
 }
 
-@Composable internal fun Modifier.playerTaps(gestures:Boolean,seekable:Boolean,onTap:()->Unit,onDouble:(Int)->Unit,onHold:(Int)->Unit,onHoldEnd:()->Unit):Modifier {
+// Change rate once on long press, restore on release or cancellation.
+@Composable internal fun Modifier.playerTaps(gestures:Boolean,seekable:Boolean,onTap:()->Unit,onDouble:(Int)->Unit,onHold:()->Unit,onHoldEnd:()->Unit):Modifier {
     val tap by rememberUpdatedState(onTap); val double by rememberUpdatedState(onDouble)
     val hold by rememberUpdatedState(onHold); val end by rememberUpdatedState(onHoldEnd)
-    return pointerInput(gestures,seekable) {
-        detectTapGestures(onTap={tap()},onDoubleTap={ at -> if(gestures) double(seekSide(at.x,size.width.toFloat())) else tap() },
-            onLongPress={},onPress={ at ->
-                coroutineScope {
-                    val side=seekSide(at.x,size.width.toFloat())
-                    val task=if(gestures&&seekable&&side!=0)launch { delay(500);while(true){hold(side);delay(350)} } else null
-                    try { tryAwaitRelease() } finally { task?.cancel();if(task!=null)end() }
-                }
-            })
+    val canHold by rememberUpdatedState(seekable)
+    return pointerInput(gestures) {
+        detectTapGestures(onTap={tap()},onDoubleTap={at->if(gestures)double(seekSide(at.x,size.width.toFloat()))else tap()},
+            onLongPress={if(gestures&&canHold)hold()},
+            onPress={try{tryAwaitRelease()}finally{end()}})
+    }
+}
+@Composable internal fun HoldSpeedIndicator(rate:Float,modifier:Modifier=Modifier) {
+    Row(modifier.clip(RoundedCornerShape(18.dp)).background(Color.Black.copy(alpha=.70f)).padding(horizontal=12.dp,vertical=7.dp),
+        horizontalArrangement=Arrangement.spacedBy(7.dp),verticalAlignment=Alignment.CenterVertically) {
+        NexIcon(Glyph.SPEED,Modifier.size(20.dp),NexOrange)
+        Text(speedLabel(rate),style=MaterialTheme.typography.labelLarge,color=Color.White)
     }
 }
 internal val videoModes=listOf("fit" to "Вписать","width" to "По ширине","height" to "По высоте","zoom" to "Заполнить с обрезкой","stretch" to "Растянуть")
@@ -179,11 +177,8 @@ internal val videoModes=listOf("fit" to "Вписать","width" to "По шир
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
-@Composable internal fun PlayerToolRow(content:@Composable ()->Unit) {
-    val narrow=LocalConfiguration.current.screenWidthDp<480
-    FlowRow(Modifier.fillMaxWidth().padding(top=5.dp),horizontalArrangement=Arrangement.spacedBy(6.dp,Alignment.CenterHorizontally),
-        verticalArrangement=Arrangement.spacedBy(5.dp),maxItemsInEachRow=if(narrow)5 else 12) { content() }
+@Composable internal fun PlayerToolRow(content:@Composable RowScope.()->Unit) {
+    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly,verticalAlignment=Alignment.CenterVertically,content=content)
 }
 internal fun applyOrientation(activity:Activity,mode:String) {
     activity.requestedOrientation=when(mode) {

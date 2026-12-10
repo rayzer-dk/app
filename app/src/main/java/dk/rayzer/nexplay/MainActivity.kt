@@ -70,6 +70,21 @@ class MainActivity : ComponentActivity() {
     private var pendingOpen: Uri? = null
     private var restoreSubtitle: Uri? = null
     private var restorePaused = false
+    private var holdPlayback: ExoPlayer? = null
+    private var holdOriginalParameters: PlaybackParameters? = null
+    private var holdWasPlaying = false
+    private fun beginHold(p:ExoPlayer,rate:Float):Boolean {
+        if(holdPlayback!=null || p.currentMediaItem==null || p.playbackState==Player.STATE_ENDED || p.playbackState==Player.STATE_IDLE)return false
+        holdPlayback=p;holdOriginalParameters=p.playbackParameters;holdWasPlaying=p.playWhenReady
+        return runCatching {p.setPlaybackSpeed(validHoldSpeed(rate));p.play();true}.getOrElse {endHold();false}
+    }
+    private fun endHold() {
+        val p=holdPlayback ?: return
+        val original=holdOriginalParameters
+        val resume=holdWasPlaying
+        holdPlayback=null;holdOriginalParameters=null
+        runCatching {if(original!=null)p.playbackParameters=original;if(!resume)p.pause()}
+    }
     private var pickerActive = false
     private var pendingFresh = false
     private val playerListener = object : Player.Listener {
@@ -237,6 +252,7 @@ class MainActivity : ComponentActivity() {
         if (uri.scheme == "content" && p.duration > 0) prefs.edit().putLong("position:" + uri.toString(), if (p.playbackState == Player.STATE_ENDED) 0 else p.currentPosition).apply()
     }
     private fun switchEngine() {
+        endHold()
         val uri = source ?: return
         val p = engine ?: return
         if (!CompatibilityEngine.available || pip || isFinishing) return
@@ -343,6 +359,7 @@ class MainActivity : ComponentActivity() {
         updateScreenAwake()
     }
     override fun onStop() {
+        endHold()
         uiVisible = false; savePosition()
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         if (!isInPictureInPictureMode) engine?.let { p ->
@@ -362,6 +379,7 @@ class MainActivity : ComponentActivity() {
         if (!bound) error = "Не удалось подключить сервис воспроизведения"
     }
     private fun releaseBinding() {
+        endHold()
         engine?.removeListener(playerListener)
         if (bound) { unbindService(connection); bound = false }
         engine = null; audioEqualizer = null
@@ -423,7 +441,10 @@ class MainActivity : ComponentActivity() {
             error=null
         }
         var fullscreen by remember { mutableStateOf(prefs.getBoolean("fullscreen",true)) }
-        var holdSide by remember { mutableIntStateOf(0) }
+        var holding by remember { mutableStateOf(false) }
+        var holdSpeed by remember { mutableFloatStateOf(validHoldSpeed(prefs.getFloat("holdSpeed",2f))) }
+        LaunchedEffect(uiVisible,pip,source) {if(!uiVisible || pip || source==null){endHold();holding=false}}
+        DisposableEffect(p) {onDispose {endHold()}}
         val resize = when(videoMode) {
             "width" -> AspectRatioFrameLayout.RESIZE_MODE_FIXED_WIDTH
             "height" -> AspectRatioFrameLayout.RESIZE_MODE_FIXED_HEIGHT
@@ -509,11 +530,11 @@ class MainActivity : ComponentActivity() {
                 (folderSearch.isBlank() || it.name.contains(folderSearch, ignoreCase = true) || it.parent.contains(folderSearch,ignoreCase = true)) }
         }
         LaunchedEffect(pip) {
-            if (pip) { aspectDialog=false; orientationDialog=false; decoderDialog=false; holdSide=0; settings = false; selectType = null; moreMenu = false; qualityMenu = false; mediaInfo = false; speedMenu = false; equalizerDialog = false; controls = false }
+            if (pip) { aspectDialog=false; orientationDialog=false; decoderDialog=false; holding=false;endHold(); settings = false; selectType = null; moreMenu = false; qualityMenu = false; mediaInfo = false; speedMenu = false; equalizerDialog = false; controls = false }
             else { controls = true; controlsEpoch++ }
         }
         fun closeMedia() {
-            savePosition(); p.stop(); p.clearMediaItems(); suspended = false; source = null; subtitle = null; error = null; locked = false; controls = true
+            endHold();holding=false;savePosition(); p.stop(); p.clearMediaItems(); suspended = false; source = null; subtitle = null; error = null; locked = false; controls = true
             window.attributes = window.attributes.apply { screenBrightness = -1f }
         }
         BackHandler(enabled = source != null) {
@@ -544,8 +565,8 @@ class MainActivity : ComponentActivity() {
             }
         }
         LaunchedEffect(status) { if (status.isNotEmpty()) { delay(1200); status = "" } }
-        LaunchedEffect(controlsEpoch, playing, controls, locked, tv, uiVisible, dragging, settings, selectType, moreMenu, qualityMenu, speedMenu, mediaInfo, holdSide,aspectDialog,equalizerDialog,orientationDialog,decoderDialog) {
-            if (!tv && uiVisible && playing && controls && !locked && !dragging && holdSide == 0 && !settings && selectType == null && !moreMenu && !qualityMenu && !speedMenu && !mediaInfo && !aspectDialog && !equalizerDialog && !orientationDialog && !decoderDialog) { delay(3000); controls = false }
+        LaunchedEffect(controlsEpoch, playing, controls, locked, tv, uiVisible, dragging, settings, selectType, moreMenu, qualityMenu, speedMenu, mediaInfo, holding,aspectDialog,equalizerDialog,orientationDialog,decoderDialog) {
+            if (!tv && uiVisible && playing && controls && !locked && !dragging && !holding && !settings && selectType == null && !moreMenu && !qualityMenu && !speedMenu && !mediaInfo && !aspectDialog && !equalizerDialog && !orientationDialog && !decoderDialog) { delay(3000); controls = false }
         }
         Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(if (pip || (source != null && fullscreen)) Modifier.fillMaxSize() else Modifier.fillMaxSize().systemBarsPadding()) {
@@ -643,11 +664,11 @@ class MainActivity : ComponentActivity() {
                             controlsEpoch++
                         }
                         if (!locked && !pip && !tv) Box(Modifier.fillMaxSize()
-                            .playerTaps(gestures,p.isCurrentMediaItemSeekable && duration>0,
+                            .playerTaps(gestures,p.currentMediaItem!=null,
                                 onTap={ controls=!controls; controlsEpoch++ },
                                 onDouble={ side -> if(side==0){if(p.playWhenReady)p.pause() else p.play()} else jump(side*seekSeconds*1000L) },
-                                onHold={side -> holdSide=side; jump(side*seekSeconds*1000L)},
-                                onHoldEnd={holdSide=0;controlsEpoch++})
+                                onHold={if(beginHold(p,holdSpeed)){holding=true;controls=false;status=""}},
+                                onHoldEnd={if(holding){endHold();holding=false;controlsEpoch++}})
                             .pointerInput(p, source, gestures) {
                                 if (!gestures) return@pointerInput
                                 var x = 0f; var y = 0f; var mode = 0; var left = false
@@ -688,13 +709,14 @@ class MainActivity : ComponentActivity() {
                             Text(status, Modifier.padding(16.dp), color = Color.White)
                         }
                         if (!pip && locked) GlassButton(Glyph.UNLOCK,"Разблокировать",{locked=false;controls=true;controlsEpoch++},modifier=Modifier.align(Alignment.TopEnd).padding(12.dp))
-                        if (!pip && holdSide != 0) GlassButton(if(holdSide<0)Glyph.REWIND else Glyph.FORWARD,"Перемотка",{},enabled=false,selected=true,
-                            modifier=Modifier.align(if(holdSide<0)Alignment.CenterStart else Alignment.CenterEnd).padding(8.dp),diameter=56.dp)
-                        if ((controls || tv) && !locked && !pip && holdSide==0) {
-                            Box(Modifier.align(Alignment.TopCenter).padding(10.dp).fillMaxWidth()) {
+                        if (!pip && holding) HoldSpeedIndicator(holdSpeed,Modifier.align(Alignment.TopCenter).padding(top=24.dp))
+                        if ((controls || tv) && !locked && !pip && !holding) {
+                            Box(Modifier.align(Alignment.TopCenter).padding(6.dp).fillMaxWidth()) {
                                 PlayerTop(displayName,{closeMedia()},{moreMenu=true;controlsEpoch++},Modifier.fillMaxWidth(),tv,onSettings={settings=true;controlsEpoch++})
                                 Box(Modifier.align(Alignment.TopEnd)) {
                                     DropdownMenu(expanded=moreMenu,onDismissRequest={moreMenu=false},containerColor=Color(0xF32D221B)) {
+                                        if(!tv)DropdownMenuItem(text={Text("Заблокировать")},leadingIcon={NexIcon(Glyph.LOCK)},onClick={moreMenu=false;locked=true;controls=false})
+                                        if(!tv&&pipEnabled&&pipAvailable)DropdownMenuItem(text={Text("Картинка в картинке")},leadingIcon={NexIcon(Glyph.PIP)},onClick={moreMenu=false;startPip()})
                                         DropdownMenuItem(text={Text("Масштаб видео")},leadingIcon={NexIcon(Glyph.ASPECT)},onClick={moreMenu=false;aspectDialog=true})
                                         if(CompatibilityEngine.available) DropdownMenuItem(text={Text("Открыть в LibVLC")},onClick={moreMenu=false;switchEngine()})
                                         DropdownMenuItem(text={Text("Эквалайзер")},leadingIcon={NexIcon(Glyph.SOUND)},onClick={moreMenu=false;equalizerDialog=true})
@@ -706,27 +728,25 @@ class MainActivity : ComponentActivity() {
                             }
                             if (!dragging && status.isEmpty()) PlayerCenter(playing,seekSeconds,p.isCurrentMediaItemSeekable && duration>0,
                                 ::jump,{if(p.playWhenReady)p.pause()else p.play();controlsEpoch++},Modifier.align(Alignment.Center),tv,Modifier.focusRequester(playbackFocus))
-                            Column(Modifier.align(Alignment.BottomCenter).padding(10.dp).widthIn(max=760.dp).fillMaxWidth().glassPanel().padding(horizontal=12.dp,vertical=6.dp)) {
+                            Column(Modifier.align(Alignment.BottomCenter).padding(6.dp).widthIn(max=680.dp).fillMaxWidth().glassPanel().padding(horizontal=8.dp,vertical=2.dp)) {
                                 NexSlider(if(duration>0)position.toFloat()/duration else 0f,
                                     {dragging=true;position=(it*duration).toLong();controlsEpoch++},
                                     {if(p.isCurrentMediaItemSeekable)p.seekTo(position);dragging=false;controlsEpoch++},
-                                    duration>0&&p.isCurrentMediaItemSeekable,Modifier.fillMaxWidth())
-                                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text(time(position),color=Color.White);Text(time(duration),color=Color.White)}
+                                    duration>0&&p.isCurrentMediaItemSeekable,Modifier.fillMaxWidth(),compact=true)
+                                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text(time(position),color=Color.White,style=MaterialTheme.typography.labelSmall);Text(time(duration),color=Color.White,style=MaterialTheme.typography.labelSmall)}
                                 PlayerToolRow {
-                                    if(!tv) GlassButton(Glyph.LOCK,"Заблокировать",{locked=true;controls=false},tv=tv,diameter=42.dp)
-                                    GlassButton(Glyph.SOUND,"Аудиодорожки",{selectType=C.TRACK_TYPE_AUDIO;controlsEpoch++},tv=tv,diameter=42.dp)
-                                    GlassButton(Glyph.CC,"Субтитры",{selectType=C.TRACK_TYPE_TEXT;controlsEpoch++},tv=tv,diameter=42.dp)
+                                    GlassButton(Glyph.SOUND,"Аудиодорожки",{selectType=C.TRACK_TYPE_AUDIO;controlsEpoch++},tv=tv,diameter=40.dp,bare=true)
+                                    GlassButton(Glyph.CC,"Субтитры",{selectType=C.TRACK_TYPE_TEXT;controlsEpoch++},tv=tv,diameter=40.dp,bare=true)
                                     Box {
-                                        GlassButton(Glyph.SPEED,"Скорость",{speedMenu=true;controlsEpoch++},tv=tv,diameter=42.dp)
+                                        GlassButton(Glyph.SPEED,"Скорость",{speedMenu=true;controlsEpoch++},tv=tv,diameter=40.dp,bare=true)
                                         DropdownMenu(expanded=speedMenu,onDismissRequest={speedMenu=false},containerColor=Color(0xF32D221B)) {
                                             listOf(.5f,.75f,1f,1.25f,1.5f,2f).forEach{s->DropdownMenuItem(text={Text("${if(speed==s)"✓ " else ""}${s}×")},onClick={speed=s;p.setPlaybackSpeed(s);speedMenu=false})}
                                         }
                                     }
-                                    if(!tv) GlassButton(Glyph.ROTATE,"Поворот экрана",{orientationDialog=true;controlsEpoch++},diameter=42.dp)
-                                    GlassButton(Glyph.DECODER,"Декодер",{decoderDialog=true;controlsEpoch++},selected=decoder!="auto",tv=tv,diameter=42.dp)
-                                    GlassButton(Glyph.ASPECT,"Масштаб видео",{aspectDialog=true;controlsEpoch++},tv=tv,diameter=42.dp)
-                                    GlassButton(if(fullscreen)Glyph.EXIT_FULL else Glyph.FULL,"Полноэкранный режим",{fullscreen=!fullscreen;prefs.edit().putBoolean("fullscreen",fullscreen).apply();controlsEpoch++},tv=tv,diameter=42.dp)
-                                    if(!tv && pipEnabled && pipAvailable) GlassButton(Glyph.PIP,"Картинка в картинке",{startPip()},tv=tv,diameter=42.dp)
+                                    if(!tv) GlassButton(Glyph.ROTATE,"Поворот экрана",{orientationDialog=true;controlsEpoch++},diameter=40.dp,bare=true)
+                                    GlassButton(Glyph.DECODER,"Декодер",{decoderDialog=true;controlsEpoch++},selected=decoder!="auto",tv=tv,diameter=40.dp,bare=true)
+                                    GlassButton(Glyph.ASPECT,"Масштаб видео",{aspectDialog=true;controlsEpoch++},tv=tv,diameter=40.dp,bare=true)
+                                    GlassButton(if(fullscreen)Glyph.EXIT_FULL else Glyph.FULL,"Полноэкранный режим",{fullscreen=!fullscreen;prefs.edit().putBoolean("fullscreen",fullscreen).apply();controlsEpoch++},tv=tv,diameter=40.dp,bare=true)
                                 }
                             }
                         }
@@ -768,6 +788,8 @@ class MainActivity : ComponentActivity() {
                 HorizontalDivider(color=MaterialTheme.colorScheme.outline.copy(alpha=.35f))
                 Text("Управление",style=MaterialTheme.typography.titleSmall,color=MaterialTheme.colorScheme.primary)
                 Row(verticalAlignment = Alignment.CenterVertically) { SettingLabel(Glyph.ROTATE,"Управление жестами",Modifier.weight(1f)); Switch(gestures, { gestures = it; prefs.edit().putBoolean("gestures", it).apply() }) }
+                SettingLabel(Glyph.SPEED,"Скорость при удержании",subtitle="С любой стороны экрана")
+                SettingChoices(holdSpeedOptions.map{it.toString() to speedLabel(it)},holdSpeed.toString()){value->holdSpeed=validHoldSpeed(value.toFloat());prefs.edit().putFloat("holdSpeed",holdSpeed).apply()}
                 SettingLabel(Glyph.FORWARD,"Шаг перемотки: $seekSeconds с")
                 SettingChoices(listOf(5,10,15,30).map{it.toString() to "$it с"},seekSeconds.toString()){value->seekSeconds=value.toInt();prefs.edit().putInt("seekSeconds",seekSeconds).apply()}
                 Row(verticalAlignment = Alignment.CenterVertically) {
