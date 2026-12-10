@@ -2,16 +2,18 @@ name: GlavTV 2.0.813 ARM64 catalog audit
 on:
   push:
     branches: [glavtv-catalog-audit]
-    paths: ['.github/workflows/glavtv-catalog-audit.yml']
+    paths: ['.github/workflows/glavtv-catalog-audit.yml', '.github/scripts/glavtv-catalog-export.py']
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   audit:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
+      - name: Check export script syntax
+        run: python3 -m py_compile .github/scripts/glavtv-catalog-export.py
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules

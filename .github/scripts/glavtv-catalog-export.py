@@ -30,7 +30,8 @@ def choose(nodes, labels):
             continue
         name = (node.get("text") or node.get("content-desc") or "").strip().casefold()
         timezone = name.startswith("gmt+1 - europe/berlin") and any("выбор временного пояса" in (n.get("text") or "").casefold() for n in nodes)
-        if name not in labels and not timezone:
+        pack = bool(re.fullmatch(r"(?:скачать пакет|установить|download service pack|install) sp\d+", name))
+        if name not in labels and not timezone and not pack:
             continue
         m = re.findall(r"\d+", node.get("bounds", ""))
         if len(m) == 4:
@@ -86,15 +87,34 @@ def main():
     adb("install","/tmp/glavtv.apk",timeout=120)
     shell("monkey","-p",package,"-c","android.intent.category.LAUNCHER","1")
     safe_labels={"got it","зап. европа","западная европа","western europe",
-                 "установить","install","скачать и проверить","download and test",
+                 "установить","install","скачать","download","скачать и проверить","download and test",
                  "обновить список поставщиков","update providers list"}
     # Only normal UI actions; do not enter credentials, change the app, or bypass authentication.
-    for i in range(20):
+    # Let the normal updater finish all service packs; do not treat the first manifest as a complete installation.
+    last_ui = None
+    last_tap = 0.0
+    ready_count = 0
+    for i in range(45):
         time.sleep(15)
-        if export():
-            return 0
-        nodes=snapshot(i)
-        choose(nodes,safe_labels)
+        nodes = snapshot(i)
+        signature = tuple((n.get("text"), n.get("content-desc"), n.get("bounds")) for n in nodes)
+        labels = [(n.get("text") or n.get("content-desc") or "").strip().casefold() for n in nodes]
+        updating = any(any(k in name for k in ("скачивание", "загрузка пакета", "установка пакета", "downloading", "installing", "скачать пакет", "download service pack")) for name in labels)
+        if signature != last_ui or time.monotonic() - last_tap > 90:
+            if choose(nodes,safe_labels):
+                last_ui = signature
+                last_tap = time.monotonic()
+                ready_count = 0
+                continue
+        if not updating and export():
+            ready_count += 1
+            if ready_count >= 3:
+                return 0
+        else:
+            ready_count = 0
+    # Incomplete updates must not be reported as a successful catalog extraction.
+    for name in ("providers-metadata.json", "result.txt"):
+        (audit / name).unlink(missing_ok=True)
     return 1
 
 try:
