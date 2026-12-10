@@ -32,7 +32,28 @@ fun parseJson(text: String): List<Video> {
         Video(videoId(url), o.optString("title").ifBlank { URI(url).host }, url, o.optString("image").takeIf(::httpsUrl).orEmpty(), o.optString("category").ifBlank { "Видео" }, o.optString("description"), o.optString("mime").takeIf { it in setOf("application/x-mpegURL", "application/dash+xml", "video/mp4", "application/vnd.ms-sstr+xml", "application/rtsp") }.orEmpty())
     }.distinctBy { it.id }
 }
-suspend fun loadFeed(feed: Feed): List<Video> = withContext(Dispatchers.IO) {
+private fun readCatalog(input: java.io.InputStream): String = input.use {
+    val out = java.io.ByteArrayOutputStream()
+    val buf = ByteArray(8192)
+    while (true) {
+        val n = it.read(buf)
+        if (n < 0) break
+        check(out.size() + n <= 8 * 1024 * 1024) { "Каталог больше 8 МБ" }
+        out.write(buf, 0, n)
+    }
+    out.toString(Charsets.UTF_8.name()).removePrefix("\uFEFF").trim()
+}
+suspend fun loadFeed(feed: Feed, context: Context): List<Video> = withContext(Dispatchers.IO) {
+    if (feed.type == "Файл") {
+        val uri = android.net.Uri.parse(feed.url)
+        require(uri.scheme == "content") { "Требуется документ Android" }
+        val text = readCatalog(context.contentResolver.openInputStream(uri) ?: error("Не удалось открыть файл"))
+        return@withContext when {
+            text.startsWith("[") -> parseJson(text)
+            text.startsWith("#EXTM3U") -> parseM3u(text, "")
+            else -> error("Поддерживаются только M3U и JSON")
+        }
+    }
     if (feed.type == "Видео") { require(playableUrl(feed.url)); return@withContext listOf(Video(videoId(feed.url), feed.name, feed.url)) }
     require(httpsUrl(feed.url)) { "Требуется HTTPS" }
     var current = feed.url

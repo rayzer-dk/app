@@ -24,8 +24,20 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.13'
-      - run: gradle --no-daemon :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
+      - run: gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:lintDebug
+      - name: Print complete lint report
+        if: always()
+        run: |
+          find app/build -name lint-results-debug.txt -type f -print -exec cat {} \\; || true
+      - name: Upload diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: GlavTV-Next-diagnostics
+          path: |
+            GlavTV_Next/app/build/reports/
+            GlavTV_Next/app/build/test-results/
       - uses: actions/upload-artifact@v4
         with:
-          name: GlavTV-Next-0.1.2-debug
+          name: GlavTV-Next-0.1.3-debug
           path: GlavTV_Next/app/build/outputs/apk/debug/*.apk

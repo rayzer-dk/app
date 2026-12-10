@@ -1,4 +1,6 @@
-GlavTV Next 0.1.2 — independent Android / Android TV player.
+GlavTV Next 0.1.3 — independent Android / Android TV player.
 Kotlin, Compose, Material3, Media3, Coil. HTTPS M3U and JSON feeds and direct HTTPS/RTSP playback. No executable remote providers. Includes quality fallback, explicit remote media keys, focus highlighting and TV launcher. Original provider modules not included. Compile with Android SDK 36 by default. Android 17: gradle -PandroidCompileSdk=37 -PandroidTargetSdk=37 :app:assembleDebug when API 37 is available. Device testing pending.
 
 Catalog refresh at startup is enabled by default and can be disabled. Manual refresh remains available. Old cache is retained when a request fails. Libraries are compiled into the APK, never downloaded as executable code at runtime. Dependency upgrades require a new tested APK. Original GlavTV data is stored privately in net.glavnee.glavtv/files/www/GlavTV/providers and services; backup exports only GlavTV-cfg and may contain account data. CI uses the preinstalled SDK manager, avoiding obsolete SDK tools.
+
+Local M3U/JSON documents can be imported using Android Storage Access Framework. Absolute HTTPS or RTSP media URLs are required. No PHP execution and no access to the private directories of other apps. Prior build compiled and ran unit tests but lint reported five errors; this patch replaces restricted Activity.dispatchKeyEvent override and retains strict lint, including a complete report in CI.

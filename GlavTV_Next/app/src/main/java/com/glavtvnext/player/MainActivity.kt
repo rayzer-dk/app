@@ -12,6 +12,9 @@ import android.content.res.Configuration
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import android.content.Intent
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -48,9 +51,9 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent { App(Store(this)) { activePlayer = it } }
     }
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        val p = activePlayer ?: return super.dispatchKeyEvent(event)
-        val key = event.keyCode
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        val p = activePlayer ?: return super.onKeyDown(keyCode, event)
+        val key = keyCode
         if (key in listOf(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE, KeyEvent.KEYCODE_MEDIA_REWIND, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD)) {
             if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) when (key) {
                 KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> if (p.playWhenReady) p.pause() else p.play()
@@ -61,7 +64,7 @@ class MainActivity : ComponentActivity() {
             }
             return true
         }
-        return super.dispatchKeyEvent(event)
+        return super.onKeyDown(keyCode, event)
     }
     override fun onStop() { activePlayer?.pause(); super.onStop() }
 }
@@ -84,13 +87,14 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
     var notice by remember { mutableStateOf("") }
     var adding by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     fun refresh(next: List<Feed> = feeds) {
         if (busy) return
         busy = true; notice = ""
         scope.launch {
             try {
                 val result = mutableListOf<Video>()
-                for (feed in next) result += loadFeed(feed)
+                for (feed in next) result += loadFeed(feed, context)
                 videos = result.distinctBy { it.id }; store.cache(videos)
                 notice = "Каталог обновлён: ${videos.size} записей"
                 if (category != "Все" && videos.none { it.category == category }) category = "Все"
@@ -98,10 +102,29 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
             finally { busy = false }
         }
     }
+    val importCatalog = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null && !busy) {
+            busy = true
+            scope.launch {
+                try {
+                    context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    val feed = Feed("Импортированный каталог", uri.toString(), "Файл")
+                    val imported = loadFeed(feed, context)
+                    require(imported.isNotEmpty()) { "Каталог пуст или формат не поддерживается" }
+                    val next = (feeds + feed).distinctBy { it.url }
+                    val merged = (videos + imported).distinctBy { it.id }
+                    store.cache(merged); store.feeds(next)
+                    feeds = next; videos = merged; page = "Каталог"
+                    notice = "Импортировано: ${imported.size}"
+                } catch (e: CancellationException) { throw e }
+                catch (e: Exception) { notice = "Не удалось импортировать каталог: ${e.javaClass.simpleName}" }
+                finally { busy = false }
+            }
+        }
+    }
     LaunchedEffect(Unit) { if (autoRefresh && feeds.isNotEmpty()) refresh() }
     fun toggle(id: String) { favorites = if (id in favorites) favorites-id else favorites+id; store.ids("favorites", favorites) }
     fun play(video: Video) { history = history+video.id; store.ids("history",history); playing = video }
-    val context = LocalContext.current
     val tv = (context.getSystemService(android.content.Context.UI_MODE_SERVICE) as UiModeManager).currentModeType == Configuration.UI_MODE_TYPE_TELEVISION
     val initialFocus = remember { FocusRequester() }
     val pages = listOf("Каталог", "Избранное", "История", "Источники", "Настройки")
@@ -136,6 +159,7 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
                             when(page) {
                                 "Источники" -> {
                                     Button(onClick={adding=true},enabled=!busy) {Text("Добавить источник")}
+                                    OutlinedButton(onClick={importCatalog.launch(arrayOf("*/*"))},enabled=!busy) {Text("Импорт M3U / JSON из файла")}
                                     Text("Поддерживаются HTTPS-плейлисты M3U, JSON-каталоги и прямые ссылки на видео.")
                                     val demo = Feed("Big Buck Bunny — тест HLS", "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8", "Видео")
                                     if(feeds.none{it.url==demo.url}) OutlinedButton(onClick={val next=feeds+demo;feeds=next;store.feeds(next);refresh(next)},enabled=!busy){Text("Добавить тестовый фильм")}
@@ -154,7 +178,7 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
                                     Text("Оформление",style=MaterialTheme.typography.titleLarge)
                                     Options(listOf("Системная","Тёмная","Светлая"),theme){theme=it;store.set("theme",it)}
                                     OutlinedButton(onClick={history=emptySet();store.ids("history",history)}){Text("Очистить историю")}
-                                    Text("Версия 0.1.2 • Media3 / Compose")
+                                    Text("Версия 0.1.3 • Media3 / Compose")
                                 }
                                 else -> {
                                     OutlinedTextField(query,{query=it},modifier=Modifier.fillMaxWidth(),label={Text("Поиск по названию")},singleLine=true,trailingIcon={if(query.isNotEmpty())TextButton(onClick={query=""}){Text("Сброс")}})
