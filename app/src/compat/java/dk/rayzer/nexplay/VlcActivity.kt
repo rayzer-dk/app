@@ -1,6 +1,9 @@
 package dk.rayzer.nexplay
 
 import android.app.PictureInPictureParams
+import android.view.KeyEvent
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import android.content.res.Configuration
 import android.content.pm.PackageManager
 import android.util.Rational
@@ -45,6 +48,8 @@ class VlcActivity : ComponentActivity() {
     private var mediaFd: ParcelFileDescriptor? = null
     private var failure by mutableStateOf<String?>(null)
     private var pip by mutableStateOf(false)
+    private var uiVisible by mutableStateOf(false)
+    private val isTv by lazy { packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK) }
     private var playing by mutableStateOf(false)
     private var ready by mutableStateOf(false)
     private var pendingPosition = 0L
@@ -84,7 +89,7 @@ class VlcActivity : ComponentActivity() {
                 when(e.type) {
                     MediaPlayer.Event.Playing -> {
                         playing = true; ready = true; ended = false
-                        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                        if (uiVisible && !pip && p.videoTracksCount > 0) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                         if (pendingPosition > 0 && p.isSeekable) { p.setTime(pendingPosition); pendingPosition = 0 }
                     }
                     MediaPlayer.Event.SeekableChanged -> if (p.isSeekable && pendingPosition > 0) { p.setTime(pendingPosition); pendingPosition = 0 }
@@ -109,15 +114,18 @@ class VlcActivity : ComponentActivity() {
     }
     override fun onSaveInstanceState(outState: Bundle) { outState.putLong("position", player?.time?.coerceAtLeast(0L) ?: pendingPosition); super.onSaveInstanceState(outState) }
     private fun startPip() {
-        if (!getSharedPreferences("playback", MODE_PRIVATE).getBoolean("pipEnabled", false) ||
+        if (isTv || !getSharedPreferences("playback", MODE_PRIVATE).getBoolean("pipEnabled", false) ||
             !packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE) || player == null) return
         runCatching { enterPictureInPictureMode(PictureInPictureParams.Builder().setAspectRatio(Rational(16, 9)).build()) }
     }
     override fun onUserLeaveHint() { super.onUserLeaveHint(); if (playing && !isInPictureInPictureMode) startPip() }
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig); pip = isInPictureInPictureMode
+        if (pip) window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
+    override fun onStart() { super.onStart(); uiVisible = true }
     override fun onStop() {
+        uiVisible = false; window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         save()
         if (!isInPictureInPictureMode) {
             player?.pause()
@@ -132,8 +140,29 @@ class VlcActivity : ComponentActivity() {
         runCatching { p?.release() }; runCatching { lib?.release() }; runCatching { mediaFd?.close() }
         super.onDestroy()
     }
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val p = player
+        if (isTv && p != null && event.keyCode in TV_MEDIA_KEYS) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                val step = getSharedPreferences("playback", MODE_PRIVATE).getInt("seekSeconds",10)*1000L
+                when(event.keyCode) {
+                    KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> if (playing) p.pause() else playWithFocus(p)
+                    KeyEvent.KEYCODE_MEDIA_PLAY -> playWithFocus(p)
+                    KeyEvent.KEYCODE_MEDIA_PAUSE -> p.pause()
+                    KeyEvent.KEYCODE_MEDIA_STOP -> { p.pause(); if(p.isSeekable) p.setTime(0L) }
+                    KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> if(p.isSeekable && p.length>0) p.setTime(seekTarget(p.time,step,p.length))
+                    KeyEvent.KEYCODE_MEDIA_REWIND -> if(p.isSeekable && p.length>0) p.setTime(seekTarget(p.time,-step,p.length))
+                }
+            }
+            return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
     @Composable private fun Screen() {
         val p = player
+        val tv = isTv
+        val playbackFocus = remember { FocusRequester() }
+        LaunchedEffect(tv, pip) { if(tv && !pip) runCatching { playbackFocus.requestFocus() } }
         var position by remember { mutableLongStateOf(0) }
         var length by remember { mutableLongStateOf(0) }
         var seekable by remember { mutableStateOf(false) }
@@ -153,13 +182,13 @@ class VlcActivity : ComponentActivity() {
             }
         }
         fun toggle() { if (p != null) { if (playing) p.pause() else playWithFocus(p) } }
-        LaunchedEffect(p, playing, ready, controls) {
+        LaunchedEffect(p, playing, ready, controls, uiVisible, pip) {
             if (p != null) {
                 do {
                     if (!drag) position = p.time.coerceAtLeast(0L)
                     length = p.length.coerceAtLeast(0L); seekable = p.isSeekable
-                    if (playing) delay(if (controls) 400 else 1000)
-                } while (playing)
+                    if (playing && shouldPollProgress(uiVisible, controls || tv, pip)) delay(500)
+                } while (playing && shouldPollProgress(uiVisible, controls || tv, pip))
             }
         }
         LaunchedEffect(status) { if (status.isNotEmpty()) { delay(1200); status = "" } }
@@ -172,7 +201,7 @@ class VlcActivity : ComponentActivity() {
                     } }, modifier = Modifier.fillMaxSize(), onReset = null, onRelease = {
                         if (attached) { p.detachViews(); attached = false }
                     })
-                    if (!pip) Box(Modifier.fillMaxSize()
+                    if (!pip && !tv) Box(Modifier.fillMaxSize()
                         .pointerInput(p, gestures) {
                             detectTapGestures(onTap = { controls = !controls }, onDoubleTap = { at ->
                                 if (gestures) { if (at.x < size.width * 0.35f) seek(-step) else if (at.x > size.width * 0.65f) seek(step) else toggle() }
@@ -199,7 +228,7 @@ class VlcActivity : ComponentActivity() {
                 }
                 failure?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.align(Alignment.Center).padding(20.dp)) }
                 if (!pip && status.isNotEmpty()) Text(status, color = Color.White, modifier = Modifier.align(Alignment.Center).background(Color(0xCC182238)).padding(16.dp))
-                if (!pip && (controls || failure != null)) {
+                if (!pip && (controls || tv || failure != null)) {
                     Row(Modifier.align(Alignment.TopCenter).fillMaxWidth().background(Color(0xCC111722)).padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         TextButton(onClick = { finish() }) { Text("Назад") }
                         Text(intent.getStringExtra("title") ?: "Видео", color = Color.White, modifier = Modifier.weight(1f), maxLines = 1)
@@ -212,7 +241,7 @@ class VlcActivity : ComponentActivity() {
                         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) { Text(clock(position),color=Color.White); Text(clock(length),color=Color.White) }
                         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.Center,verticalAlignment=Alignment.CenterVertically) {
                             TextButton(onClick={ seek(-step) }) { Text("−${step/1000} с") }
-                            Button(onClick={ toggle() }) { Text(if(playing) "Пауза" else "Играть") }
+                            Button(onClick={ toggle() }, modifier=Modifier.focusRequester(playbackFocus).tvFocus(tv)) { Text(if(playing) "Пауза" else "Играть") }
                             TextButton(onClick={ seek(step) }) { Text("+${step/1000} с") }
                         }
                         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly) {
@@ -228,7 +257,7 @@ class VlcActivity : ComponentActivity() {
             title={ Text(if(tracks==1) "Аудиодорожки" else "Субтитры") },
             text={ Column(Modifier.verticalScroll(rememberScrollState())) {
                 if(tracks==2) {
-                    TextButton(onClick={ tracks=0; subtitlePicker.launch(arrayOf("*/*")) }) { Text("Подключить файл") }
+                    TextButton(onClick={ tracks=0; runCatching { subtitlePicker.launch(arrayOf("*/*")) }.onFailure { failure = "Файловый менеджер недоступен" } }) { Text("Подключить файл") }
                     TextButton(onClick={ p.setSpuTrack(-1); tracks=0 }) { Text("Выключить") }
                     Text("Задержка: ${delayUs/1000} мс")
                     Row { TextButton(onClick={ val next=delayUs-250000; if(p.setSpuDelay(next)) delayUs=next }) { Text("−250") }

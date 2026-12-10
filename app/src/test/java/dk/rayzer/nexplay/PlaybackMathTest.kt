@@ -7,6 +7,12 @@ class PlaybackMathTest {
         assertEquals(1000L, seekTarget(900, 500, 1000))
         assertEquals(400L, seekTarget(300, 100, 1000))
     }
+    @Test fun progressPolling() {
+        assertTrue(shouldPollProgress(true, true, false))
+        assertFalse(shouldPollProgress(false, true, false))
+        assertFalse(shouldPollProgress(true, false, false))
+        assertFalse(shouldPollProgress(true, true, true))
+    }
     @Test fun folderMatching() {
         assertTrue(isMediaFilename("Movie.MKV"))
         assertTrue(isMediaFilename("song.flac"))
