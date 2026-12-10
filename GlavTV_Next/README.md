@@ -1,4 +1,4 @@
-GlavTV Next 0.1.11 — independent Android / Android TV player.
+GlavTV Next 0.2.0 — independent Android / Android TV player.
 Kotlin, Compose, Material3, Media3, Coil. HTTPS M3U and JSON feeds and direct HTTPS/RTSP playback. No executable remote providers. Includes quality fallback, explicit remote media keys, focus highlighting and TV launcher. Original provider modules not included. Compile with Android SDK 36 by default. Android 17: gradle -PandroidCompileSdk=37 -PandroidTargetSdk=37 :app:assembleDebug when API 37 is available. Device testing pending.
 
 Catalog refresh at startup is enabled by default and can be disabled. Manual refresh remains available. Old cache is retained when a request fails. Libraries are compiled into the APK, never downloaded as executable code at runtime. Dependency upgrades require a new tested APK. Original GlavTV data is stored privately in net.glavnee.glavtv/files/www/GlavTV/providers and services; backup exports only GlavTV-cfg and may contain account data. CI uses the preinstalled SDK manager, avoiding obsolete SDK tools.
@@ -20,3 +20,5 @@ Local M3U/JSON documents can be imported using Android Storage Access Framework.
 0.1.10: icon-only playback toolbar, direct quality/subtitle/zoom icons, separate timeline timecodes, compact touch targets, accessibility descriptions retained. Text remains for actual data and choices in settings, title/description and errors, not action labels. Buffering indicator added. Existing source integration unchanged.
 
 0.1.11: orange player palette; larger 42dp play/pause glyph in 64dp button; temporary 2x on long press over video (restores preceding speed on release/cancel, excludes live broadcasts and controls); double tap ±10 seconds; saved fit/crop preference; Lucide vectors with bundled license. Provider metadata remains an inventory, not verified stream adapters.
+
+0.2.0: version naming rollover to single-digit components for future development builds (0.2.0 → 0.2.1 … 0.2.9 → 0.3.0); Android versionCode continues to increase monotonically. No change to source availability.
