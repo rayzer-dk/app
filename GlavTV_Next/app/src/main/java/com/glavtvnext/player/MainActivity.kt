@@ -47,9 +47,11 @@ private val day = lightColorScheme(primary = Color(0xFF006B60), background = Col
 @androidx.annotation.OptIn(UnstableApi::class)
 class MainActivity : ComponentActivity() {
     private var activePlayer: ExoPlayer? = null
+    private var stoppedForBackground = false
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { App(Store(this)) { activePlayer = it } }
+        val store = Store(this)
+        setContent { App(store) { activePlayer = it; if (it == null) stoppedForBackground = false } }
     }
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         val p = activePlayer ?: return super.onKeyDown(keyCode, event)
@@ -66,7 +68,21 @@ class MainActivity : ComponentActivity() {
         }
         return super.onKeyDown(keyCode, event)
     }
-    override fun onStop() { activePlayer?.pause(); super.onStop() }
+    override fun onStart() {
+        super.onStart()
+        if (stoppedForBackground) {
+            stoppedForBackground = false
+            activePlayer?.prepare() // Return paused; no background decoding or surprise playback.
+        }
+    }
+    override fun onStop() {
+        activePlayer?.let {
+            stoppedForBackground = it.playbackState != Player.STATE_IDLE && it.playbackState != Player.STATE_ENDED
+            it.pause()
+            if (stoppedForBackground) it.stop()
+        }
+        super.onStop()
+    }
 }
 
 @androidx.annotation.OptIn(UnstableApi::class)
@@ -89,6 +105,10 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
     var showSourceAudit by remember { mutableStateOf(false) }
     var showSamples by remember { mutableStateOf(store.get("showSamples", "true") == "true") }
     val displayVideos = remember(videos, showSamples) { (videos + if (showSamples) sampleVideos() else emptyList()).distinctBy { it.id } }
+    val categories = remember(displayVideos) { listOf("Все") + displayVideos.map { it.category }.distinct().sorted() }
+    val shown = remember(displayVideos, query, page, favorites, history, category) {
+        displayVideos.filter { v -> (query.isBlank() || v.title.contains(query,true) || v.description.contains(query,true)) && when(page) {"Избранное" -> v.id in favorites; "История" -> v.id in history; else -> category == "Все" || v.category == category} }
+    }
     BackHandler(enabled=showSourceAudit) { showSourceAudit = false }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -185,12 +205,11 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
                                     Text("Оформление",style=MaterialTheme.typography.titleLarge)
                                     Options(listOf("Системная","Тёмная","Светлая"),theme){theme=it;store.set("theme",it)}
                                     OutlinedButton(onClick={history=emptySet();store.ids("history",history)}){Text("Очистить историю")}
-                                    Text("Версия 0.1.4 • Media3 / Compose")
+                                    Text("Версия 0.1.5 • Media3 / Compose")
                                 }
                                 else -> {
                                     OutlinedTextField(query,{query=it},modifier=Modifier.fillMaxWidth(),label={Text("Поиск по названию")},singleLine=true,trailingIcon={if(query.isNotEmpty())TextButton(onClick={query=""}){Text("Сброс")}})
-                                    if(page=="Каталог") Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)){ (listOf("Все")+displayVideos.map{it.category}.distinct().sorted()).forEach{c-> FilterChip(selected=c==category,onClick={category=c},label={Text(c)})} }
-                                    val shown=displayVideos.filter{v-> (query.isBlank()||v.title.contains(query,true)||v.description.contains(query,true)) && when(page){"Избранное"->v.id in favorites;"История"->v.id in history;else->category=="Все"||v.category==category}}
+                                    if(page=="Каталог") Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)){ categories.forEach{c-> FilterChip(selected=c==category,onClick={category=c},label={Text(c)})} }
                                     if(shown.isEmpty()) Column(Modifier.fillMaxWidth().padding(top=40.dp),horizontalAlignment=Alignment.CenterHorizontally){Text(if(feeds.isEmpty())"Добавьте свой первый источник" else "Ничего не найдено",style=MaterialTheme.typography.titleLarge);if(feeds.isEmpty())Button(onClick={adding=true}){Text("Добавить источник")}}
                                     else LazyVerticalGrid(columns=GridCells.Adaptive(if(tv) 240.dp else if(wide) 210.dp else 150.dp),verticalArrangement=Arrangement.spacedBy(12.dp),horizontalArrangement=Arrangement.spacedBy(12.dp)){items(shown,key={it.id}){v-> VideoCard(v,v.id in favorites,{play(v)},{toggle(v.id)})}}
                                 }
@@ -238,20 +257,35 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
     var actual by remember{mutableStateOf(0)}
     var error by remember{mutableStateOf("")}
     var full by remember{mutableStateOf(false)}
+    var isPlaying by remember(player){mutableStateOf(false)}
+    var keepAwake by remember(player){mutableStateOf(false)}
+    var lastSaved by remember(player){mutableLongStateOf(store.position(video.id))}
+    fun savePosition() {
+        if (!player.isCurrentMediaItemLive && player.isCurrentMediaItemSeekable) {
+            val pos = player.currentPosition.coerceAtLeast(0)
+            if (pos != lastSaved) { store.position(video.id,pos); lastSaved = pos }
+        }
+    }
     BackHandler(enabled=full){full=false}
     DisposableEffect(player){
         val listener=object:Player.Listener{
             override fun onTracksChanged(value:Tracks){tracks=value}
+            override fun onIsPlayingChanged(value:Boolean){isPlaying=value;if(!value)savePosition()}
+            override fun onEvents(p:Player,events:Player.Events){
+                keepAwake=p.playWhenReady && (p.playbackState==Player.STATE_READY || p.playbackState==Player.STATE_BUFFERING)
+            }
             override fun onVideoSizeChanged(size:VideoSize){actual=size.height}
             override fun onPlayerError(e:PlaybackException){error=e.errorCodeName}
         }
         player.addListener(listener);playerChanged(player)
+        player.setAudioAttributes(AudioAttributes.DEFAULT,true)
+        player.setHandleAudioBecomingNoisy(true)
         val media=MediaItem.Builder().setUri(video.url).apply{if(video.mime.isNotEmpty())setMimeType(video.mime)}.build()
         player.setMediaItem(media);player.seekTo(store.position(video.id));player.prepare();player.playWhenReady=true
-        onDispose{if(!player.isCurrentMediaItemLive)store.position(video.id,player.currentPosition.coerceAtLeast(0));player.removeListener(listener);player.release();playerChanged(null)}
+        onDispose{savePosition();player.removeListener(listener);player.release();playerChanged(null)}
     }
-    LaunchedEffect(player){while(true){delay(5000);if(!player.isCurrentMediaItemLive)store.position(video.id,player.currentPosition.coerceAtLeast(0))}}
-    val available=tracks.groups.filter{it.type==C.TRACK_TYPE_VIDEO}.flatMap{group->(0 until group.length).filter{group.isTrackSupported(it)&&group.getTrackFormat(it).height>0}.map{Triple(group,it,group.getTrackFormat(it).height)}}
+    LaunchedEffect(player,isPlaying){if(isPlaying)while(true){delay(15000);savePosition()}}
+    val available=remember(tracks){tracks.groups.filter{it.type==C.TRACK_TYPE_VIDEO}.flatMap{group->(0 until group.length).filter{group.isTrackSupported(it)&&group.getTrackFormat(it).height>0}.map{Triple(group,it,group.getTrackFormat(it).height)}}}
     LaunchedEffect(preferred,tracks){
         applyPreferredHeight(player, tracks, preferred.removeSuffix("p").toIntOrNull())
     }
@@ -264,7 +298,7 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
     }
     Column(Modifier.fillMaxSize().systemBarsPadding().background(Color.Black).padding(if(full)0.dp else 12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
         if(!full)Row(verticalAlignment=Alignment.CenterVertically){TextButton(onClick=close){Text("Назад")};Text(video.title,modifier=Modifier.weight(1f),color=Color.White,maxLines=1,overflow=TextOverflow.Ellipsis)}
-        AndroidView(factory={PlayerView(it).apply{this.player=player;useController=true;keepScreenOn=true;isFocusable=true;isFocusableInTouchMode=true;setShowSubtitleButton(true);post{requestFocus()}}},update={it.player=player},modifier=Modifier.weight(1f).fillMaxWidth())
+        AndroidView(factory={PlayerView(it).apply{this.player=player;useController=true;keepScreenOn=false;isFocusable=true;isFocusableInTouchMode=true;setShowSubtitleButton(true);post{requestFocus()}}},update={if(it.player!==player)it.player=player;it.keepScreenOn=keepAwake},onRelease={it.player=null;it.keepScreenOn=false},modifier=Modifier.weight(1f).fillMaxWidth())
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.End){TextButton(onClick={full=!full}){Text(if(full)"Выйти из полного экрана" else "На весь экран")}}
         if(!full){
             Options(listOf("Авто")+(listOf(480,720,1080)+available.map{it.third}).distinct().sorted().map{"${it}p"},preferred,onQuality)
