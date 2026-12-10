@@ -60,8 +60,8 @@ fun parseYoutubeAtom(xml: String, expectedChannel: String): List<Video> {
         if(title.isBlank())continue
         val url="https://www.youtube.com/watch?v=$id"
         val image=(e.getElementsByTagNameNS(media,"thumbnail").item(0) as? Element)?.getAttribute("url").orEmpty().takeIf {
-            httpsUrl(it) && runCatching{URI(it).host=="i.ytimg.com"}.getOrDefault(false)
-        }.orEmpty()
+            httpsUrl(it) && runCatching{URI(it).host in setOf("i.ytimg.com","img.youtube.com")}.getOrDefault(false)
+        } ?: youtubeArtwork(url,"hqdefault")
         rows+=Video(videoId(url),title,url,image,category+" · YouTube",mime=YOUTUBE_PAGE)
     }
     require(rows.isNotEmpty()){"В официальной ленте нет доступных записей"}

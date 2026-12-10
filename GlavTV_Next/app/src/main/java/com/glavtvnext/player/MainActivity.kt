@@ -41,8 +41,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-private val night = darkColorScheme(primary = Color(0xFF5EEAD4), background = Color(0xFF10151F), surface = Color(0xFF182331), onSurface = Color(0xFFF0F5F9), surfaceVariant = Color(0xFF263746))
-private val day = lightColorScheme(primary = Color(0xFF006B60), background = Color(0xFFF5F8FA), surface = Color.White)
+private val night = darkColorScheme(primary = Color(0xFFFF9A40), onPrimary=Color(0xFF261306), primaryContainer=Color(0xFF4A2913), onPrimaryContainer=Color(0xFFFFD6B2), background = Color(0xFF111114), surface = Color(0xFF111114), onSurface = Color(0xFFF4F1EF), surfaceVariant = Color(0xFF252327), onSurfaceVariant=Color(0xFFC9C2BF))
+private val day = lightColorScheme(primary = Color(0xFFA84B00), primaryContainer=Color(0xFFFFE0C6), onPrimaryContainer=Color(0xFF442000), background = Color(0xFFFAF8F6), surface = Color(0xFFFAF8F6), surfaceVariant=Color(0xFFEDE8E4))
 @androidx.annotation.OptIn(UnstableApi::class)
 class MainActivity : ComponentActivity() {
     private var activePlayer: ExoPlayer? = null
@@ -98,6 +98,7 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
     var category by remember { mutableStateOf("Все") }
     var openedCatalog by remember { mutableStateOf<String?>(null) }
     var sourceQuery by remember { mutableStateOf("") }
+    var showSearch by remember { mutableStateOf(false) }
     var playing by remember { mutableStateOf<Video?>(null) }
     var busy by remember { mutableStateOf(false) }
     var autoRefresh by remember { mutableStateOf(store.get("autoRefresh", "true") == "true") }
@@ -109,12 +110,11 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
     var sourceStatus by remember { mutableStateOf<Map<String,String>>(emptyMap()) }
     var showSamples by remember { mutableStateOf(store.get("showSamples", "false") == "true") }
     val displayVideos = remember(videos, showSamples, showRestricted) { visibleVideos(mergeVideos(videos + if (showSamples) sampleVideos() else emptyList()), showRestricted) }
-    val feedsById = remember(feeds) { feeds.associateBy { it.id } }
     val groups = remember(feeds,displayVideos,showRestricted) { catalogGroups(feeds,displayVideos,visibleSources(showRestricted),showRestricted) }
     val activeGroup = groups.firstOrNull { it.id==openedCatalog }
     val scopedVideos = remember(displayVideos,openedCatalog) { searchCatalog(displayVideos,openedCatalog,"") }
     val categories = remember(scopedVideos) { listOf("Все") + scopedVideos.map { it.category }.distinct().sorted() }
-    fun openCatalog(id:String?) { openedCatalog=id;query="";category="Все" }
+    fun openCatalog(id:String?) { openedCatalog=id;query="";sourceQuery="";category="Все";showSearch=false }
     val shown = remember(displayVideos, query, page, favorites, history, category, openedCatalog) {
         when(page) {
             "Избранное" -> searchCatalog(displayVideos.filter{it.id in favorites},null,query)
@@ -234,17 +234,34 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
                                 val m = Modifier.fillMaxWidth().then(if(index==0 && tv) Modifier.focusRequester(initialFocus) else Modifier).onFocusChanged{focused=it.isFocused}.border(if(focused) 3.dp else 0.dp, if(focused) MaterialTheme.colorScheme.primary else Color.Transparent, RoundedCornerShape(24.dp))
                                 Button(onClick={page=p;openCatalog(null)},modifier=m,colors=ButtonDefaults.buttonColors(containerColor=if(page==p) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,contentColor=if(page==p) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant)) {Icon(painterResource(pageIcons[index]),contentDescription=null,modifier=Modifier.size(18.dp));Spacer(Modifier.width(8.dp));Text(p)}
                             }
-                        } else Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).horizontalScroll(rememberScrollState()).padding(8.dp), horizontalArrangement=Arrangement.spacedBy(6.dp)) { pages.forEachIndexed { index,p -> FilterChip(selected=page==p,onClick={page=p;openCatalog(null)},label={Text(p)},leadingIcon={Icon(painterResource(pageIcons[index]),contentDescription=null,modifier=Modifier.size(18.dp))}) } }
+                        } else Surface(tonalElevation=0.dp,shadowElevation=0.dp) {
+                            Column {
+                                HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant)
+                                Row(Modifier.fillMaxWidth().padding(horizontal=6.dp,vertical=3.dp),horizontalArrangement=Arrangement.SpaceEvenly){
+                                    pages.forEachIndexed{index,p ->
+                                        val selected=page==p
+                                        Box(Modifier.weight(1f),contentAlignment=Alignment.Center){
+                                            IconButton(onClick={page=p;openCatalog(null)},modifier=Modifier.size(48.dp)){
+                                                Surface(shape=RoundedCornerShape(14.dp),color=if(selected)MaterialTheme.colorScheme.primaryContainer else Color.Transparent){
+                                                    Icon(painterResource(pageIcons[index]),contentDescription=p,modifier=Modifier.padding(10.dp).size(24.dp),tint=if(selected)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                     val body: @Composable (Modifier) -> Unit = { modifier ->
-                        Column(modifier.padding(14.dp), verticalArrangement=Arrangement.spacedBy(10.dp)) {
+                        Column(modifier.padding(horizontal=12.dp,vertical=4.dp), verticalArrangement=Arrangement.spacedBy(8.dp)) {
                             Row(Modifier.fillMaxWidth(), verticalAlignment=Alignment.CenterVertically) {
                                 if(page=="Каталог" && activeGroup!=null) IconButton(onClick={openCatalog(null)}) { Icon(painterResource(R.drawable.p_back),contentDescription="Все каталоги") }
-                                Column(Modifier.weight(1f)) { Text("GLAVTV NEXT",color=MaterialTheme.colorScheme.primary,style=MaterialTheme.typography.labelLarge); Text(if(page=="Каталог")activeGroup?.title?:page else page,style=MaterialTheme.typography.headlineMedium,maxLines=2,overflow=TextOverflow.Ellipsis) }
+                                Text(if(page=="Каталог")activeGroup?.title?:page else page,modifier=Modifier.weight(1f),style=MaterialTheme.typography.titleLarge,maxLines=1,overflow=TextOverflow.Ellipsis)
+                                if(page in listOf("Каталог","Избранное","История")) IconButton(onClick={showSearch=!showSearch;if(!showSearch){query="";sourceQuery=""}}){Icon(painterResource(R.drawable.n_search),contentDescription="Поиск")}
                                 if(page=="Каталог" || page=="Источники") IconButton(onClick={refresh()},enabled=!busy && feeds.isNotEmpty()) {Icon(painterResource(R.drawable.n_refresh),contentDescription="Обновить")}
                             }
                             if(busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-                            if(notice.isNotEmpty()) Text(notice,style=MaterialTheme.typography.bodySmall)
+                            if(notice.isNotEmpty() && !notice.startsWith("Каталог:")) Text(notice,style=MaterialTheme.typography.bodySmall)
                             when(page) {
                                 "Источники" -> {
                                     val sources = remember(showRestricted) { visibleSources(showRestricted) }
@@ -306,19 +323,18 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
                                     Text("Оформление",style=MaterialTheme.typography.titleLarge)
                                     Options(listOf("Системная","Тёмная","Светлая"),theme){theme=it;store.set("theme",it)}
                                     OutlinedButton(onClick={history=emptySet();store.ids("history",history)}){Text("Очистить историю")}
-                                    Text("Версия 0.2.4 • Media3 / Compose")
+                                    Text("Версия 0.2.5 • Media3 / Compose")
                                 }
                                 else -> {
                                     if(page=="Каталог" && activeGroup==null){
-                                        OutlinedTextField(sourceQuery,{sourceQuery=it},modifier=Modifier.fillMaxWidth(),label={Text("Поиск каталога")},singleLine=true,trailingIcon={if(sourceQuery.isNotEmpty())IconButton(onClick={sourceQuery=""}){Icon(painterResource(R.drawable.p_close),contentDescription="Очистить поиск")}})
+                                        if(showSearch || sourceQuery.isNotBlank()) OutlinedTextField(sourceQuery,{sourceQuery=it},modifier=Modifier.fillMaxWidth(),label={Text("Поиск каталога")},singleLine=true,trailingIcon={if(sourceQuery.isNotEmpty())IconButton(onClick={sourceQuery=""}){Icon(painterResource(R.drawable.p_close),contentDescription="Очистить поиск")}})
                                         val matching=groups.filter{it.title.contains(sourceQuery.trim(),true)}
-                                        Text("Доступные каталоги: ${groups.count{it.count>0}} • настроено: ${groups.count{it.connected}}",style=MaterialTheme.typography.bodySmall)
                                         if(matching.isEmpty())Text("Каталоги не найдены")
-                                        else LazyVerticalGrid(columns=GridCells.Fixed(columnCount),modifier=Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(12.dp),horizontalArrangement=Arrangement.spacedBy(12.dp)){
+                                        else LazyVerticalGrid(columns=GridCells.Fixed(columnCount),modifier=Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(8.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)){
                                             items(matching,key={it.id}) { group -> CatalogTile(group){openCatalog(group.id)} }
                                         }
                                     }else{
-                                        OutlinedTextField(query,{query=it},modifier=Modifier.fillMaxWidth(),label={Text(if(page=="Каталог")"Поиск видео в каталоге" else "Поиск по названию")},singleLine=true,trailingIcon={if(query.isNotEmpty())IconButton(onClick={query=""}){Icon(painterResource(R.drawable.p_close),contentDescription="Очистить поиск")}})
+                                        if(showSearch || query.isNotBlank()) OutlinedTextField(query,{query=it},modifier=Modifier.fillMaxWidth(),label={Text(if(page=="Каталог")"Поиск видео в каталоге" else "Поиск по названию")},singleLine=true,trailingIcon={if(query.isNotEmpty())IconButton(onClick={query=""}){Icon(painterResource(R.drawable.p_close),contentDescription="Очистить поиск")}})
                                         if(page=="Каталог" && categories.size>2) Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)){ categories.forEach{c-> FilterChip(selected=c==category,onClick={category=c},label={Text(c)})} }
                                         if(shown.isEmpty()) Column(Modifier.fillMaxWidth().padding(top=24.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(12.dp)){
                                             Text(when{query.isNotBlank()->"Ничего не найдено";busy->"Загрузка каталога";activeGroup?.connected==false->"Каталог пока не подключён";else->"Нет доступных видео"},style=MaterialTheme.typography.titleLarge)
@@ -327,7 +343,7 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
                                                 if(activeGroup.connected)OutlinedButton(onClick={refresh()}){Text("Обновить")}
                                                 else OutlinedButton(onClick={page="Источники";openCatalog(null)}){Text("Источники")}
                                             }
-                                        }else LazyVerticalGrid(columns=GridCells.Fixed(columnCount),modifier=Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(12.dp),horizontalArrangement=Arrangement.spacedBy(12.dp)){items(shown,key={it.id}){v-> VideoCard(v,feedsById[v.feedId],v.id in favorites,{play(v)},{toggle(v.id)})}}
+                                        }else LazyVerticalGrid(columns=GridCells.Fixed(columnCount),modifier=Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(8.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)){items(shown,key={it.id}){v-> VideoCard(v,v.id in favorites,{play(v)},{toggle(v.id)})}}
                                     }
                                 }
                             }
@@ -343,23 +359,34 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
 }
 @Composable private fun CatalogTile(group:CatalogGroup,onOpen:()->Unit){
     var focused by remember{mutableStateOf(false)}
-    Card(onClick=onOpen,modifier=Modifier.onFocusChanged{focused=it.isFocused}.border(if(focused)3.dp else 0.dp,if(focused)MaterialTheme.colorScheme.primary else Color.Transparent,RoundedCornerShape(16.dp)),shape=RoundedCornerShape(16.dp)){
-        Column(Modifier.fillMaxWidth().padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
-            Box(Modifier.fillMaxWidth().aspectRatio(16f/10f),contentAlignment=Alignment.Center){SourceMark(group.title,group.logo,64)}
-            Text(group.title,style=MaterialTheme.typography.titleMedium,maxLines=2,overflow=TextOverflow.Ellipsis)
-            Text(when{group.count>0->"${group.count} видео";group.connected->"Нет загруженных видео";else->"Не подключён"},style=MaterialTheme.typography.labelMedium,color=if(group.count>0)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+    Card(onClick=onOpen,modifier=Modifier.onFocusChanged{focused=it.isFocused}.border(if(focused)2.dp else 0.dp,if(focused)MaterialTheme.colorScheme.primary else Color.Transparent,RoundedCornerShape(12.dp)),shape=RoundedCornerShape(12.dp),colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surfaceVariant)){
+        Column(Modifier.fillMaxWidth().padding(10.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(4.dp)){
+            SourceMark(group.title,group.logo,52)
+            Text(group.title,style=MaterialTheme.typography.titleSmall,maxLines=1,overflow=TextOverflow.Ellipsis)
+            if(group.count>0) Text(group.count.toString(),style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.primary)
+            else Text(if(group.connected)"Нет видео" else "Не подключён",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant,maxLines=1)
         }
     }
 }
 @Composable private fun Options(options: List<String>, current: String, onSelect: (String)->Unit) { Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)){options.forEach{o-> FilterChip(selected=o==current,onClick={onSelect(o)},label={Text(o)})}} }
-@Composable private fun VideoCard(v: Video, feed: Feed?, favorite: Boolean, play:()->Unit, toggle:()->Unit) {
+@Composable private fun VideoCard(v: Video, favorite: Boolean, play:()->Unit, toggle:()->Unit) {
     var focused by remember { mutableStateOf(false) }
-    Card(onClick=play, colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surface), modifier=Modifier.onFocusChanged{focused=it.isFocused}.border(if(focused) 3.dp else 0.dp,if(focused) MaterialTheme.colorScheme.primary else Color.Transparent,RoundedCornerShape(16.dp)), shape=RoundedCornerShape(16.dp)) {
-        Box(Modifier.fillMaxWidth().aspectRatio(16f/10f).background(MaterialTheme.colorScheme.surfaceVariant),contentAlignment=Alignment.Center){
-            Text(v.title.take(1).uppercase().ifBlank { "▶" },style=MaterialTheme.typography.headlineLarge,color=MaterialTheme.colorScheme.onSurfaceVariant)
-            if(v.image.isNotBlank()) AsyncImage(model=v.image,contentDescription=v.title,modifier=Modifier.fillMaxSize(),contentScale=ContentScale.Crop)
+    val imageUrl=remember(v){videoArtwork(v)}
+    var alternate by remember(imageUrl){mutableStateOf(false)}
+    val fallback=remember(v){youtubeArtwork(v.url,"mqdefault")}
+    val image=if(alternate)fallback else imageUrl
+    Card(onClick=play, colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surfaceVariant), modifier=Modifier.onFocusChanged{focused=it.isFocused}.border(if(focused)2.dp else 0.dp,if(focused)MaterialTheme.colorScheme.primary else Color.Transparent,RoundedCornerShape(12.dp)), shape=RoundedCornerShape(12.dp)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(16f/9f),contentAlignment=Alignment.Center){
+            Icon(painterResource(R.drawable.n_catalog),contentDescription=null,modifier=Modifier.size(30.dp),tint=MaterialTheme.colorScheme.onSurfaceVariant)
+            if(image.isNotBlank()) AsyncImage(model=image,contentDescription=v.title,modifier=Modifier.fillMaxSize(),contentScale=ContentScale.Crop,onError={if(!alternate && fallback.isNotBlank() && fallback!=image)alternate=true})
+            Surface(Modifier.align(Alignment.TopEnd).padding(5.dp),shape=RoundedCornerShape(20.dp),color=Color.Black.copy(alpha=.65f)){
+                IconButton(onClick=toggle,modifier=Modifier.size(40.dp)){Icon(painterResource(R.drawable.n_favorite),contentDescription=if(favorite)"Удалить из избранного" else "Добавить в избранное",tint=if(favorite)Color(0xFFFF9A40) else Color.White,modifier=Modifier.size(21.dp))}
+            }
+            if(v.mime==YOUTUBE_PAGE) Surface(Modifier.align(Alignment.BottomStart).padding(5.dp),shape=RoundedCornerShape(5.dp),color=Color.Black.copy(alpha=.65f)){
+                Icon(painterResource(R.drawable.p_play),contentDescription="Просмотр в YouTube",tint=Color.White,modifier=Modifier.padding(4.dp).size(16.dp))
+            }
         }
-        Column(Modifier.padding(10.dp)){ Text(v.title,style=MaterialTheme.typography.titleMedium,maxLines=2,overflow=TextOverflow.Ellipsis);Text(v.category,style=MaterialTheme.typography.labelMedium,maxLines=1,overflow=TextOverflow.Ellipsis);if(v.mime==YOUTUBE_PAGE) Text("Просмотр в YouTube",style=MaterialTheme.typography.labelSmall);if(feed!=null) Row(verticalAlignment=Alignment.CenterVertically){SourceMark(feed.name,feed.logo,24);Spacer(Modifier.width(6.dp));Text(feed.name,style=MaterialTheme.typography.labelSmall,maxLines=1,overflow=TextOverflow.Ellipsis)};IconButton(onClick=toggle){Icon(painterResource(R.drawable.n_favorite),contentDescription=if(favorite)"Удалить из избранного" else "Добавить в избранное",tint=if(favorite)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)} }
+        Text(v.title,modifier=Modifier.fillMaxWidth().height(48.dp).padding(horizontal=8.dp,vertical=5.dp),style=MaterialTheme.typography.bodyMedium,maxLines=2,overflow=TextOverflow.Ellipsis)
     }
 }
 @Composable private fun SourceMark(name: String, logo: String, size: Int = 44) {
