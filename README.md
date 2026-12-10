@@ -43,3 +43,6 @@ Fix NotificationPermission lint by eliminating redundant notification reposts: M
 
 ## 0.2.2
 Shared original Canvas icon set, orange glass overlays, centered playback buttons, 3-second auto-hide while playing, press-and-hold repeated left/right seeking (500 ms delay, 350 ms repeat), icon-only player controls with accessible descriptions, compact scrubber, immersive fullscreen, saved aspect modes. Media3: fit, fixed width, fixed height, crop, stretch. VLC: fit, crop, stretch using native scale API; width/height not exposed in VLC yet. Settings retain descriptive text, add icon labels and orange controls. No blur/render-heavy dependency added. Build/device verification required.
+
+## 0.2.3
+Separate rotate, decoder and settings icons; responsive wrapped control dock. Player-only orientation modes auto/portrait/landscape/reverse landscape. Media3 video decoder selection: auto, hardware priority, software-only (requires installed software decoder). LibVLC auto, HW (no direct rendering), HW+ (direct rendering requested), SW (hardware disabled). Decoder switches re-prepare or reopen at current position and retain play/pause intent; actual device codec availability applies. VLC playback settings now include background/PiP. Uses existing dependencies; no new native libraries. Physical device verification and build result required.

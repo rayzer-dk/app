@@ -74,7 +74,7 @@ class MainActivity : ComponentActivity() {
         override fun onPlayerError(e: PlaybackException) {
             error = "Ошибка воспроизведения: " + e.errorCodeName
             val failed = source
-            if (CompatibilityEngine.available && prefs.getBoolean("autoCompat", true) && e.errorCode in setOf(
+            if (CompatibilityEngine.available && prefs.getString("media3Decoder","auto") != "sw" && prefs.getBoolean("autoCompat", true) && e.errorCode in setOf(
                     PlaybackException.ERROR_CODE_DECODER_INIT_FAILED, PlaybackException.ERROR_CODE_DECODING_FAILED,
                     PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED, PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED)) {
                 window.decorView.post { if (failed != null && source == failed && uiVisible && !isFinishing && !pip) switchEngine() }
@@ -378,6 +378,24 @@ class MainActivity : ComponentActivity() {
         var maxHeight by remember { mutableIntStateOf(prefs.getInt("maxHeight", 0)) }
         var videoMode by remember { mutableStateOf(prefs.getString("videoMode","fit") ?: "fit") }
         var aspectDialog by remember { mutableStateOf(false) }
+        var orientationDialog by remember { mutableStateOf(false) }
+        var decoderDialog by remember { mutableStateOf(false) }
+        var orientation by remember { mutableStateOf(prefs.getString("playerOrientation","auto") ?: "auto") }
+        var decoder by remember { mutableStateOf(prefs.getString("media3Decoder","auto") ?: "auto") }
+        LaunchedEffect(source,orientation,tv,pip) {
+            if(!tv && !pip) applyOrientation(this@MainActivity,if(source==null)"auto" else orientation)
+        }
+        fun selectDecoder(mode:String) {
+            if(mode==decoder) return
+            decoder=mode; prefs.edit().putString("media3Decoder",mode).apply()
+            val item=p.currentMediaItem ?: return
+            val resume=p.playWhenReady
+            val at=p.currentPosition.coerceAtLeast(0L)
+            p.stop()
+            p.setMediaItem(item,at)
+            p.prepare();p.playWhenReady=resume
+            error=null
+        }
         var fullscreen by remember { mutableStateOf(prefs.getBoolean("fullscreen",true)) }
         var holdSide by remember { mutableIntStateOf(0) }
         val resize = when(videoMode) {
@@ -465,7 +483,7 @@ class MainActivity : ComponentActivity() {
                 (folderSearch.isBlank() || it.name.contains(folderSearch, ignoreCase = true) || it.parent.contains(folderSearch,ignoreCase = true)) }
         }
         LaunchedEffect(pip) {
-            if (pip) { aspectDialog=false; holdSide=0; settings = false; selectType = null; moreMenu = false; qualityMenu = false; mediaInfo = false; speedMenu = false; equalizerDialog = false; controls = false }
+            if (pip) { aspectDialog=false; orientationDialog=false; decoderDialog=false; holdSide=0; settings = false; selectType = null; moreMenu = false; qualityMenu = false; mediaInfo = false; speedMenu = false; equalizerDialog = false; controls = false }
             else { controls = true; controlsEpoch++ }
         }
         fun closeMedia() {
@@ -500,8 +518,8 @@ class MainActivity : ComponentActivity() {
             }
         }
         LaunchedEffect(status) { if (status.isNotEmpty()) { delay(1200); status = "" } }
-        LaunchedEffect(controlsEpoch, playing, controls, locked, tv, uiVisible, dragging, settings, selectType, moreMenu, qualityMenu, speedMenu, mediaInfo, holdSide,aspectDialog,equalizerDialog) {
-            if (!tv && uiVisible && playing && controls && !locked && !dragging && holdSide == 0 && !settings && selectType == null && !moreMenu && !qualityMenu && !speedMenu && !mediaInfo && !aspectDialog && !equalizerDialog) { delay(3000); controls = false }
+        LaunchedEffect(controlsEpoch, playing, controls, locked, tv, uiVisible, dragging, settings, selectType, moreMenu, qualityMenu, speedMenu, mediaInfo, holdSide,aspectDialog,equalizerDialog,orientationDialog,decoderDialog) {
+            if (!tv && uiVisible && playing && controls && !locked && !dragging && holdSide == 0 && !settings && selectType == null && !moreMenu && !qualityMenu && !speedMenu && !mediaInfo && !aspectDialog && !equalizerDialog && !orientationDialog && !decoderDialog) { delay(3000); controls = false }
         }
         Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(if (pip || (source != null && fullscreen)) Modifier.fillMaxSize() else Modifier.fillMaxSize().systemBarsPadding()) {
@@ -568,7 +586,7 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                         }
-                        item { Text("0.2.2 · " + if (CompatibilityEngine.available) "Compat" else "Lite", style = MaterialTheme.typography.labelMedium) }
+                        item { Text("0.2.3 · " + if (CompatibilityEngine.available) "Compat" else "Lite", style = MaterialTheme.typography.labelMedium) }
                     }
                 } else {
                     Box(Modifier.weight(1f).fillMaxWidth().background(Color.Black)) {
@@ -641,7 +659,7 @@ class MainActivity : ComponentActivity() {
                             modifier=Modifier.align(if(holdSide<0)Alignment.CenterStart else Alignment.CenterEnd).padding(8.dp),diameter=56.dp)
                         if ((controls || tv) && !locked && !pip && holdSide==0) {
                             Box(Modifier.align(Alignment.TopCenter).padding(10.dp).fillMaxWidth()) {
-                                PlayerTop(displayName,{closeMedia()},{moreMenu=true;controlsEpoch++},Modifier.fillMaxWidth(),tv)
+                                PlayerTop(displayName,{closeMedia()},{moreMenu=true;controlsEpoch++},Modifier.fillMaxWidth(),tv,onSettings={settings=true;controlsEpoch++})
                                 Box(Modifier.align(Alignment.TopEnd)) {
                                     DropdownMenu(expanded=moreMenu,onDismissRequest={moreMenu=false},containerColor=Color(0xF32D221B)) {
                                         DropdownMenuItem(text={Text("Масштаб видео")},leadingIcon={NexIcon(Glyph.ASPECT)},onClick={moreMenu=false;aspectDialog=true})
@@ -661,7 +679,7 @@ class MainActivity : ComponentActivity() {
                                     {if(p.isCurrentMediaItemSeekable)p.seekTo(position);dragging=false;controlsEpoch++},
                                     duration>0&&p.isCurrentMediaItemSeekable,Modifier.fillMaxWidth())
                                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text(time(position),color=Color.White);Text(time(duration),color=Color.White)}
-                                Row(Modifier.fillMaxWidth().padding(top=7.dp),horizontalArrangement=Arrangement.SpaceEvenly,verticalAlignment=Alignment.CenterVertically) {
+                                PlayerToolRow {
                                     if(!tv) GlassButton(Glyph.LOCK,"Заблокировать",{locked=true;controls=false},tv=tv,diameter=42.dp)
                                     GlassButton(Glyph.SOUND,"Аудиодорожки",{selectType=C.TRACK_TYPE_AUDIO;controlsEpoch++},tv=tv,diameter=42.dp)
                                     GlassButton(Glyph.CC,"Субтитры",{selectType=C.TRACK_TYPE_TEXT;controlsEpoch++},tv=tv,diameter=42.dp)
@@ -671,6 +689,8 @@ class MainActivity : ComponentActivity() {
                                             listOf(.5f,.75f,1f,1.25f,1.5f,2f).forEach{s->DropdownMenuItem(text={Text("${if(speed==s)"✓ " else ""}${s}×")},onClick={speed=s;p.setPlaybackSpeed(s);speedMenu=false})}
                                         }
                                     }
+                                    if(!tv) GlassButton(Glyph.ROTATE,"Поворот экрана",{orientationDialog=true;controlsEpoch++},diameter=42.dp)
+                                    GlassButton(Glyph.DECODER,"Декодер",{decoderDialog=true;controlsEpoch++},selected=decoder!="auto",tv=tv,diameter=42.dp)
                                     GlassButton(Glyph.ASPECT,"Масштаб видео",{aspectDialog=true;controlsEpoch++},tv=tv,diameter=42.dp)
                                     GlassButton(if(fullscreen)Glyph.EXIT_FULL else Glyph.FULL,"Полноэкранный режим",{fullscreen=!fullscreen;prefs.edit().putBoolean("fullscreen",fullscreen).apply();controlsEpoch++},tv=tv,diameter=42.dp)
                                     if(!tv && pipEnabled && pipAvailable) GlassButton(Glyph.PIP,"Картинка в картинке",{startPip()},tv=tv,diameter=42.dp)
@@ -682,6 +702,8 @@ class MainActivity : ComponentActivity() {
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(12.dp)) }
             }
         }
+        if(orientationDialog) PlayerChoiceDialog("Ориентация экрана",orientation,orientationChoices,{orientation=it;prefs.edit().putString("playerOrientation",it).apply()},{orientationDialog=false;controlsEpoch++})
+        if(decoderDialog) PlayerChoiceDialog("Декодер Media3",decoder,media3DecoderChoices,::selectDecoder,{decoderDialog=false;controlsEpoch++},description="HW отдаёт приоритет аппаратному декодеру. SW требует доступного программного кодека и может сильнее нагружать процессор.",extra=if(CompatibilityEngine.available) {{TextButton(onClick={decoderDialog=false;switchEngine()}){Text("Открыть в LibVLC",color=NexOrange)}}} else null)
         if(aspectDialog) VideoModeDialog(videoMode,{videoMode=it;prefs.edit().putString("videoMode",it).apply()},{aspectDialog=false;controlsEpoch++})
         if (equalizerDialog) audioEqualizer?.let { eq ->
             val state by eq.state.collectAsState()

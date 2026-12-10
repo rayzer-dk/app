@@ -108,8 +108,8 @@ class VlcPlaybackService : Service() {
 
     override fun onBind(intent: Intent?): IBinder = binder
 
-    fun open(mediaUri: Uri, subtitleUri: Uri?, name: String, position: Long) {
-        if (player != null && uri == mediaUri && !closed) return
+    fun open(mediaUri: Uri, subtitleUri: Uri?, name: String, position: Long, force:Boolean=false, startPlaying:Boolean=true) {
+        if (!force && player != null && uri == mediaUri && !closed) return
         releaseMedia()
         uri = mediaUri; subtitle = subtitleUri; title = name
         closed = false; failure = null; ended = false
@@ -122,7 +122,12 @@ class VlcPlaybackService : Service() {
                 Media(lib,requireNotNull(mediaFd).fileDescriptor)
             } else Media(lib,mediaUri)
             try {
-                media.setHWDecoderEnabled(true,false)
+                when(prefs.getString("vlcDecoder","auto")) {
+                    "sw" -> media.setHWDecoderEnabled(false,false)
+                    "hw" -> { media.setHWDecoderEnabled(true,true);media.addOption(":no-mediacodec-dr");media.addOption(":no-omxil-dr") }
+                    "hwplus" -> media.setHWDecoderEnabled(true,true)
+                    else -> media.setHWDecoderEnabled(true,false)
+                }
                 if (mediaUri.scheme in setOf("https", "rtsp", "smb")) {
                     media.addOption(":network-caching=" + prefs.getInt("vlcNetworkCache", 1000).coerceIn(1000, 5000))
                 }
@@ -135,7 +140,7 @@ class VlcPlaybackService : Service() {
             }
             subtitleUri?.let { runCatching { p.addSlave(IMedia.Slave.Type.Subtitle,it,true) } }
             equalizer.attach(p)
-            initialPlay = true
+            initialPlay = startPlaying
             updateSession()
         } catch (_: Exception) {
             releaseMedia(); failure = "Не удалось открыть файл в LibVLC"
@@ -144,6 +149,20 @@ class VlcPlaybackService : Service() {
         }
     }
 
+    fun changeDecoder(mode:String) {
+        val current=player ?: return
+        val mediaUri=uri ?: return
+        if(mode==prefs.getString("vlcDecoder","auto")) return
+        val resume=playing
+        val at=current.time.coerceAtLeast(0L)
+        prefs.edit().putString("vlcDecoder",mode).apply()
+        open(mediaUri,subtitle,title,at,force=true,startPlaying=resume)
+    }
+    fun addSubtitle(uri:Uri):Boolean {
+        val ok=player?.addSlave(IMedia.Slave.Type.Subtitle,uri,true)==true
+        if(ok) subtitle=uri
+        return ok
+    }
     private fun onEvent(p: MediaPlayer,type: Int) {
         if (player !== p) return
         when(type) {
@@ -219,6 +238,7 @@ class VlcPlaybackService : Service() {
         if (!wakeLock.isHeld) wakeLock.acquire(4 * 60 * 60 * 1000L)
     }
 
+    fun refreshBackgroundPreference() { if(backgroundEnabled && playing && visible) requestForeground() else if(!backgroundEnabled) leaveForeground() }
     private fun requestForeground() {
         if (foregroundActive || startRequested || !visible || !backgroundEnabled) return
         startRequested = true

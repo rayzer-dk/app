@@ -1,6 +1,8 @@
 package dk.rayzer.nexplay
 
 import android.app.Activity
+import android.content.pm.ActivityInfo
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -48,7 +50,7 @@ internal fun nexColors(dark: Boolean) = if (dark) darkColorScheme(
 ) else lightColorScheme(primary=Color(0xFFAD4C00),onPrimary=Color.White,
     primaryContainer=Color(0xFFFFDDBF),onPrimaryContainer=Color(0xFF371900),secondary=Color(0xFF85532D))
 
-internal enum class Glyph { BACK,MORE,PLAY,PAUSE,REWIND,FORWARD,LOCK,UNLOCK,CC,SETTINGS,PIP,FULL,EXIT_FULL,SOUND,SPEED,ASPECT,FOLDER,FILE,NETWORK,LIBRARY,REFRESH,SEARCH,HEADPHONES,LAYERS,TEXT,OFFSET,PALETTE }
+internal enum class Glyph { BACK,MORE,PLAY,PAUSE,REWIND,FORWARD,LOCK,UNLOCK,CC,SETTINGS,PIP,FULL,EXIT_FULL,SOUND,SPEED,ASPECT,FOLDER,FILE,NETWORK,LIBRARY,REFRESH,SEARCH,HEADPHONES,LAYERS,TEXT,OFFSET,PALETTE,ROTATE,DECODER }
 @Composable internal fun NexIcon(glyph: Glyph, modifier: Modifier = Modifier.size(24.dp), tint: Color = Ink) {
     Canvas(modifier) {
         scale(size.width/24f,size.height/24f,Offset.Zero) {
@@ -60,6 +62,8 @@ internal enum class Glyph { BACK,MORE,PLAY,PAUSE,REWIND,FORWARD,LOCK,UNLOCK,CC,S
             fun rect(x:Float,y:Float,w:Float,h:Float)=drawRoundRect(tint,Offset(x,y),Size(w,h),androidx.compose.ui.geometry.CornerRadius(2f),style=Stroke(1.7f))
             fun circle(x:Float,y:Float,r:Float)=drawCircle(tint,r,Offset(x,y),style=Stroke(1.7f))
             when(glyph) {
+                Glyph.ROTATE -> { rect(9f,6f,7f,12f);drawArc(tint,205f,140f,false,Offset(2f,2f),Size(20f,20f),style=Stroke(1.8f,cap=StrokeCap.Round));poly(21f,3f,21f,10f,15f,10f);drawArc(tint,25f,140f,false,Offset(2f,2f),Size(20f,20f),style=Stroke(1.8f,cap=StrokeCap.Round));poly(3f,21f,3f,14f,9f,14f) }
+                Glyph.DECODER -> { rect(5f,5f,14f,14f);rect(9f,9f,6f,6f);for(x in listOf(8f,12f,16f)){line(x,2f,x,5f);line(x,19f,x,22f);line(2f,x,5f,x);line(19f,x,22f,x)} }
                 Glyph.BACK -> { poly(12f,5f,5f,12f,12f,19f);line(5f,12f,21f,12f) }
                 Glyph.MORE -> { for(y in listOf(5f,12f,19f)) drawCircle(tint,1.5f,Offset(12f,y)) }
                 Glyph.PLAY -> poly(9f,4f,21f,12f,9f,20f,fill=true)
@@ -111,11 +115,12 @@ internal enum class Glyph { BACK,MORE,PLAY,PAUSE,REWIND,FORWARD,LOCK,UNLOCK,CC,S
     .background(Brush.verticalGradient(listOf(Color(0xD33D291D),Glass)))
     .border(1.dp,NexOrange.copy(alpha=.32f),RoundedCornerShape(24.dp))
 
-@Composable internal fun PlayerTop(title:String,onBack:()->Unit,onMore:()->Unit,modifier:Modifier=Modifier,tv:Boolean=false) {
+@Composable internal fun PlayerTop(title:String,onBack:()->Unit,onMore:()->Unit,modifier:Modifier=Modifier,tv:Boolean=false,onSettings:(()->Unit)?=null) {
     Row(modifier.glassPanel().padding(horizontal=8.dp,vertical=5.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
         GlassButton(Glyph.BACK,"Назад",onBack,tv=tv)
         Text(title,Modifier.weight(1f),maxLines=1,overflow=TextOverflow.Ellipsis,color=Ink,style=MaterialTheme.typography.titleSmall)
-        GlassButton(Glyph.MORE,"Дополнительно",onMore,tv=tv)
+        if(onSettings!=null) GlassButton(Glyph.SETTINGS,"Настройки",onSettings,tv=tv,diameter=42.dp)
+        GlassButton(Glyph.MORE,"Дополнительно",onMore,tv=tv,diameter=42.dp)
     }
 }
 @Composable internal fun PlayerCenter(playing:Boolean,step:Int,seekable:Boolean,onSeek:(Long)->Unit,onToggle:()->Unit,modifier:Modifier=Modifier,tv:Boolean=false,playModifier:Modifier=Modifier) {
@@ -173,3 +178,33 @@ internal val videoModes=listOf("fit" to "Вписать","width" to "По шир
         Column {Text(title);if(subtitle!=null)Text(subtitle,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)}
     }
 }
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable internal fun PlayerToolRow(content:@Composable ()->Unit) {
+    val narrow=LocalConfiguration.current.screenWidthDp<480
+    FlowRow(Modifier.fillMaxWidth().padding(top=5.dp),horizontalArrangement=Arrangement.spacedBy(6.dp,Alignment.CenterHorizontally),
+        verticalArrangement=Arrangement.spacedBy(5.dp),maxItemsInEachRow=if(narrow)5 else 12) { content() }
+}
+internal fun applyOrientation(activity:Activity,mode:String) {
+    activity.requestedOrientation=when(mode) {
+        "portrait" -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+        "landscape" -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        "reverse" -> ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE
+        else -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+    }
+}
+@Composable internal fun PlayerChoiceDialog(title:String,selected:String,choices:List<Pair<String,String>>,choose:(String)->Unit,close:()->Unit,description:String?=null,extra:(@Composable ()->Unit)?=null) {
+    AlertDialog(onDismissRequest=close,containerColor=Color(0xF230231C),title={Text(title,color=Ink)},
+        text={Column(verticalArrangement=Arrangement.spacedBy(4.dp)) {
+            description?.let{Text(it,style=MaterialTheme.typography.bodySmall,color=Color(0xFFD8C5B7))}
+            choices.forEach{(id,label)->
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable{choose(id);close()}.padding(5.dp),verticalAlignment=Alignment.CenterVertically) {
+                    RadioButton(selected==id,{choose(id);close()});Text(label,color=Ink)
+                }
+            }
+            extra?.invoke()
+        }},confirmButton={TextButton(onClick=close){Text("Готово",color=NexOrange)}})
+}
+internal val orientationChoices=listOf("auto" to "Автоматически","portrait" to "Вертикально","landscape" to "Горизонтально","reverse" to "Горизонтально 180°")
+internal val media3DecoderChoices=listOf("auto" to "Автоматически","hw" to "HW · приоритет аппаратного","sw" to "SW · только программный")
+internal val vlcDecoderChoices=listOf("auto" to "Автоматически","hw" to "HW · аппаратное декодирование","hwplus" to "HW+ · прямой вывод видео","sw" to "SW · программное декодирование")

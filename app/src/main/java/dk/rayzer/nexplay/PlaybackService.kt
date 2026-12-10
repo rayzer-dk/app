@@ -10,6 +10,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 
@@ -38,7 +39,16 @@ class PlaybackService : MediaSessionService() {
     }
     override fun onCreate() {
         super.onCreate()
-        playback = ExoPlayer.Builder(this, DefaultRenderersFactory(this).setEnableDecoderFallback(true)).build().apply {
+        val prefs=getSharedPreferences("playback", MODE_PRIVATE)
+        val selector=MediaCodecSelector { mime,secure,tunneling ->
+            val decoders=MediaCodecSelector.DEFAULT.getDecoderInfos(mime,secure,tunneling)
+            if(!mime.startsWith("video/")) decoders else when(prefs.getString("media3Decoder","auto")) {
+                "hw" -> decoders.sortedByDescending { it.hardwareAccelerated }
+                "sw" -> decoders.filter { it.softwareOnly }
+                else -> decoders
+            }
+        }
+        playback = ExoPlayer.Builder(this, DefaultRenderersFactory(this).setMediaCodecSelector(selector).setEnableDecoderFallback(true)).build().apply {
             setAudioAttributes(AudioAttributes.DEFAULT, true)
             setHandleAudioBecomingNoisy(true)
             setWakeMode(C.WAKE_MODE_LOCAL)
