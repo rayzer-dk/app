@@ -29,7 +29,8 @@ def choose(nodes, labels):
         if node.get("package") not in (package, "com.android.systemui"):
             continue
         name = (node.get("text") or node.get("content-desc") or "").strip().casefold()
-        if name not in labels:
+        timezone = name.startswith("gmt+1 - europe/berlin") and any("выбор временного пояса" in (n.get("text") or "").casefold() for n in nodes)
+        if name not in labels and not timezone:
             continue
         m = re.findall(r"\d+", node.get("bounds", ""))
         if len(m) == 4:
@@ -88,7 +89,7 @@ def main():
                  "установить","install","скачать и проверить","download and test",
                  "обновить список поставщиков","update providers list"}
     # Only normal UI actions; do not enter credentials, change the app, or bypass authentication.
-    for i in range(12):
+    for i in range(20):
         time.sleep(15)
         if export():
             return 0
