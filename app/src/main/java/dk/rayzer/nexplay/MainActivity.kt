@@ -363,6 +363,8 @@ class MainActivity : ComponentActivity() {
         var selectType by remember { mutableStateOf<Int?>(null) }
         var urlDialog by remember { mutableStateOf(false) }
         var url by remember { mutableStateOf("") }
+        var networkError by remember { mutableStateOf<String?>(null) }
+        var networkCache by remember { mutableIntStateOf(prefs.getInt("vlcNetworkCache",1000)) }
         var speed by remember { mutableFloatStateOf(1f) }
         var speedMenu by remember { mutableStateOf(false) }
         var controlsEpoch by remember { mutableIntStateOf(0) }
@@ -555,7 +557,7 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                         }
-                        item { Text("0.2.0 · " + if (CompatibilityEngine.available) "Compat" else "Lite", style = MaterialTheme.typography.labelMedium) }
+                        item { Text("0.2.1 · " + if (CompatibilityEngine.available) "Compat" else "Lite", style = MaterialTheme.typography.labelMedium) }
                     }
                 } else {
                     Box(Modifier.weight(1f).fillMaxWidth().background(Color.Black)) {
@@ -726,6 +728,14 @@ class MainActivity : ComponentActivity() {
                     Text("LibVLC при ошибке декодирования", Modifier.weight(1f))
                     Switch(autoCompat, { autoCompat = it; prefs.edit().putBoolean("autoCompat", it).apply() })
                 }
+                if (CompatibilityEngine.available) {
+                    Text("Сетевой буфер LibVLC: ${networkCache / 1000} с")
+                    Row { listOf(1000, 3000, 5000).forEach { ms ->
+                        TextButton(onClick = { networkCache = ms; prefs.edit().putInt("vlcNetworkCache", ms).apply() }) {
+                            Text((if (networkCache == ms) "✓ " else "") + "${ms / 1000} с")
+                        }
+                    } }
+                }
                 HorizontalDivider()
                 Row(verticalAlignment = Alignment.CenterVertically) { Text("Автопоиск субтитров в папке", Modifier.weight(1f)); Switch(autoSidecar, { autoSidecar = it; prefs.edit().putBoolean("autoSidecar", it).apply() }) }
                 Row(verticalAlignment = Alignment.CenterVertically) { Text("Сохранять стили ASS/SSA", Modifier.weight(1f)); Switch(embeddedStyles, { embeddedStyles = it; prefs.edit().putBoolean("embeddedStyles", it).apply() }) }
@@ -758,13 +768,29 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             } }, confirmButton = { TextButton(onClick = { qualityMenu = false }) { Text("Закрыть") } })
-        if (urlDialog) AlertDialog(onDismissRequest = { urlDialog = false }, title = { Text("Сетевой поток") },
-            text = { OutlinedTextField(value = url, onValueChange = { url = it }, label = { Text("HTTPS или RTSP") }, singleLine = true) },
+        if (urlDialog) AlertDialog(onDismissRequest = { urlDialog = false; url = ""; networkError = null }, title = { Text("Сетевой поток") },
+            text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(value = url, onValueChange = { url = it; networkError = null },
+                    label = { Text(if (CompatibilityEngine.available) "HTTPS, RTSP или SMB" else "HTTPS или RTSP") }, singleLine = true)
+                if (CompatibilityEngine.available) Text("SMB: прямой путь к доступному файлу на NAS или компьютере. Пока без авторизации.", style = MaterialTheme.typography.bodySmall)
+                networkError?.let { Text(it,color = MaterialTheme.colorScheme.error) }
+            } },
             confirmButton = { TextButton(onClick = {
                 val u = Uri.parse(url.trim())
-                if (u.scheme in listOf("https", "rtsp") && !u.host.isNullOrBlank()) { urlDialog = false; load(u) }
+                val target = networkEngine(u.scheme, !u.host.isNullOrBlank(), !u.userInfo.isNullOrEmpty(), CompatibilityEngine.available)
+                when(target) {
+                    "media3" -> { urlDialog = false; url = ""; networkError = null; load(u) }
+                    "vlc" -> {
+                        savePosition()
+                        p.stop(); p.clearMediaItems(); source = null; subtitle = null
+                        runCatching { CompatibilityEngine.open(this@MainActivity,u,null,nameOf(u),0L) }
+                            .onSuccess { urlDialog = false; url = ""; networkError = null }
+                            .onFailure { networkError = "Не удалось запустить LibVLC" }
+                    }
+                    else -> networkError = "Введите поддерживаемый адрес без логина и пароля."
+                }
             }) { Text("Открыть") } },
-            dismissButton = { TextButton(onClick = { urlDialog = false }) { Text("Отмена") } })
+            dismissButton = { TextButton(onClick = { urlDialog = false; url = ""; networkError = null }) { Text("Отмена") } })
         selectType?.let { type ->
             AlertDialog(onDismissRequest = { selectType = null }, title = { Text(if (type == C.TRACK_TYPE_TEXT) "Субтитры" else "Аудиодорожки") },
                 text = { Column(Modifier.verticalScroll(rememberScrollState())) {

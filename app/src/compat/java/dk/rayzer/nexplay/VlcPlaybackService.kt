@@ -72,6 +72,7 @@ class VlcPlaybackService : Service() {
     private val power by lazy { getSystemService(PowerManager::class.java) }
     private val wakeLock by lazy { power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "NexPlay:VlcAudio").apply { setReferenceCounted(false) } }
     private val prefs by lazy { getSharedPreferences("playback", MODE_PRIVATE) }
+    internal val equalizer by lazy { VlcEqualizer(prefs) }
     private val backgroundEnabled get() = prefs.getBoolean("backgroundEnabled", false) &&
         !packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
     private lateinit var session: MediaSession
@@ -122,6 +123,9 @@ class VlcPlaybackService : Service() {
             } else Media(lib,mediaUri)
             try {
                 media.setHWDecoderEnabled(true,false)
+                if (mediaUri.scheme in setOf("https", "rtsp", "smb")) {
+                    media.addOption(":network-caching=" + prefs.getInt("vlcNetworkCache", 1000).coerceIn(1000, 5000))
+                }
                 p.media = media
             } finally { media.release() }
             p.setEventListener { event ->
@@ -130,6 +134,7 @@ class VlcPlaybackService : Service() {
                 else handler.post { onEvent(p,type) }
             }
             subtitleUri?.let { runCatching { p.addSlave(IMedia.Slave.Type.Subtitle,it,true) } }
+            equalizer.attach(p)
             initialPlay = true
             updateSession()
         } catch (_: Exception) {
@@ -146,6 +151,7 @@ class VlcPlaybackService : Service() {
                 playing = true; ended = false
                 if (p.isSeekable && pendingPosition > 0) { p.setTime(pendingPosition); pendingPosition = 0 }
                 if (visible && backgroundEnabled) requestForeground()
+                if (!visible && !power.isInteractive) applyBackgroundPolicy(false)
                 updateSession()
             }
             MediaPlayer.Event.SeekableChanged -> if(p.isSeekable && pendingPosition > 0) { p.setTime(pendingPosition); pendingPosition = 0 }
@@ -190,6 +196,7 @@ class VlcPlaybackService : Service() {
         if (value) {
             savedVideoTrack?.let { track -> player?.setVideoTrack(track) }
             savedVideoTrack = null
+            if (wakeLock.isHeld) wakeLock.release()
             if (playing && backgroundEnabled) requestForeground()
         } else {
             savePosition()
@@ -199,7 +206,7 @@ class VlcPlaybackService : Service() {
 
     private fun applyBackgroundPolicy(visiblePip: Boolean) {
         val p = player ?: return
-        if (visiblePip) return
+        if (visiblePip) { if (wakeLock.isHeld) wakeLock.release(); return }
         if (!backgroundEnabled || !playing || !foregroundActive || p.audioTrack < 0) {
             pause()
             return
@@ -275,7 +282,8 @@ class VlcPlaybackService : Service() {
             .setState(if(playing) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED,
                 p?.time?.coerceAtLeast(0L) ?: 0L,if(playing) p?.rate ?: 1f else 0f,SystemClock.elapsedRealtime()).build())
         lastSessionUpdate = SystemClock.elapsedRealtime()
-        if (foregroundActive) notifications.notify(NOTIFICATION_ID,notification())
+        // The active MediaSession supplies current position to system controls.
+        // The foreground notification is posted only at promotion; pause removes it.
     }
 
     fun savePosition() {
@@ -299,7 +307,9 @@ class VlcPlaybackService : Service() {
     private fun releaseMedia() {
         savePosition()
         val p = player; player = null
+        equalizer.detach()
         runCatching { p?.setEventListener(null) }
+        runCatching { p?.detachViews() }
         runCatching { p?.stop() }
         runCatching { p?.release() }
         runCatching { core?.release() }; core = null

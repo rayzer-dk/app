@@ -13,6 +13,16 @@ class PlaybackMathTest {
         assertFalse(shouldPollProgress(true, false, false))
         assertFalse(shouldPollProgress(true, true, true))
     }
+    @Test fun networkRouting() {
+        assertEquals("media3", networkEngine("https", true, false, false))
+        assertEquals("media3", networkEngine("rtsp", true, false, true))
+        assertEquals("vlc", networkEngine("smb", true, false, true))
+        assertNull(networkEngine("smb", true, false, false))
+        assertNull(networkEngine("smb", true, true, true))
+        assertNull(networkEngine("http", true, false, true))
+        assertNull(networkEngine("https", false, false, true))
+        assertNull(networkEngine("file", true, false, true))
+    }
     @Test fun equalizerProfiles() {
         assertEquals(450, profileGain("bass", 100))
         assertEquals(0, profileGain("bass", 1000))

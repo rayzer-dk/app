@@ -25,3 +25,11 @@ internal fun profileGain(profile: String, hz: Int): Int = when (profile) {
     "treble" -> if (hz >= 6000) 350 else if (hz >= 2000) 150 else 0
     else -> 0
 }
+
+// Only explicit supported network schemes, never credentials embedded in a URL.
+internal fun networkEngine(scheme: String?, hasHost: Boolean, hasCredentials: Boolean, compat: Boolean): String? =
+    if (!hasHost || hasCredentials) null else when (scheme) {
+        "https", "rtsp" -> "media3"
+        "smb" -> if (compat) "vlc" else null
+        else -> null
+    }

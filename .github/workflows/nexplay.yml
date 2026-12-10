@@ -30,16 +30,16 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: NexPlay-0.2.0-lint
+          name: NexPlay-0.2.1-lint
           path: app/build/reports/lint-results-*
           if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         with:
-          name: NexPlay-0.2.0-Lite-debug
+          name: NexPlay-0.2.1-Lite-debug
           path: app/build/outputs/apk/lite/debug/*.apk
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
-          name: NexPlay-0.2.0-Compat-arm64-debug
+          name: NexPlay-0.2.1-Compat-arm64-debug
           path: app/build/outputs/apk/compat/debug/*.apk
           if-no-files-found: error

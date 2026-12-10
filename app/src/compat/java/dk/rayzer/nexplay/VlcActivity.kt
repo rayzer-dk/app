@@ -154,7 +154,7 @@ class VlcActivity : ComponentActivity() {
             else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
         val playbackFocus = remember { FocusRequester() }
-        LaunchedEffect(tv, pip) { if(tv && !pip) runCatching { playbackFocus.requestFocus() } }
+        LaunchedEffect(tv, pip, p) { if(tv && !pip && p != null) runCatching { playbackFocus.requestFocus() } }
         var position by remember { mutableLongStateOf(0) }
         var length by remember { mutableLongStateOf(0) }
         var seekable by remember { mutableStateOf(false) }
@@ -162,6 +162,7 @@ class VlcActivity : ComponentActivity() {
         var controls by remember { mutableStateOf(true) }
         var status by remember { mutableStateOf("") }
         var menu by remember { mutableStateOf(false) }
+        var eqDialog by remember { mutableStateOf(false) }
         var tracks by remember { mutableStateOf(0) }
         var delayUs by remember { mutableLongStateOf(0) }
         var speed by remember { mutableFloatStateOf(1f) }
@@ -184,7 +185,7 @@ class VlcActivity : ComponentActivity() {
             }
         }
         LaunchedEffect(status) { if (status.isNotEmpty()) { delay(1200); status = "" } }
-        LaunchedEffect(pip) { if (pip) { tracks = 0; menu = false; controls = false } else controls = true }
+        LaunchedEffect(pip) { if (pip) { tracks = 0; menu = false; eqDialog = false; controls = false } else controls = true }
         Surface(color = Color.Black, modifier = Modifier.fillMaxSize()) {
             Box(if (pip) Modifier.fillMaxSize() else Modifier.fillMaxSize().systemBarsPadding()) {
                 if (p != null && failure == null) {
@@ -250,7 +251,7 @@ class VlcActivity : ComponentActivity() {
             title={ Text(if(tracks==1) "Аудиодорожки" else "Субтитры") },
             text={ Column(Modifier.verticalScroll(rememberScrollState())) {
                 if(tracks==2) {
-                    TextButton(onClick={ tracks=0; runCatching { subtitlePicker.launch(arrayOf("*/*")) }.onFailure { failure = "Файловый менеджер недоступен" } }) { Text("Подключить файл") }
+                    TextButton(onClick={ tracks=0; runCatching { subtitlePicker.launch(arrayOf("*/*")) }.onFailure { android.widget.Toast.makeText(this@VlcActivity,"Файловый менеджер недоступен",android.widget.Toast.LENGTH_SHORT).show() } }) { Text("Подключить файл") }
                     TextButton(onClick={ p.setSpuTrack(-1); tracks=0 }) { Text("Выключить") }
                     Text("Задержка: ${delayUs/1000} мс")
                     Row { TextButton(onClick={ val next=delayUs-250000; if(p.setSpuDelay(next)) delayUs=next }) { Text("−250") }
@@ -260,9 +261,11 @@ class VlcActivity : ComponentActivity() {
                 val options=if(tracks==1) p.audioTracks else p.spuTracks
                 options?.forEach { t -> TextButton(onClick={ if(tracks==1) p.setAudioTrack(t.id) else p.setSpuTrack(t.id); tracks=0 }) { Text(t.name ?: "Дорожка") } }
             } },confirmButton={ TextButton(onClick={ tracks=0 }) { Text("Закрыть") } })
+        if (eqDialog && playback != null) VlcEqualizerDialog(playback.equalizer) { eqDialog = false }
         if (p != null && menu) AlertDialog(onDismissRequest={ menu=false },title={Text("Воспроизведение")},
             text={ Column {
                 if (getSharedPreferences("playback", MODE_PRIVATE).getBoolean("pipEnabled", false)) TextButton(onClick = { menu = false; startPip() }) { Text("Картинка в картинке") }
+                TextButton(onClick = { menu = false; eqDialog = true }) { Text("Эквалайзер") }
                 Text("Скорость: ${speed}x")
                 Row { listOf(0.5f,1f,1.5f,2f).forEach { s -> TextButton(onClick={p.rate=s;speed=s}) { Text("${s}x") } } }
             } },confirmButton={ TextButton(onClick={menu=false}){Text("Готово")} })
