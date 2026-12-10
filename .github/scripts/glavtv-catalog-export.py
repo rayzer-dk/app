@@ -25,21 +25,40 @@ def snapshot(index):
         return []
 
 def choose(nodes, labels):
+    def name(node):
+        return (node.get("text") or node.get("content-desc") or "").strip().casefold()
+
+    def tap(node):
+        m = re.findall(r"\d+", node.get("bounds", ""))
+        if len(m) != 4:
+            return False
+        x1,y1,x2,y2 = map(int,m)
+        if x2 <= x1 or y2 <= y1:
+            return False
+        shell("input", "tap", str((x1+x2)//2), str((y1+y2)//2))
+        print("Tapped known setup label:", name(node), flush=True)
+        return True
+
+    names = [name(n) for n in nodes]
+    updater = any(("обновление до" in n or "update to" in n) and ("шаг" in n or "step" in n) for n in names)
+    if updater:
+        # The four step titles are labels, not buttons. Only press the visible launch control.
+        for n in nodes:
+            if n.get("package") == package and name(n) in {"запустить", "start", "run"} and n.get("enabled") != "false":
+                return tap(n)
+        return False
+
     for node in nodes:
         if node.get("package") not in (package, "com.android.systemui"):
             continue
-        name = (node.get("text") or node.get("content-desc") or "").strip().casefold()
-        timezone = name.startswith("gmt+1 - europe/berlin") and any("выбор временного пояса" in (n.get("text") or "").casefold() for n in nodes)
-        pack = bool(re.fullmatch(r"(?:скачать пакет|установить|download service pack|install) sp\d+", name))
-        if name not in labels and not timezone and not pack:
+        if node.get("enabled") == "false":
             continue
-        m = re.findall(r"\d+", node.get("bounds", ""))
-        if len(m) == 4:
-            x1,y1,x2,y2 = map(int,m)
-            if x2 > x1 and y2 > y1:
-                shell("input", "tap", str((x1+x2)//2), str((y1+y2)//2))
-                print("Tapped known setup label:", name, flush=True)
-                return True
+        value = name(node)
+        timezone = value.startswith("gmt+1 - europe/berlin") and any("выбор временного пояса" in n for n in names)
+        if value not in labels and not timezone:
+            continue
+        if tap(node):
+            return True
     return False
 
 def export():
@@ -87,7 +106,7 @@ def main():
     adb("install","/tmp/glavtv.apk",timeout=120)
     shell("monkey","-p",package,"-c","android.intent.category.LAUNCHER","1")
     safe_labels={"got it","зап. европа","западная европа","western europe",
-                 "установить","install","скачать","download","скачать и проверить","download and test",
+                 "установить","install","скачать","download",
                  "обновить список поставщиков","update providers list"}
     # Only normal UI actions; do not enter credentials, change the app, or bypass authentication.
     # Let the normal updater finish all service packs; do not treat the first manifest as a complete installation.
