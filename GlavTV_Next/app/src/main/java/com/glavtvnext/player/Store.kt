@@ -18,8 +18,13 @@ class Store(context: Context) {
     fun ids(key: String, value: Set<String>) = set(key, value.joinToString(","))
     fun position(id: String): Long = prefs.getLong("pos_$id", 0)
     fun position(id: String, value: Long) { prefs.edit().putLong("pos_$id", value).apply() }
-    fun feeds(): List<Feed> = runCatching { val a = JSONArray(get("feeds", "[]")); (0 until a.length()).map { a.getJSONObject(it).let { o -> Feed(o.getString("name"), o.getString("url"), o.getString("type"), o.optString("sourceId"), o.optBoolean("ageRestricted"), o.optString("logo").takeIf(::httpsUrl).orEmpty()) } } }.getOrDefault(emptyList())
-    fun feeds(items: List<Feed>) = set("feeds", JSONArray().apply { items.forEach { put(JSONObject().put("name", it.name).put("url", it.url).put("type", it.type).put("sourceId", it.sourceId).put("ageRestricted",it.ageRestricted).put("logo",it.logo)) } }.toString())
+    private fun savedFeeds(): List<Feed> = runCatching { val a = JSONArray(get("feeds", "[]")); (0 until a.length()).map { a.getJSONObject(it).let { o -> Feed(o.getString("name"), o.getString("url"), o.getString("type"), o.optString("sourceId"), o.optBoolean("ageRestricted"), o.optString("logo").takeIf(::httpsUrl).orEmpty()) } } }.getOrDefault(emptyList())
+    fun feeds(): List<Feed> = mergeBuiltinFeeds(savedFeeds(),ids("disabledBuiltinFeeds"))
+    fun feeds(items: List<Feed>) {
+        ids("disabledBuiltinFeeds",builtinFeeds.filter { original -> items.none { it.id==original.id } }.map { it.id }.toSet())
+        saveFeeds(items)
+    }
+    private fun saveFeeds(items: List<Feed>) = set("feeds", JSONArray().apply { items.forEach { put(JSONObject().put("name", it.name).put("url", it.url).put("type", it.type).put("sourceId", it.sourceId).put("ageRestricted",it.ageRestricted).put("logo",it.logo)) } }.toString())
     fun cache(): List<Video> = runCatching { parseJson(get("cache", "[]")) }.getOrDefault(emptyList())
     fun cache(items: List<Video>) = set("cache", JSONArray().apply { items.forEach { put(JSONObject().put("title",it.title).put("url",it.url).put("image",it.image).put("category",it.category).put("description",it.description).put("mime",it.mime).put("ageRestricted",it.ageRestricted).put("sourceId",it.sourceId).put("feedId",it.feedId)) } }.toString())
 }
@@ -29,7 +34,7 @@ fun parseJson(text: String): List<Video> {
         val o = a.optJSONObject(i) ?: return@mapNotNull null
         val url = o.optString("url")
         if (!playableUrl(url)) return@mapNotNull null
-        Video(videoId(url), o.optString("title").ifBlank { URI(url).host }, url, o.optString("image").takeIf(::httpsUrl).orEmpty(), o.optString("category").ifBlank { "Видео" }, o.optString("description"), o.optString("mime").takeIf { it in setOf("application/x-mpegURL", "application/dash+xml", "video/mp4", "application/vnd.ms-sstr+xml", "application/rtsp") }.orEmpty(), ageRestricted = o.optBoolean("ageRestricted") || o.optBoolean("adult") || explicitlyAdult(o.optString("category")), sourceId = o.optString("sourceId"), feedId = o.optString("feedId"))
+        Video(videoId(url), o.optString("title").ifBlank { URI(url).host }, url, o.optString("image").takeIf(::httpsUrl).orEmpty(), o.optString("category").ifBlank { "Видео" }, o.optString("description"), o.optString("mime").takeIf { it in setOf("application/x-mpegURL", "application/dash+xml", "video/mp4", "application/vnd.ms-sstr+xml", "application/rtsp", YOUTUBE_PAGE) }.orEmpty(), ageRestricted = o.optBoolean("ageRestricted") || o.optBoolean("adult") || explicitlyAdult(o.optString("category")), sourceId = o.optString("sourceId"), feedId = o.optString("feedId"))
     }.let(::mergeVideos)
 }
 private fun readCatalog(input: java.io.InputStream): String = input.use {
@@ -58,6 +63,7 @@ private suspend fun loadFeedRaw(feed: Feed, context: Context): List<Video> = wit
     }
     if (feed.type == "Видео") { require(playableUrl(feed.url)); return@withContext listOf(Video(videoId(feed.url), feed.name, feed.url)) }
     require(httpsUrl(feed.url)) { "Требуется HTTPS" }
+    if(feed.type==YOUTUBE_ATOM) require(builtinFeeds.any { it.id==feed.id }) { "Неизвестная официальная лента" }
     var current = feed.url
     repeat(5) {
         val conn = URL(current).openConnection() as HttpsURLConnection
@@ -67,11 +73,13 @@ private suspend fun loadFeedRaw(feed: Feed, context: Context): List<Video> = wit
             if (status in setOf(301,302,303,307,308)) {
                 current = URI(current).resolve(conn.getHeaderField("Location") ?: error("Нет адреса перенаправления")).toString()
                 require(httpsUrl(current)) { "Небезопасное перенаправление" }
+                if(feed.type==YOUTUBE_ATOM) require(URI(current).host=="www.youtube.com") { "Неожиданный адрес ленты" }
             } else {
                 check(status in 200..299) { "HTTP $status" }
                 val bytes = conn.inputStream.use { input -> val out = java.io.ByteArrayOutputStream(); val buf = ByteArray(8192); while (true) { val n = input.read(buf); if (n < 0) break; check(out.size()+n <= 8*1024*1024) { "Каталог больше 8 МБ" }; out.write(buf,0,n) }; out.toByteArray() }
                 val body = bytes.toString(Charsets.UTF_8)
                 return@withContext when (feed.type) {
+                    YOUTUBE_ATOM -> parseYoutubeAtom(body,MOSFILM_CHANNEL)
                     "JSON" -> parseJson(body)
                     "GlavTV XML" -> parseGlavXml(body)
                     else -> parseM3u(body, current)

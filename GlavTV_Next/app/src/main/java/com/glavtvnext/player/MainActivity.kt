@@ -132,7 +132,7 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
                     try {
                         val entries = loadFeed(feed, context)
                         result += entries
-                        statuses[feed.id] = if(feed.type == "Видео") "Ссылка сохранена; видео не проверено" else "Каталог загружен: ${entries.size}; видео ещё не проверено"
+                        statuses[feed.id] = if(feed.type==YOUTUBE_ATOM) "Официальная лента: ${entries.size} записей; просмотр в YouTube" else if(feed.type == "Видео") "Ссылка сохранена; видео не проверено" else "Каталог загружен: ${entries.size}; видео ещё не проверено"
                     } catch (e: CancellationException) { throw e }
                     catch (e: Exception) {
                         failures++
@@ -170,9 +170,20 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
             }
         }
     }
-    LaunchedEffect(Unit) { if (autoRefresh && feeds.isNotEmpty()) refresh() }
+    LaunchedEffect(Unit) { if ((autoRefresh || (videos.isEmpty() && store.get("initialCatalogLoaded","false")!="true")) && feeds.isNotEmpty()) { refresh(); store.set("initialCatalogLoaded","true") } }
     fun toggle(id: String) { favorites = if (id in favorites) favorites-id else favorites+id; store.ids("favorites", favorites) }
-    fun play(video: Video) { if (video.ageRestricted && !showRestricted) return; history = history+video.id; store.ids("history",history); playing = video }
+    fun play(video: Video) {
+        if (video.ageRestricted && !showRestricted) return
+        if(video.mime==YOUTUBE_PAGE){
+            if(!youtubeWatchUrl(video.url)){notice="Некорректная ссылка YouTube";return}
+            try {
+                context.startActivity(Intent(Intent.ACTION_VIEW,android.net.Uri.parse(video.url)))
+                history=history+video.id;store.ids("history",history)
+            } catch (_:android.content.ActivityNotFoundException) { notice="Нет приложения для просмотра YouTube" }
+            return
+        }
+        history=history+video.id;store.ids("history",history);playing=video
+    }
     val landscape = androidx.compose.ui.platform.LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     val tv = (context.getSystemService(android.content.Context.UI_MODE_SERVICE) as UiModeManager).currentModeType == Configuration.UI_MODE_TYPE_TELEVISION
     val initialFocus = remember { FocusRequester() }
@@ -215,7 +226,7 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
                                     LazyColumn(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(10.dp)) {
                                         item {
                                             Text("Оригинальные сервисы: ${sources.size} из 53",style=MaterialTheme.typography.titleLarge)
-                                            Text("Найденные сервисы не равны подключённым каталогам. Подключённые каталоги обновляются при запуске.",style=MaterialTheme.typography.bodySmall)
+                                            Text("Официальная лента Мосфильма подключается автоматически. Остальным сервисам нужны рабочие интерфейсы. Подключённые каталоги обновляются при запуске.",style=MaterialTheme.typography.bodySmall)
                                             Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                                                 Button(onClick={selectedSource=null;adding=true},enabled=!busy,modifier=Modifier.weight(1f)){Text("Добавить")}
                                                 OutlinedButton(onClick={importCatalog.launch(arrayOf("*/*"))},enabled=!busy,modifier=Modifier.weight(1f)){Text("Импорт файла")}
@@ -238,9 +249,10 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
                                                 SourceMark(source.title,connections.firstOrNull()?.logo.orEmpty());Spacer(Modifier.width(10.dp))
                                                 Column(Modifier.weight(1f)){
                                                     Text(source.title,style=MaterialTheme.typography.titleMedium)
-                                                    Text(if(connections.isEmpty()) source.status else "Подключено каталогов: ${connections.size}",style=MaterialTheme.typography.bodySmall)
+                                                    Text(if(connections.isEmpty()) source.status else "Настроено каталогов: ${connections.size}",style=MaterialTheme.typography.bodySmall)
                                                 }
-                                                if(canAttachCatalog(source)) TextButton(onClick={selectedSource=source;adding=true},enabled=!busy){Text("Подключить")}
+                                                if(source.id=="mosfilm" && connections.isEmpty()) TextButton(onClick={val next=(feeds+builtinFeeds).distinctBy{it.id};feeds=next;store.feeds(next);refresh(next)},enabled=!busy){Text("Подключить")} else if(canAttachCatalog(source) && source.id!="mosfilm") TextButton(onClick={selectedSource=source;adding=true},enabled=!busy){Text("Подключить")}
+                                                if(source.id=="mosfilm") IconButton(onClick={try{context.startActivity(Intent(Intent.ACTION_VIEW,android.net.Uri.parse("https://www.youtube.com/channel/"+MOSFILM_CHANNEL)))}catch(_:android.content.ActivityNotFoundException){notice="Нет приложения для просмотра YouTube"}}){Icon(painterResource(R.drawable.p_play),contentDescription="Официальный канал Мосфильма")}
                                             }}
                                         }
                                     }
@@ -266,7 +278,7 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
                                     Text("Оформление",style=MaterialTheme.typography.titleLarge)
                                     Options(listOf("Системная","Тёмная","Светлая"),theme){theme=it;store.set("theme",it)}
                                     OutlinedButton(onClick={history=emptySet();store.ids("history",history)}){Text("Очистить историю")}
-                                    Text("Версия 0.2.0 • Media3 / Compose")
+                                    Text("Версия 0.2.1 • Media3 / Compose")
                                 }
                                 else -> {
                                     OutlinedTextField(query,{query=it},modifier=Modifier.fillMaxWidth(),label={Text("Поиск по названию")},singleLine=true,trailingIcon={if(query.isNotEmpty())TextButton(onClick={query=""}){Text("Сброс")}})
@@ -304,7 +316,7 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
             Text(v.title.take(1).uppercase().ifBlank { "▶" },style=MaterialTheme.typography.headlineLarge,color=MaterialTheme.colorScheme.onSurfaceVariant)
             if(v.image.isNotBlank()) AsyncImage(model=v.image,contentDescription=v.title,modifier=Modifier.fillMaxSize(),contentScale=ContentScale.Crop)
         }
-        Column(Modifier.padding(10.dp)){ Text(v.title,style=MaterialTheme.typography.titleMedium,maxLines=2,overflow=TextOverflow.Ellipsis);Text(v.category,style=MaterialTheme.typography.labelMedium,maxLines=1,overflow=TextOverflow.Ellipsis);if(feed!=null) Row(verticalAlignment=Alignment.CenterVertically){SourceMark(feed.name,feed.logo,24);Spacer(Modifier.width(6.dp));Text(feed.name,style=MaterialTheme.typography.labelSmall,maxLines=1,overflow=TextOverflow.Ellipsis)};IconButton(onClick=toggle){Icon(painterResource(R.drawable.n_favorite),contentDescription=if(favorite)"Удалить из избранного" else "Добавить в избранное",tint=if(favorite)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)} }
+        Column(Modifier.padding(10.dp)){ Text(v.title,style=MaterialTheme.typography.titleMedium,maxLines=2,overflow=TextOverflow.Ellipsis);Text(v.category,style=MaterialTheme.typography.labelMedium,maxLines=1,overflow=TextOverflow.Ellipsis);if(v.mime==YOUTUBE_PAGE) Text("Просмотр в YouTube",style=MaterialTheme.typography.labelSmall);if(feed!=null) Row(verticalAlignment=Alignment.CenterVertically){SourceMark(feed.name,feed.logo,24);Spacer(Modifier.width(6.dp));Text(feed.name,style=MaterialTheme.typography.labelSmall,maxLines=1,overflow=TextOverflow.Ellipsis)};IconButton(onClick=toggle){Icon(painterResource(R.drawable.n_favorite),contentDescription=if(favorite)"Удалить из избранного" else "Добавить в избранное",tint=if(favorite)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)} }
     }
 }
 @Composable private fun SourceMark(name: String, logo: String, size: Int = 44) {
