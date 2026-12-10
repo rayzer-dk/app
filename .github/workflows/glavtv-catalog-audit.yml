@@ -9,7 +9,7 @@ permissions:
 jobs:
   audit:
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - name: Check export script syntax
@@ -48,7 +48,7 @@ jobs:
           profile: pixel_5
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -dns-server 8.8.8.8,1.1.1.1 -netspeed full -netdelay none
-          script: adb root && adb wait-for-device && python3 .github/scripts/glavtv-catalog-export.py
+          script: adb root && adb wait-for-device && python3 .github/scripts/glavtv-catalog-export.py && python3 .github/scripts/glavtv-provider-ui-audit.py
       - name: Upload non-sensitive fresh-install diagnostics
         if: always()
         uses: actions/upload-artifact@v4
