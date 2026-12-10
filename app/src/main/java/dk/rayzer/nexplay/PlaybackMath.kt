@@ -33,3 +33,5 @@ internal fun networkEngine(scheme: String?, hasHost: Boolean, hasCredentials: Bo
         "smb" -> if (compat) "vlc" else null
         else -> null
     }
+
+internal fun seekSide(x: Float, width: Float): Int = if (width <= 0f) 0 else if (x < width * .35f) -1 else if (x > width * .65f) 1 else 0

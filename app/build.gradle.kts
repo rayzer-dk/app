@@ -10,8 +10,8 @@ android {
         applicationId = "dk.rayzer.nexplay"
         minSdk = 29
         targetSdk = 36
-        versionCode = 12
-        versionName = "0.2.1"
+        versionCode = 13
+        versionName = "0.2.2"
     }
     flavorDimensions += "engine"
     productFlavors {

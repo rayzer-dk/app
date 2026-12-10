@@ -13,6 +13,9 @@ class PlaybackMathTest {
         assertFalse(shouldPollProgress(true, false, false))
         assertFalse(shouldPollProgress(true, true, true))
     }
+    @Test fun seekZones() {
+        assertEquals(-1, seekSide(10f,100f)); assertEquals(0,seekSide(50f,100f)); assertEquals(1,seekSide(90f,100f)); assertEquals(0,seekSide(0f,0f))
+    }
     @Test fun networkRouting() {
         assertEquals("media3", networkEngine("https", true, false, false))
         assertEquals("media3", networkEngine("rtsp", true, false, true))

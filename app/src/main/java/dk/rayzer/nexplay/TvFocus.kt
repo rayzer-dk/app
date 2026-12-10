@@ -15,5 +15,5 @@ internal val TV_MEDIA_KEYS = setOf(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.K
 internal fun Modifier.tvFocus(enabled: Boolean): Modifier = if (!enabled) this else composed {
     var focused by remember { mutableStateOf(false) }
     onFocusChanged { focused = it.hasFocus }
-        .border(if (focused) 3.dp else 0.dp, if (focused) Color(0xFF91C4FF) else Color.Transparent, RoundedCornerShape(12.dp))
+        .border(if (focused) 3.dp else 0.dp, if (focused) Color(0xFFFF971F) else Color.Transparent, RoundedCornerShape(12.dp))
 }
