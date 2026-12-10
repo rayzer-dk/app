@@ -76,6 +76,8 @@ internal static class SelfTest
         try
         {
             void Check(bool ok,string name){if(!ok)throw new InvalidOperationException(name);}
+            var audius=Providers.ParseAudius("""{"data":[{"id":"Ab12","title":"New single","user":{"name":"Artist"},"duration":185,"is_streamable":true,"is_stream_gated":false,"artwork":{"150x150":"https://creatornode2.audius.co/content/example/150x150.jpg"}},{"id":"CD34","title":"Gated","user":{"name":"Artist"},"duration":180,"is_streamable":true,"is_stream_gated":true},{"id":"EF56","title":"Preview only","user":{"name":"Artist"},"duration":180,"is_streamable":false}]}""");
+            Check(audius.Count==1&&audius[0].Id=="Audius:Ab12"&&audius[0].Duration=="3:05"&&audius[0].ArtworkUrl.Length>0&&!Providers.SupportsDownload("Audius"),"Audius native catalog, artwork and public-only playback");
             Check(Providers.OperationKey("""{"tracks":[{"id":456,"streaming":"test-key","download":""}]}""","456",false)=="test-key","Playback grant");
             Check(Providers.OperationKey("""{"tracks":[{"id":456,"streaming":"test-key","download":false}]}""","456",true)==null,"Separate download denial");
             var missing=new Track("gone","Unavailable","Test","Z3.FM","https://z3.fm/song/1");

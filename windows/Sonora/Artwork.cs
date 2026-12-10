@@ -29,6 +29,8 @@ internal static class Artwork
     {
         if(string.IsNullOrWhiteSpace(address)||address.Length>2048||!Uri.TryCreate(address,UriKind.Absolute,out var u))return "";
         if(u.Scheme!="https"||u.Port!=443||u.UserInfo.Length!=0||u.Fragment.Length!=0)return "";
+        // Audius returns cover URLs from its content nodes. Keep requests restricted to Audius-controlled hostnames and image routes.
+        if(Providers.AudiusHost(u)&&u.Query.Length==0&&(u.AbsolutePath.StartsWith("/content/",StringComparison.Ordinal)||u.AbsolutePath.StartsWith("/ipfs/",StringComparison.Ordinal))&&Path.GetExtension(u.AbsolutePath).ToLowerInvariant() is ".jpg" or ".jpeg" or ".png" or ".webp")return u.AbsoluteUri;
         // Easy Apps publishes relative and extensionless cover CDN links.
         // Permit known image paths only; never request audio or stream handlers.
         if(u.Host is "static.hitmcdn.com" or "hitmcdn.com" or "labs.easyapps.kz" or "eu.hitmotop.com"){

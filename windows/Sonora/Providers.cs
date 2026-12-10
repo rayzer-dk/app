@@ -16,7 +16,7 @@ namespace Sonora;
 public sealed class Providers : IDisposable
 {
     internal const string DefaultSource="Зайцев.NET";
-    public static readonly string[] Names={DefaultSource,"Z3.FM","UKRtone","Easy Apps RU","Easy Apps UA","Музпортал",Radio.Source};
+    public static readonly string[] Names={DefaultSource,"Z3.FM","UKRtone","Easy Apps RU","Easy Apps UA","Музпортал","Audius",Radio.Source};
     public const string AllSources="Общий поиск";
     internal const string VkWebSource="VK Музыка (браузер)";
     internal static readonly string VkWebAddress="https://music.vk.com/";
@@ -30,6 +30,7 @@ public sealed class Providers : IDisposable
         new("Easy Apps RU (ZK)","https://labs.easyapps.kz/apps/z3/data/popular?page=1","Сервер каталога RU (JSON), не веб-плеер","Открыть каталог"),
         new("Easy Apps UA (ZK)","https://labs.easyapps.kz/apps/z3/uk/popular/page/1","Сервер каталога UA (JSON), не веб-плеер","Открыть каталог"),
         new("Музпортал","https://muzportal.net/","Публичный музыкальный сайт","Открыть сайт"),
+        new("Audius","https://audius.co/","Современная международная музыка; официальный API, открытые треки","Открыть сайт"),
         new("Интернет-радио","https://www.radio-browser.info/","Общедоступная база радиостанций","Открыть сайт")
     };
     internal static readonly SourceLink[] ExternalLinks={
@@ -124,6 +125,7 @@ Rnnyp58XRStJ
             SslOptions=new System.Net.Security.SslClientAuthenticationOptions{CertificateChainPolicy=chain}
         }){Timeout=Timeout.InfiniteTimeSpan};
     });
+    internal static bool AudiusHost(Uri u)=>u.Host.EndsWith(".audius.co",StringComparison.OrdinalIgnoreCase)&&u.Host!="www.audius.co"&&u.Host!="api.audius.co";
     private static bool Secure(Uri u)=>u.Scheme=="https"&&u.Port==443&&u.UserInfo.Length==0&&u.Fragment.Length==0&&u.AbsoluteUri.Length<=4096;
     private static bool Host(string source,Uri u,bool media=false)=>Secure(u)&&(source switch
     {
@@ -131,6 +133,7 @@ Rnnyp58XRStJ
         "Зайцев.NET"=>u.Host is "zaycev.net" or "www.zaycev.net" or "ru.zaycev.net" || media&&(u.Host=="dl.zaycev.net"||Regex.IsMatch(u.Host,@"^zaycev\.[a-z0-9-]{1,63}\.zerocdn\.com$")),
         "UKRtone"=>u.Host is "ukrtone.com" or "www.ukrtone.com" || media&&u.Host=="dlapi.ukrtone.com",
         "Музпортал"=>u.Host=="muzportal.net",
+        "Audius"=>u.Host=="api.audius.co"||media&&AudiusHost(u),
         "Easy Apps RU" or "Easy Apps UA"=>u.Host=="labs.easyapps.kz"||media&&u.Host=="eu.hitmotop.com",
         _=>false
     });
@@ -165,7 +168,7 @@ Rnnyp58XRStJ
             if(source=="Z3.FM"){req.Version=HttpVersion.Version20;req.VersionPolicy=HttpVersionPolicy.RequestVersionOrLower;}
             var version=typeof(Providers).Assembly.GetName().Version;
             req.Headers.UserAgent.ParseAdd("Sonora/"+(version?.ToString(3)??"0.2.5")+" (Windows)");
-            req.Headers.Accept.ParseAdd(media?"audio/mpeg, application/octet-stream, */*":current.AbsolutePath.StartsWith("/api/external/track/download/",StringComparison.Ordinal)?"text/plain":current.AbsolutePath.Contains("/api/")||source.StartsWith("Easy Apps",StringComparison.Ordinal)?"application/json":source is "Z3.FM" or "UKRtone"?"text/html":"text/html, application/json, */*");
+            req.Headers.Accept.ParseAdd(media?"audio/mpeg, application/octet-stream, */*":current.AbsolutePath.StartsWith("/api/external/track/download/",StringComparison.Ordinal)?"text/plain":current.AbsolutePath.Contains("/api/")||(source.StartsWith("Easy Apps",StringComparison.Ordinal)||source=="Audius")?"application/json":source is "Z3.FM" or "UKRtone"?"text/html":"text/html, application/json, */*");
             if(referer!=null)req.Headers.Referrer=referer;
             if(range)req.Headers.Range=new RangeHeaderValue(offset,rangeEnd);
             if(body!=null){req.Content=new StringContent(body,System.Text.Encoding.UTF8,"application/json");req.Headers.TryAddWithoutValidation("Origin","https://zaycev.net");}
@@ -278,6 +281,12 @@ Rnnyp58XRStJ
         if(page is <1 or >100)throw new IOException("Конец каталога");
         query=query.Trim();
         if(source==Radio.Source)return await Radio.Catalog(query,page,ct,country,language,genre);
+        if(source=="Audius"){
+            var route=query.Length==0?"tracks/trending?time=week":"tracks/search?query="+Uri.EscapeDataString(query[..Math.Min(query.Length,120)]);
+            var url=new Uri("https://api.audius.co/v1/"+route+"&limit=50&offset="+((page-1)*50)+"&app_name=Sonora");
+            var (json,_)=await GetText(source,url,ct).ConfigureAwait(false);
+            return ParseAudius(json);
+        }
         if(source.StartsWith("Easy Apps",StringComparison.Ordinal))
         {
             var uk=source.EndsWith("UA",StringComparison.Ordinal);
@@ -306,6 +315,35 @@ Rnnyp58XRStJ
         if(parsed.Count==0&&source=="Z3.FM"&&!Z3EmptyResult(html))throw new IOException("Z3.FM: каталог не распознан");
         if(parsed.Count==0&&source=="UKRtone")throw new IOException("UKRtone: не распознаны карточки каталога");
         return parsed.Where(t=>source=="Z3.FM"||Matches(t,query)).ToList();
+    }
+    internal static List<Track> ParseAudius(string json)
+    {
+        using var doc=JsonDocument.Parse(json);
+        if(doc.RootElement.ValueKind!=JsonValueKind.Object||!doc.RootElement.TryGetProperty("data",out var data)||data.ValueKind!=JsonValueKind.Array)throw new IOException("Audius: неверный ответ каталога");
+        var rows=new List<Track>();
+        foreach(var e in data.EnumerateArray().Take(100)){
+            if(!AudiusPublic(e)||!e.TryGetProperty("user",out var user)||user.ValueKind!=JsonValueKind.Object)continue;
+            var id=TextField(e,"id");var title=Clean(TextField(e,"title"));var artist=Clean(TextField(user,"name"));
+            if(!Regex.IsMatch(id,@"^[A-Za-z0-9]{1,32}$")||title.Length is 0 or >300||artist.Length is 0 or >300)continue;
+            if(!e.TryGetProperty("duration",out var duration)||duration.ValueKind!=JsonValueKind.Number||!duration.TryGetInt32(out int seconds)||seconds<1||seconds>86400)continue;
+            var cover="";
+            if(e.TryGetProperty("artwork",out var art)&&art.ValueKind==JsonValueKind.Object){
+                foreach(var size in new[]{"480x480","150x150","1000x1000"}){
+                    cover=Artwork.Allowed(TextField(art,size));if(cover.Length>0)break;
+                }
+            }
+            rows.Add(new Track("Audius:"+id,title,artist,"Audius","https://api.audius.co/v1/tracks/"+id,seconds/60+":"+(seconds%60).ToString("00"),ArtworkUrl:cover));
+        }
+        return rows.DistinctBy(t=>t.Id).ToList();
+    }
+    private static bool AudiusPublic(JsonElement e)
+    {
+        if(e.ValueKind!=JsonValueKind.Object||!e.TryGetProperty("is_streamable",out var streamable)||streamable.ValueKind!=JsonValueKind.True)return false;
+        foreach(var key in new[]{"is_stream_gated","is_unlisted","is_delete","is_scheduled_release"})
+            if(e.TryGetProperty(key,out var v)&&v.ValueKind==JsonValueKind.True)return false;
+        if(e.TryGetProperty("allowed_api_keys",out var keys)&&keys.ValueKind==JsonValueKind.Array&&keys.GetArrayLength()>0)return false;
+        if(e.TryGetProperty("stream_conditions",out var conditions)&&conditions.ValueKind!=JsonValueKind.Null&&!(conditions.ValueKind==JsonValueKind.Object&&!conditions.EnumerateObject().Any()))return false;
+        return true;
     }
     internal static string EasyAppsImage(string? raw,bool ukrainian)
     {
@@ -616,6 +654,7 @@ Rnnyp58XRStJ
             "UKRtone"=>u.AbsolutePath.EndsWith(".mp3",StringComparison.OrdinalIgnoreCase)&&u.Query==""||u.AbsolutePath=="/index.php"&&Regex.IsMatch(u.Query,@"^\?do=download&id=\d+$"),
             "Зайцев.NET"=>u.Host=="dl.zaycev.net"||u.Host.EndsWith(".zerocdn.com",StringComparison.Ordinal),
             "Музпортал"=>u.Query.Length==0&&u.AbsolutePath.StartsWith("/uploads/music/",StringComparison.Ordinal)&&u.AbsolutePath.EndsWith(".mp3",StringComparison.OrdinalIgnoreCase),
+            "Audius"=>u.Host=="api.audius.co"?Regex.IsMatch(u.AbsolutePath,@"^/v1/tracks/[A-Za-z0-9]{1,32}/stream$")&&u.Query=="?app_name=Sonora":AudiusHost(u)&&(u.AbsolutePath.StartsWith("/content/",StringComparison.Ordinal)||u.AbsolutePath.StartsWith("/ipfs/",StringComparison.Ordinal)||u.AbsolutePath.StartsWith("/tracks/",StringComparison.Ordinal)),
             _=>u.Host=="labs.easyapps.kz"&&u.AbsolutePath.StartsWith("/apps/z3/",StringComparison.Ordinal)&&(u.AbsolutePath.EndsWith(".mp3",StringComparison.OrdinalIgnoreCase)||u.AbsolutePath=="/apps/z3/uk/stream.php")||u.Host=="eu.hitmotop.com"&&u.AbsolutePath.StartsWith("/get/music/",StringComparison.Ordinal)
         };
     }
@@ -685,6 +724,13 @@ Rnnyp58XRStJ
     private async Task<Uri> Resolve(Track t,bool download,CancellationToken ct,HttpClient? siteSession=null)
     {
         if(!Uri.TryCreate(t.Page,UriKind.Absolute,out var page)||!Host(t.Source,page))throw new IOException("Некорректная запись");
+        if(t.Source=="Audius"){
+            if(download)throw new IOException("Audius: скачивание пока не подключено");
+            if(!Regex.IsMatch(page.AbsolutePath,@"^/v1/tracks/[A-Za-z0-9]{1,32}$")||page.Query.Length!=0||t.Id!="Audius:"+page.Segments.Last())throw new IOException("Audius: неверная запись");
+            var (json,_)=await GetText(t.Source,page,ct).ConfigureAwait(false);using var doc=JsonDocument.Parse(json);
+            if(!doc.RootElement.TryGetProperty("data",out var entry)||!AudiusPublic(entry)||TextField(entry,"id")!=page.Segments.Last())throw new IOException("Audius: воспроизведение недоступно");
+            return new Uri(page.AbsoluteUri+"/stream?app_name=Sonora");
+        }
         if(t.Source.StartsWith("Easy Apps",StringComparison.Ordinal))
         {
             var (json,_)=await GetText(t.Source,page,ct);using var doc=EasyAppsJson(json);
@@ -771,7 +817,7 @@ Rnnyp58XRStJ
         var media=Link(page,Attr(hero,"data-audio-320"),t.Source,true);
         return media!=null&&MediaRoute(t.Source,media)?media:null;
     }
-    internal static bool SupportsDownload(string source)=>source!=Radio.Source&&source!="Музпортал";
+    internal static bool SupportsDownload(string source)=>source!=Radio.Source&&source!="Музпортал"&&source!="Audius";
     public static string? OperationKey(string json,string id,bool download)
     {
         using var doc=JsonDocument.Parse(json);

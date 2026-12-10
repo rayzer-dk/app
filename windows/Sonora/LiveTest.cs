@@ -30,7 +30,7 @@ internal static class LiveTest
                     results.Add(source+" catalog artwork URLs "+rows.Count(t=>!string.IsNullOrWhiteSpace(t.ArtworkUrl))+"/"+rows.Count);
                 }
                 catch(Exception e){results.Add(source+" catalog FAIL "+Describe(e));failed=true;File.WriteAllLines(report,results);continue;}
-                if(source.StartsWith("Easy Apps",StringComparison.Ordinal)){
+                if(source.StartsWith("Easy Apps",StringComparison.Ordinal)||source=="Audius"){
                     var covers=rows.Where(t=>!string.IsNullOrWhiteSpace(t.ArtworkUrl)).Take(3).ToArray();
                     var loaded=0;
                     using var artworkLimit=new CancellationTokenSource(TimeSpan.FromSeconds(45));
@@ -39,7 +39,7 @@ internal static class LiveTest
                         catch(OperationCanceledException){break;}
                     }
                     results.Add(source+" catalog artwork decode "+(loaded>0?"PASS":covers.Length>0?"FAIL":"UNVERIFIED")+" ("+loaded+"/"+covers.Length+" sampled; public cover URLs "+rows.Count(t=>!string.IsNullOrWhiteSpace(t.ArtworkUrl))+"/"+rows.Count+")");
-                    if(covers.Length>0&&loaded==0)failed=true;
+                    if((covers.Length>0||source=="Audius")&&loaded==0)failed=true;
                 }
                 if(source!=Radio.Source){
                     try{
