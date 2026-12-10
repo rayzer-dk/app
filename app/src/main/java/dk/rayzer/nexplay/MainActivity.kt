@@ -1,5 +1,9 @@
 package dk.rayzer.nexplay
 
+import android.app.PictureInPictureParams
+import android.content.pm.PackageManager
+import android.content.res.Configuration
+import android.util.Rational
 import android.content.Context
 import android.content.Intent
 import android.media.AudioManager
@@ -18,6 +22,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.text.style.TextOverflow
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -48,6 +58,17 @@ class MainActivity : ComponentActivity() {
     private var recent by mutableStateOf<List<Uri>>(emptyList())
     private val prefs by lazy { getSharedPreferences("playback", Context.MODE_PRIVATE) }
     private val audio by lazy { getSystemService(Context.AUDIO_SERVICE) as AudioManager }
+    private var folderUri by mutableStateOf<Uri?>(null)
+    private var pip by mutableStateOf(false)
+    private val openFolder = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) {
+            persist(uri)
+            if (contentResolver.persistedUriPermissions.any { it.uri == uri && it.isReadPermission }) {
+                folderUri = uri
+                prefs.edit().putString("folder", uri.toString()).apply()
+            } else error = "Не удалось сохранить доступ к папке"
+        }
+    }
     private val openFile = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) { persist(uri); load(uri) }
     }
@@ -58,8 +79,17 @@ class MainActivity : ComponentActivity() {
             else { persist(uri); subtitle = uri; source?.let { load(it, uri, true) } }
         }
     }
+    private fun canReadPersistently(uri: Uri): Boolean =
+        contentResolver.persistedUriPermissions.any {
+            it.isReadPermission && (it.uri == uri || runCatching {
+                android.provider.DocumentsContract.isTreeUri(it.uri) &&
+                    android.provider.DocumentsContract.isTreeUri(uri) &&
+                    it.uri.authority == uri.authority &&
+                    android.provider.DocumentsContract.getTreeDocumentId(it.uri) == android.provider.DocumentsContract.getTreeDocumentId(uri)
+            }.getOrDefault(false))
+        }
     private fun rememberRecent(uri: Uri) {
-        if (uri.scheme != "content" || contentResolver.persistedUriPermissions.none { it.uri == uri && it.isReadPermission }) return
+        if (uri.scheme != "content" || !canReadPersistently(uri)) return
         recent = (listOf(uri) + recent.filter { it != uri }).take(20)
         prefs.edit().putString("recent", recent.joinToString("\n")).apply()
     }
@@ -103,7 +133,8 @@ class MainActivity : ComponentActivity() {
             })
         }
         themeMode = prefs.getString("theme", "system") ?: "system"
-        recent = prefs.getString("recent", "").orEmpty().lineSequence().filter { it.isNotBlank() }.map { Uri.parse(it) }.filter { uri -> contentResolver.persistedUriPermissions.any { it.uri == uri && it.isReadPermission } }.take(20).toList()
+        folderUri = prefs.getString("folder", null)?.let(Uri::parse)?.takeIf { canReadPersistently(it) }
+        recent = prefs.getString("recent", "").orEmpty().lineSequence().filter { it.isNotBlank() }.map { Uri.parse(it) }.filter { uri -> canReadPersistently(uri) }.take(20).toList()
         setContent {
             val dark = themeMode == "dark" || (themeMode == "system" && isSystemInDarkTheme())
             MaterialTheme(colorScheme = if (dark) darkColorScheme(primary = Color(0xFF91C4FF)) else lightColorScheme(primary = Color(0xFF145FA8))) { Screen() }
@@ -122,7 +153,18 @@ class MainActivity : ComponentActivity() {
         outState.putString("subtitle", subtitle?.toString())
         super.onSaveInstanceState(outState)
     }
-    override fun onStop() { savePosition(); engine?.pause(); super.onStop() }
+    private fun startPip() {
+        val p = engine ?: return
+        if (!packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE) || p.videoSize.width <= 0 || p.videoSize.height <= 0) return
+        val ratio = (p.videoSize.width.toFloat() / p.videoSize.height).coerceIn(1f / 2.39f, 2.39f)
+        runCatching { enterPictureInPictureMode(PictureInPictureParams.Builder().setAspectRatio(Rational((ratio * 1000).roundToInt(), 1000)).build()) }
+            .onFailure { error = "Режим картинка в картинке недоступен" }
+    }
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        pip = isInPictureInPictureMode
+    }
+    override fun onStop() { savePosition(); if (!isInPictureInPictureMode) engine?.pause(); super.onStop() }
     override fun onDestroy() { engine?.release(); engine = null; super.onDestroy() }
 
     @Composable private fun Screen() {
@@ -152,6 +194,34 @@ class MainActivity : ComponentActivity() {
         var resize by remember { mutableIntStateOf(AspectRatioFrameLayout.RESIZE_MODE_FIT) }
         var moreMenu by remember { mutableStateOf(false) }
         var qualityMenu by remember { mutableStateOf(false) }
+        var mediaInfo by remember { mutableStateOf(false) }
+        var folderFiles by remember { mutableStateOf<List<FolderEntry>>(emptyList()) }
+        var folderLoading by remember { mutableStateOf(false) }
+        var folderError by remember { mutableStateOf<String?>(null) }
+        var folderSearch by remember { mutableStateOf("") }
+        var reloadFolder by remember { mutableIntStateOf(0) }
+        var autoSidecar by remember { mutableStateOf(prefs.getBoolean("autoSidecar", true)) }
+        var embeddedStyles by remember { mutableStateOf(prefs.getBoolean("embeddedStyles", true)) }
+        var pipAvailable by remember { mutableStateOf(false) }
+        LaunchedEffect(folderUri, reloadFolder) {
+            folderFiles = emptyList(); folderError = null
+            val folder = folderUri ?: return@LaunchedEffect
+            folderLoading = true
+            try {
+                folderFiles = withContext(Dispatchers.IO) { readFolder(contentResolver, folder) }
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Exception) { folderError = "Не удалось прочитать папку. Проверьте доступ." }
+            finally { folderLoading = false }
+        }
+        fun playFolder(entry: FolderEntry) {
+            val sidecar = if (autoSidecar) findSidecar(entry, folderFiles) else null
+            load(entry.uri, sidecar?.uri)
+        }
+        val visibleFiles = remember(folderFiles, folderSearch) { folderFiles.filter { it.media && it.name.contains(folderSearch, ignoreCase = true) } }
+        LaunchedEffect(pip) {
+            if (pip) { settings = false; selectType = null; moreMenu = false; qualityMenu = false; mediaInfo = false; speedMenu = false; controls = false }
+            else { controls = true; controlsEpoch++ }
+        }
         fun closeMedia() {
             savePosition(); p.stop(); p.clearMediaItems(); source = null; subtitle = null; error = null; locked = false; controls = true
             window.attributes = window.attributes.apply { screenBrightness = -1f }
@@ -166,7 +236,7 @@ class MainActivity : ComponentActivity() {
         }
         DisposableEffect(p) {
             val listener = object : Player.Listener {
-                override fun onTracksChanged(value: Tracks) { tracks = value }
+                override fun onTracksChanged(value: Tracks) { tracks = value; pipAvailable = value.groups.any { it.type == C.TRACK_TYPE_VIDEO && it.isSelected } }
                 override fun onIsPlayingChanged(value: Boolean) { playing = value
                     if (value) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                     else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -176,12 +246,12 @@ class MainActivity : ComponentActivity() {
             p.addListener(listener)
             onDispose { p.removeListener(listener) }
         }
-        LaunchedEffect(p, playing, source) {
+        LaunchedEffect(p, playing, source, pip, controls) {
             if (!dragging) position = p.currentPosition.coerceAtLeast(0L)
             duration = p.duration.coerceAtLeast(0L)
             while (playing) {
                 if (!dragging) position = p.currentPosition.coerceAtLeast(0L)
-                duration = p.duration.coerceAtLeast(0L); delay(400)
+                duration = p.duration.coerceAtLeast(0L); delay(if (pip || !controls) 1000 else 400)
             }
         }
         LaunchedEffect(status) { if (status.isNotEmpty()) { delay(1200); status = "" } }
@@ -189,25 +259,54 @@ class MainActivity : ComponentActivity() {
             if (playing && controls && !locked) { delay(4500); controls = false }
         }
         Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            Column(Modifier.fillMaxSize().systemBarsPadding()) {
+            Column(if (pip) Modifier.fillMaxSize() else Modifier.fillMaxSize().systemBarsPadding()) {
                 if (source == null) {
-                    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text("NexPlay", style = MaterialTheme.typography.headlineLarge)
-                        Text("Лёгкий видеоплеер", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Button(onClick = { openFile.launch(arrayOf("video/*", "audio/*", "application/octet-stream")) }, modifier = Modifier.fillMaxWidth()) { Text("Открыть файл") }
-                        OutlinedButton(onClick = { urlDialog = true }, modifier = Modifier.fillMaxWidth()) { Text("Открыть сетевой поток") }
-                        OutlinedButton(onClick = { settings = true }, modifier = Modifier.fillMaxWidth()) { Text("Настройки") }
+                    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        item {
+                            Text("NexPlay", style = MaterialTheme.typography.headlineLarge)
+                            Text("Лёгкий видеоплеер", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        item { Button(onClick = { openFile.launch(arrayOf("video/*", "audio/*", "application/octet-stream")) }, modifier = Modifier.fillMaxWidth()) { Text("Открыть файл") } }
+                        item { OutlinedButton(onClick = { urlDialog = true }, modifier = Modifier.fillMaxWidth()) { Text("Открыть сетевой поток") } }
+                        item { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick = { openFolder.launch(folderUri) }, modifier = Modifier.weight(1f)) { Text("Медиатека") }
+                            OutlinedButton(onClick = { settings = true }, modifier = Modifier.weight(1f)) { Text("Настройки") }
+                        } }
                         if (recent.isNotEmpty()) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
+                            item { Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text("Недавние файлы", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
                                 TextButton(onClick = { recent = emptyList(); prefs.edit().remove("recent").apply() }) { Text("Очистить") }
-                            }
-                            recent.forEach { uri ->
-                                val name = remember(uri) { nameOf(uri) }
-                                OutlinedButton(onClick = { load(uri) }, modifier = Modifier.fillMaxWidth()) { Text(name, maxLines = 1) }
+                            } }
+                            items(recent.take(5), key = { "recent:" + it.toString() }) { uri ->
+                                val name by produceState("Файл", uri) { value = withContext(Dispatchers.IO) { nameOf(uri) } }
+                                val saved = remember(uri, source) { prefs.getLong("position:" + uri.toString(), 0) }
+                                Card(Modifier.fillMaxWidth().clickable { val entry = folderFiles.firstOrNull { it.uri == uri }; if (entry != null) playFolder(entry) else load(uri) }) {
+                                    Column(Modifier.padding(12.dp)) { Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        if (saved > 0) Text("Продолжить с " + time(saved), style = MaterialTheme.typography.labelMedium)
+                                    }
+                                }
                             }
                         }
-                        Text("0.1.1 · Media3", style = MaterialTheme.typography.labelMedium)
+                        if (folderUri != null) {
+                            item { Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("Файлы папки", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                                TextButton(onClick = { reloadFolder++ }) { Text("Обновить") }
+                                TextButton(onClick = { folderUri = null; prefs.edit().remove("folder").apply() }) { Text("Убрать") }
+                            } }
+                            if (folderLoading) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
+                            folderError?.let { message -> item { Text(message, color = MaterialTheme.colorScheme.error) } }
+                            item { OutlinedTextField(folderSearch, { folderSearch = it }, Modifier.fillMaxWidth(), label = { Text("Поиск по папке") }, singleLine = true) }
+                            item { Text("Найдено: " + visibleFiles.size, style = MaterialTheme.typography.labelMedium) }
+                            items(visibleFiles, key = { "folder:" + it.uri.toString() }) { entry ->
+                                Card(Modifier.fillMaxWidth().clickable { playFolder(entry) }) {
+                                    Column(Modifier.padding(12.dp)) {
+                                        Text(entry.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                        Text(entry.mime.substringAfter('/') + if (entry.bytes > 0) " · " + (entry.bytes / 1048576) + " МБ" else "", style = MaterialTheme.typography.labelMedium)
+                                    }
+                                }
+                            }
+                        }
+                        item { Text("0.1.2 · Media3", style = MaterialTheme.typography.labelMedium) }
                     }
                 } else {
                     Box(Modifier.weight(1f).fillMaxWidth().background(Color.Black)) {
@@ -216,14 +315,14 @@ class MainActivity : ComponentActivity() {
                             update = { view ->
                                 view.resizeMode = resize
                                 view.subtitleView?.apply {
-                                    setApplyEmbeddedStyles(false); setApplyEmbeddedFontSizes(false)
+                                    setApplyEmbeddedStyles(embeddedStyles); setApplyEmbeddedFontSizes(embeddedStyles)
                                     setFractionalTextSize(captionSize); setBottomPaddingFraction(captionBottom)
                                     setStyle(CaptionStyleCompat(if (captionYellow) android.graphics.Color.YELLOW else android.graphics.Color.WHITE,
                                         if (captionBackground) 0xCC000000.toInt() else android.graphics.Color.TRANSPARENT,
                                         android.graphics.Color.TRANSPARENT, CaptionStyleCompat.EDGE_TYPE_OUTLINE, android.graphics.Color.BLACK, null))
                                 }
                             })
-                        if (!locked) Box(Modifier.fillMaxSize()
+                        if (!locked && !pip) Box(Modifier.fillMaxSize()
                             .pointerInput(p, source, seekSeconds, gestures) {
                                 detectTapGestures(
                                     onTap = { controls = !controls; controlsEpoch++ },
@@ -266,20 +365,22 @@ class MainActivity : ComponentActivity() {
                                     }
                                 }
                             })
-                        if (status.isNotEmpty()) Surface(Modifier.align(Alignment.Center), color = Color(0xCC172236), shape = MaterialTheme.shapes.medium) {
+                        if (!pip && status.isNotEmpty()) Surface(Modifier.align(Alignment.Center), color = Color(0xCC172236), shape = MaterialTheme.shapes.medium) {
                             Text(status, Modifier.padding(16.dp), color = Color.White)
                         }
-                        if (locked) TextButton(onClick = { locked = false; controls = true; controlsEpoch++ }, modifier = Modifier.align(Alignment.TopEnd)) { Text("Разблокировать") }
-                        if (controls && !locked) {
+                        if (!pip && locked) TextButton(onClick = { locked = false; controls = true; controlsEpoch++ }, modifier = Modifier.align(Alignment.TopEnd)) { Text("Разблокировать") }
+                        if (controls && !locked && !pip) {
                             Row(Modifier.align(Alignment.TopCenter).fillMaxWidth().background(Color(0xAA111722)).padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
                                 TextButton(onClick = { closeMedia() }) { Text("Назад") }
-                                Text(displayName, Modifier.weight(1f), maxLines = 1)
+                                Text(displayName, Modifier.weight(1f), maxLines = 1, color = Color.White)
                                 Box {
                                     TextButton(onClick = { moreMenu = true; controlsEpoch++ }) { Text("Ещё") }
                                     DropdownMenu(expanded = moreMenu, onDismissRequest = { moreMenu = false }) {
                                         DropdownMenuItem(text = { Text("Заблокировать") }, onClick = { locked = true; controls = false; moreMenu = false })
                                         DropdownMenuItem(text = { Text("Масштаб: вписать") }, onClick = { resize = AspectRatioFrameLayout.RESIZE_MODE_FIT; moreMenu = false })
                                         DropdownMenuItem(text = { Text("Масштаб: заполнить") }, onClick = { resize = AspectRatioFrameLayout.RESIZE_MODE_ZOOM; moreMenu = false })
+                                        DropdownMenuItem(text = { Text("Информация о файле") }, onClick = { moreMenu = false; mediaInfo = true })
+                                        if (pipAvailable) DropdownMenuItem(text = { Text("Картинка в картинке") }, onClick = { moreMenu = false; startPip() })
                                         DropdownMenuItem(text = { Text("Качество видео") }, onClick = { moreMenu = false; qualityMenu = true })
                                         DropdownMenuItem(text = { Text("Настройки") }, onClick = { moreMenu = false; settings = true })
                                     }
@@ -290,7 +391,7 @@ class MainActivity : ComponentActivity() {
                                     onValueChange = { dragging = true; position = (it * duration).toLong(); controlsEpoch++ },
                                     onValueChangeFinished = { if (p.isCurrentMediaItemSeekable) p.seekTo(position); dragging = false; controlsEpoch++ },
                                     enabled = duration > 0 && p.isCurrentMediaItemSeekable)
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text(time(position)); Text(time(duration)) }
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text(time(position), color = Color.White); Text(time(duration), color = Color.White) }
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                                     TextButton(onClick = { if(p.isCurrentMediaItemSeekable) { p.seekTo(seekTarget(p.currentPosition,-seekSeconds * 1000L,p.duration)); position = p.currentPosition }; controlsEpoch++ }) { Text("−$seekSeconds с") }
                                     Button(onClick = { if (p.isPlaying) p.pause() else p.play(); controlsEpoch++ }) { Text(if (playing) "Пауза" else "Играть") }
@@ -326,6 +427,8 @@ class MainActivity : ComponentActivity() {
                 Text("Шаг перемотки: $seekSeconds с")
                 Row { listOf(5, 10, 15, 30).forEach { value -> TextButton(onClick = { seekSeconds = value; prefs.edit().putInt("seekSeconds", value).apply() }) { Text("$value") } } }
                 HorizontalDivider()
+                Row(verticalAlignment = Alignment.CenterVertically) { Text("Автопоиск субтитров в папке", Modifier.weight(1f)); Switch(autoSidecar, { autoSidecar = it; prefs.edit().putBoolean("autoSidecar", it).apply() }) }
+                Row(verticalAlignment = Alignment.CenterVertically) { Text("Сохранять стили ASS/SSA", Modifier.weight(1f)); Switch(embeddedStyles, { embeddedStyles = it; prefs.edit().putBoolean("embeddedStyles", it).apply() }) }
                 Text("Размер субтитров")
                 Slider(captionSize, { captionSize = it }, valueRange = 0.025f..0.10f, onValueChangeFinished = { prefs.edit().putFloat("captionSize", captionSize).apply() })
                 Text("Отступ снизу")
@@ -333,6 +436,19 @@ class MainActivity : ComponentActivity() {
                 Row(verticalAlignment = Alignment.CenterVertically) { Text("Жёлтый текст", Modifier.weight(1f)); Switch(captionYellow, { captionYellow = it; prefs.edit().putBoolean("captionYellow", it).apply() }) }
                 Row(verticalAlignment = Alignment.CenterVertically) { Text("Тёмный фон текста", Modifier.weight(1f)); Switch(captionBackground, { captionBackground = it; prefs.edit().putBoolean("captionBackground", it).apply() }) }
             } }, confirmButton = { TextButton(onClick = { settings = false }) { Text("Готово") } })
+        if (mediaInfo) AlertDialog(onDismissRequest = { mediaInfo = false }, title = { Text("Информация о файле") },
+            text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(displayName)
+                Text("Длительность: " + time(duration))
+                tracks.groups.filter { it.type == C.TRACK_TYPE_VIDEO || it.type == C.TRACK_TYPE_AUDIO || it.type == C.TRACK_TYPE_TEXT }.forEach { group ->
+                    for (i in 0 until group.length) if (group.isTrackSelected(i)) {
+                        val f = group.getTrackFormat(i)
+                        Text(listOfNotNull(f.sampleMimeType, f.codecs, if (f.width > 0 && f.height > 0) "${f.width} × ${f.height}" else null,
+                            if (f.frameRate > 0) "${f.frameRate} FPS" else null,
+                            if (f.bitrate > 0) "${f.bitrate / 1000} кбит/с" else null, f.language).joinToString(" · "))
+                    }
+                }
+            } }, confirmButton = { TextButton(onClick = { mediaInfo = false }) { Text("Закрыть") } })
         if (qualityMenu) AlertDialog(onDismissRequest = { qualityMenu = false }, title = { Text("Предпочтительное качество") },
             text = { Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text("Для адаптивных потоков. Если качество недоступно, движок выбирает подходящую дорожку.")

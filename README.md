@@ -10,3 +10,6 @@ Build using JDK 17, Android SDK 36 and Gradle 8.13: gradle :app:testDebugUnitTes
 
 ## 0.1.1
 Fix CI by provisioning Android SDK command-line tools. Added local recent-file history (up to 20 persisted SAF URIs), system/light/dark theme, configurable gesture toggle and seek interval, caption size/color/background/bottom padding, aspect fit/zoom, preferred maximum video resolution for adaptive streams, and player back handling. Caption delay, LibVLC, media library, TV and actual Android 17 testing remain pending. All new code requires successful CI and device tests.
+
+## 0.1.2
+Selected-folder media library via SAF (immediate children, no broad permission, no recursive/background scan; up to 10,000 matching entries), lazy list, search and refresh, matching same-stem external subtitle in that folder, retained ASS/SSA embedded style option, local media diagnostics, and manual picture-in-picture on supported devices. PiP continues playback while visible; normal background playback is not implemented. Device tests are still required. LibVLC and TV-specific UI remain outstanding.

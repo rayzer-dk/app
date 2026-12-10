@@ -7,6 +7,13 @@ class PlaybackMathTest {
         assertEquals(1000L, seekTarget(900, 500, 1000))
         assertEquals(400L, seekTarget(300, 100, 1000))
     }
+    @Test fun folderMatching() {
+        assertTrue(isMediaFilename("Movie.MKV"))
+        assertTrue(isMediaFilename("song.flac"))
+        assertFalse(isMediaFilename("movie.srt"))
+        assertTrue(sameSubtitleStem("Film.MKV", "film.srt"))
+        assertFalse(sameSubtitleStem("film2.mkv", "film.srt"))
+    }
     @Test fun subtitleTypes() {
         assertEquals("application/x-subrip", subtitleMime("film.SRT"))
         assertEquals("text/x-ssa", subtitleMime("film.ass"))

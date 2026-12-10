@@ -8,3 +8,8 @@ internal fun subtitleMime(name: String): String? = when (name.substringAfterLast
     "ttml", "dfxp" -> "application/ttml+xml"
     else -> null
 }
+
+internal fun isMediaFilename(name: String): Boolean =
+    name.substringAfterLast('.', "").lowercase(java.util.Locale.ROOT) in setOf("mp4","mkv","avi","mov","webm","wmv","flv","ts","m2ts","mpg","mpeg","3gp","vob","rmvb","m4v","mp3","flac","aac","wav","ogg","opus","m4a","wma","ac3","alac")
+internal fun sameSubtitleStem(video: String, subtitle: String): Boolean =
+    video.substringBeforeLast('.').equals(subtitle.substringBeforeLast('.'), ignoreCase = true)
