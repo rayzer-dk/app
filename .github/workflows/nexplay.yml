@@ -22,6 +22,21 @@ jobs:
         run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
       - name: Test and assemble
         run: gradle --no-daemon --continue :app:testLiteDebugUnitTest :app:testCompatDebugUnitTest :app:lintLiteDebug :app:lintCompatDebug :app:assembleLiteDebug :app:assembleCompatDebug
+      - name: Verify APK identity and prepare versioned files
+        run: |
+          set -euo pipefail
+          mkdir -p dist/lite dist/compat
+          aapt="$ANDROID_HOME/build-tools/36.0.0/aapt"
+          for variant in lite compat; do
+            apk="app/build/outputs/apk/$variant/debug/app-$variant-debug.apk"
+            info="$("$aapt" dump badging "$apk")"
+            expected="dk.rayzer.nexplay"
+            if [ "$variant" = compat ]; then expected="$expected.compat"; fi
+            grep -F "package: name='$expected' versionCode='15' versionName='0.2.4'" <<< "$info"
+            if [ "$variant" = compat ]; then name="NexPlay-0.2.4-Compat-arm64.apk"; else name="NexPlay-0.2.4-Lite.apk"; fi
+            cp "$apk" "dist/$variant/$name"
+            sha256sum "dist/$variant/$name"
+          done
       - name: Show all lint errors
         if: always()
         run: |
@@ -30,16 +45,16 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: NexPlay-0.2.3-lint
+          name: NexPlay-0.2.4-lint
           path: app/build/reports/lint-results-*
           if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         with:
-          name: NexPlay-0.2.3-Lite-debug
-          path: app/build/outputs/apk/lite/debug/*.apk
+          name: NexPlay-0.2.4-Lite-debug
+          path: dist/lite/*.apk
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
-          name: NexPlay-0.2.3-Compat-arm64-debug
-          path: app/build/outputs/apk/compat/debug/*.apk
+          name: NexPlay-0.2.4-Compat-arm64-debug
+          path: dist/compat/*.apk
           if-no-files-found: error

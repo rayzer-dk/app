@@ -208,3 +208,42 @@ internal fun applyOrientation(activity:Activity,mode:String) {
 internal val orientationChoices=listOf("auto" to "Автоматически","portrait" to "Вертикально","landscape" to "Горизонтально","reverse" to "Горизонтально 180°")
 internal val media3DecoderChoices=listOf("auto" to "Автоматически","hw" to "HW · приоритет аппаратного","sw" to "SW · только программный")
 internal val vlcDecoderChoices=listOf("auto" to "Автоматически","hw" to "HW · аппаратное декодирование","hwplus" to "HW+ · прямой вывод видео","sw" to "SW · программное декодирование")
+
+@Composable internal fun HomeAction(glyph:Glyph,title:String,subtitle:String,onClick:()->Unit,modifier:Modifier=Modifier,primary:Boolean=false,tv:Boolean=false) {
+    val scheme=MaterialTheme.colorScheme
+    val shape=RoundedCornerShape(20.dp)
+    val color=if(primary)scheme.primaryContainer else scheme.surfaceContainerHigh
+    val foreground=if(primary)scheme.onPrimaryContainer else scheme.onSurface
+    Row(modifier.tvFocus(tv).clip(shape).background(color).border(1.dp,if(primary)NexOrange.copy(alpha=.7f) else scheme.outline.copy(alpha=.22f),shape)
+        .clickable(role=Role.Button,onClick=onClick).padding(horizontal=14.dp,vertical=18.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(11.dp)) {
+        Box(Modifier.size(42.dp).background(NexOrange.copy(alpha=.13f),RoundedCornerShape(13.dp)),contentAlignment=Alignment.Center) {NexIcon(glyph,Modifier.size(24.dp),scheme.primary)}
+        Column(Modifier.weight(1f)) {Text(title,color=foreground,style=MaterialTheme.typography.titleMedium,maxLines=2);Text(subtitle,color=foreground.copy(alpha=.76f),style=MaterialTheme.typography.bodySmall,maxLines=2)}
+    }
+}
+@OptIn(ExperimentalLayoutApi::class)
+@Composable internal fun SettingChoices(choices:List<Pair<String,String>>,selected:String,onChoose:(String)->Unit) {
+    FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp),verticalArrangement=Arrangement.spacedBy(2.dp)) {
+        choices.forEach{(id,title)->FilterChip(selected==id,{onChoose(id)},label={Text(title)})}
+    }
+}
+@Composable internal fun NexSettingsDialog(close:()->Unit,player:Boolean,content:@Composable ColumnScope.()->Unit) {
+    val maxHeight=(LocalConfiguration.current.screenHeightDp-40).coerceAtLeast(220).dp
+    val colors=if(player)nexColors(true) else MaterialTheme.colorScheme
+    androidx.compose.ui.window.Dialog(onDismissRequest=close,properties=androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth=false)) {
+        MaterialTheme(colorScheme=colors) {
+            val shape=RoundedCornerShape(28.dp)
+            Column(Modifier.padding(14.dp).widthIn(max=560.dp).fillMaxWidth().heightIn(max=maxHeight).clip(shape)
+                .background(if(player)Color(0xED30241D)else colors.surfaceContainerHigh)
+                .border(1.dp,NexOrange.copy(alpha=.46f),shape).padding(horizontal=18.dp,vertical=12.dp)) {
+                Row(Modifier.fillMaxWidth().padding(bottom=12.dp),verticalAlignment=Alignment.CenterVertically) {
+                    NexIcon(Glyph.SETTINGS,Modifier.size(26.dp),colors.primary);Spacer(Modifier.width(12.dp))
+                    Text("Настройки",Modifier.weight(1f),style=MaterialTheme.typography.headlineSmall,color=colors.onSurface)
+                }
+                HorizontalDivider(color=colors.outline.copy(alpha=.35f))
+                Column(Modifier.weight(1f,fill=false).verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(vertical=12.dp),verticalArrangement=Arrangement.spacedBy(8.dp),content=content)
+                HorizontalDivider(color=colors.outline.copy(alpha=.35f))
+                Button(onClick=close,modifier=Modifier.fillMaxWidth().padding(top=10.dp),shape=RoundedCornerShape(16.dp)) {Text("Готово")}
+            }
+        }
+    }
+}

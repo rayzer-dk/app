@@ -70,6 +70,8 @@ class MainActivity : ComponentActivity() {
     private var pendingOpen: Uri? = null
     private var restoreSubtitle: Uri? = null
     private var restorePaused = false
+    private var pickerActive = false
+    private var pendingFresh = false
     private val playerListener = object : Player.Listener {
         override fun onPlayerError(e: PlaybackException) {
             error = "Ошибка воспроизведения: " + e.errorCodeName
@@ -92,16 +94,8 @@ class MainActivity : ComponentActivity() {
             engine = p
             p.addListener(playerListener)
             p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, false).build()
-            val requested = pendingOpen
-            pendingOpen = null
-            if (requested != null) {
-                val existing = p.currentMediaItem?.localConfiguration?.uri
-                if (requested == existing) restoreFromPlayer(p)
-                else {
-                    load(requested, restoreSubtitle, autoplayOverride = if (restorePaused) false else null)
-                }
-            } else if (p.currentMediaItem != null) restoreFromPlayer(p)
-            restoreSubtitle = null; restorePaused = false
+            if (pendingOpen != null) drainPendingOpen()
+            else if (p.currentMediaItem != null) restoreFromPlayer(p)
             updatePipParams(); updateScreenAwake()
         }
         override fun onServiceDisconnected(name: ComponentName) { engine = null; audioEqualizer = null; error = "Сервис воспроизведения отключён" }
@@ -113,15 +107,34 @@ class MainActivity : ComponentActivity() {
             window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
-    private fun pickMedia() {
-        runCatching { openFile.launch(arrayOf("video/*", "audio/*", "application/octet-stream")) }
-            .onFailure { error = "На устройстве нет файлового менеджера. Можно открыть сетевой поток." }
+    private fun launchPicker(message:String, launch:()->Unit) {
+        if(pickerActive) return
+        pickerActive=true;error=null
+        runCatching { launch() }.onFailure { pickerActive=false;error=message }
     }
-    private fun pickFolder() {
-        runCatching { openFolder.launch(folderUri) }.onFailure { error = "Выбор папки недоступен на этом устройстве." }
+    private fun pickMedia() = launchPicker("На устройстве нет файлового менеджера. Можно открыть сетевой поток.") {
+        openFile.launch(arrayOf("video/*","audio/*","application/octet-stream"))
     }
-    private fun pickSubtitle() {
-        runCatching { openSubtitle.launch(arrayOf("*/*")) }.onFailure { error = "Нет доступного файлового менеджера." }
+    private fun pickFolder() = launchPicker("Выбор папки недоступен на этом устройстве.") { openFolder.launch(folderUri) }
+    private fun pickSubtitle() = launchPicker("Нет доступного файлового менеджера.") { openSubtitle.launch(arrayOf("*/*")) }
+
+    // ActivityResult may be delivered during the START transition, before the service
+    // binder is available. Do not lose the selected URI in either callback order.
+    private fun requestOpen(uri:Uri,text:Uri?=null,paused:Boolean=false) {
+        pendingOpen=uri;restoreSubtitle=text;restorePaused=paused;pendingFresh=true
+        error=null
+        if(uiVisible) { connectPlayback();drainPendingOpen() }
+    }
+    private fun drainPendingOpen() {
+        val p=engine ?: return
+        if(!uiVisible) return
+        val uri=pendingOpen ?: return
+        val text=restoreSubtitle
+        val paused=restorePaused
+        val fresh=pendingFresh
+        pendingOpen=null;restoreSubtitle=null;restorePaused=false;pendingFresh=false
+        if(!fresh && uri==p.currentMediaItem?.localConfiguration?.uri) restoreFromPlayer(p)
+        else load(uri,text,autoplayOverride=if(paused)false else null)
     }
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         val p = engine
@@ -175,6 +188,7 @@ class MainActivity : ComponentActivity() {
     }
     private var pip by mutableStateOf(false)
     private val openFolder = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        pickerActive=false
         if (uri != null) {
             persist(uri)
             if (contentResolver.persistedUriPermissions.any { it.uri == uri && it.isReadPermission }) {
@@ -184,9 +198,11 @@ class MainActivity : ComponentActivity() {
         }
     }
     private val openFile = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) { persist(uri); load(uri) }
+        pickerActive=false
+        if (uri != null) { persist(uri); requestOpen(uri) }
     }
     private val openSubtitle = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        pickerActive=false
         if (uri != null) {
             val mime = subtitleMime(nameOf(uri))
             if (mime == null) error = "Формат внешних субтитров не поддерживается"
@@ -237,7 +253,7 @@ class MainActivity : ComponentActivity() {
         }
     }
     private fun load(uri: Uri, text: Uri? = null, keepPosition: Boolean = false, autoplayOverride: Boolean? = null) {
-        val p = engine ?: return
+        val p = engine ?: run { requestOpen(uri,text,autoplayOverride==false);return }
         val position = if (keepPosition) p.currentPosition else { savePosition(); if (uri.scheme == "content") prefs.getLong("position:" + uri.toString(), 0) else 0L }
         val autoplay = autoplayOverride ?: (!keepPosition || p.playWhenReady)
         suspended = false
@@ -248,12 +264,17 @@ class MainActivity : ComponentActivity() {
         }
         val item = MediaItem.Builder().setUri(uri).setMediaMetadata(MediaMetadata.Builder().setTitle(displayName).build())
         if (text != null) {
-            val mime = subtitleMime(nameOf(text)) ?: return
-            item.setSubtitleConfigurations(listOf(MediaItem.SubtitleConfiguration.Builder(text).setMimeType(mime)
-                .setSelectionFlags(C.SELECTION_FLAG_DEFAULT).build()))
-            p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false).clearOverridesOfType(C.TRACK_TYPE_TEXT).build()
+            val mime = subtitleMime(nameOf(text))
+            if(mime!=null) {
+                item.setSubtitleConfigurations(listOf(MediaItem.SubtitleConfiguration.Builder(text).setMimeType(mime)
+                    .setSelectionFlags(C.SELECTION_FLAG_DEFAULT).build()))
+                p.trackSelectionParameters=p.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT,false).clearOverridesOfType(C.TRACK_TYPE_TEXT).build()
+            } else { subtitle=null;error="Формат субтитров не поддерживается. Видео открывается без них." }
         }
-        p.setMediaItem(item.build(), position); p.prepare(); p.playWhenReady = autoplay
+        runCatching {
+            p.trackSelectionParameters=p.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_VIDEO,false).build()
+            p.setMediaItem(item.build(),position);p.playWhenReady=autoplay;p.prepare()
+        }.onFailure { error="Не удалось открыть выбранный файл. Проверьте доступ к файлу или попробуйте другой декодер." }
     }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -264,24 +285,28 @@ class MainActivity : ComponentActivity() {
             val dark = themeMode == "dark" || (themeMode == "system" && isSystemInDarkTheme())
             MaterialTheme(colorScheme = nexColors(dark)) {
                 if (engine == null) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    if (error == null) CircularProgressIndicator() else Text(error ?: "")
+                    if (error == null) CircularProgressIndicator() else Column(horizontalAlignment=Alignment.CenterHorizontally,modifier=Modifier.padding(24.dp)) {Text(error ?: "");TextButton(onClick={error=null;connectPlayback()}){Text("Повторить")}}
                 } else Screen()
             }
         }
-        pendingOpen = if (intent.action == Intent.ACTION_VIEW) intent.data else savedInstanceState?.getString("source")?.let(Uri::parse)
+        pendingOpen = savedInstanceState?.getString("source")?.let(Uri::parse) ?: if(intent.action==Intent.ACTION_VIEW)intent.data else null
         restoreSubtitle = savedInstanceState?.getString("subtitle")?.let(Uri::parse)
-        restorePaused = savedInstanceState != null
+        pendingFresh=savedInstanceState?.getBoolean("pendingFresh",false) ?: (intent.action==Intent.ACTION_VIEW)
+        restorePaused = savedInstanceState != null && !pendingFresh
+        pickerActive=savedInstanceState?.getBoolean("pickerActive",false) ?: false
         connectPlayback()
     }
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        if (intent.action == Intent.ACTION_VIEW) intent.data?.let { if (engine != null) load(it) else pendingOpen = it }
+        if (intent.action == Intent.ACTION_VIEW) intent.data?.let { requestOpen(it) }
     }
     override fun onSaveInstanceState(outState: Bundle) {
         savePosition()
-        outState.putString("source", source?.toString())
-        outState.putString("subtitle", subtitle?.toString())
+        outState.putString("source",(pendingOpen ?: source)?.toString())
+        outState.putString("subtitle",(if(pendingOpen!=null)restoreSubtitle else subtitle)?.toString())
+        outState.putBoolean("pendingFresh",pendingFresh)
+        outState.putBoolean("pickerActive",pickerActive)
         super.onSaveInstanceState(outState)
     }
     private fun pipParams(): PictureInPictureParams? {
@@ -300,7 +325,7 @@ class MainActivity : ComponentActivity() {
     }
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
-        if (engine?.isPlaying == true && source != null && !isInPictureInPictureMode) startPip()
+        if (!pickerActive && engine?.isPlaying == true && source != null && !isInPictureInPictureMode) startPip()
     }
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
@@ -314,6 +339,7 @@ class MainActivity : ComponentActivity() {
             p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, false).build()
             if (suspended && p.currentMediaItem != null) { suspended = false; p.prepare() }
         }
+        drainPendingOpen()
         updateScreenAwake()
     }
     override fun onStop() {
@@ -327,7 +353,7 @@ class MainActivity : ComponentActivity() {
                 if (p.currentMediaItem != null && p.playbackState != Player.STATE_IDLE) { p.stop(); suspended = true }
             }
         }
-        if (!isInPictureInPictureMode && source == null && pendingOpen == null) releaseBinding()
+        if (!isInPictureInPictureMode && !pickerActive && source == null && pendingOpen == null) releaseBinding()
         super.onStop()
     }
     private fun connectPlayback() {
@@ -526,21 +552,28 @@ class MainActivity : ComponentActivity() {
                 if (source == null) {
                     LazyColumn(Modifier.widthIn(max = 920.dp).fillMaxSize().align(Alignment.CenterHorizontally), contentPadding = PaddingValues(homePadding), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         item {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                Image(painterResource(R.drawable.ic_nexplay), contentDescription = null, modifier = Modifier.size(52.dp))
-                                Column {
-                                    Text("NexPlay", style = MaterialTheme.typography.headlineLarge)
-                                    Text("Лёгкий видеоплеер", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Row(Modifier.fillMaxWidth().padding(vertical=10.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+                                Image(painterResource(R.drawable.ic_nexplay),contentDescription=null,modifier=Modifier.size(58.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text("NexPlay",style=MaterialTheme.typography.headlineMedium)
+                                    Text(if(CompatibilityEngine.available)"Compat · ${BuildConfig.VERSION_NAME}" else "Lite · ${BuildConfig.VERSION_NAME}",style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
+                                GlassButton(Glyph.SETTINGS,"Настройки",{settings=true},tv=tv,diameter=46.dp)
                             }
                         }
-                        item { Button(onClick = { pickMedia() }, modifier = Modifier.fillMaxWidth().focusRequester(firstFocus).tvFocus(tv)) { NexIcon(Glyph.FILE,Modifier.size(20.dp),MaterialTheme.colorScheme.primary);Spacer(Modifier.width(8.dp));Text("Открыть файл") } }
-                        item { OutlinedButton(onClick = { urlDialog = true }, modifier = Modifier.fillMaxWidth().tvFocus(tv)) { NexIcon(Glyph.NETWORK,Modifier.size(20.dp),MaterialTheme.colorScheme.primary);Spacer(Modifier.width(8.dp));Text("Открыть сетевой поток") } }
-                        item { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(onClick = { pickFolder() }, modifier = Modifier.weight(1f).tvFocus(tv)) { NexIcon(Glyph.FOLDER,Modifier.size(20.dp),MaterialTheme.colorScheme.primary);Spacer(Modifier.width(8.dp));Text("Папка / USB") }
-                            OutlinedButton(onClick = { settings = true }, modifier = Modifier.weight(1f).tvFocus(tv)) { NexIcon(Glyph.SETTINGS,Modifier.size(20.dp),MaterialTheme.colorScheme.primary);Spacer(Modifier.width(8.dp));Text("Настройки") }
+                        item {
+                            HomeAction(Glyph.FILE,"Открыть файл","Видео или музыка",{pickMedia()},Modifier.fillMaxWidth().focusRequester(firstFocus),true,tv)
+                        }
+                        item { Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+                            HomeAction(Glyph.FOLDER,"Папка / USB","Накопители",{pickFolder()},Modifier.weight(1f),false,tv)
+                            HomeAction(Glyph.NETWORK,"Сеть","Потоки и NAS",{urlDialog=true},Modifier.weight(1f),false,tv)
                         } }
-                        item { OutlinedButton(onClick = { openDeviceLibrary() }, modifier = Modifier.fillMaxWidth().tvFocus(tv)) { NexIcon(Glyph.LIBRARY,Modifier.size(20.dp),MaterialTheme.colorScheme.primary);Spacer(Modifier.width(8.dp));Text("Видео и музыка на устройстве") } }
+                        item { HomeAction(Glyph.LIBRARY,"Медиатека","Видео и музыка на устройстве",{openDeviceLibrary()},Modifier.fillMaxWidth(),false,tv) }
+                        if(error!=null) item {
+                            Surface(color=MaterialTheme.colorScheme.errorContainer,shape=MaterialTheme.shapes.medium) {
+                                Text(error.orEmpty(),Modifier.fillMaxWidth().padding(12.dp),color=MaterialTheme.colorScheme.onErrorContainer)
+                            }
+                        }
                         if (recent.isNotEmpty()) {
                             item { Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text("Недавние файлы", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
@@ -586,7 +619,7 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                         }
-                        item { Text("0.2.3 · " + if (CompatibilityEngine.available) "Compat" else "Lite", style = MaterialTheme.typography.labelMedium) }
+
                     }
                 } else {
                     Box(Modifier.weight(1f).fillMaxWidth().background(Color.Black)) {
@@ -699,7 +732,7 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 }
-                error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(12.dp)) }
+                if(source!=null)error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(12.dp)) }
             }
         }
         if(orientationDialog) PlayerChoiceDialog("Ориентация экрана",orientation,orientationChoices,{orientation=it;prefs.edit().putString("playerOrientation",it).apply()},{orientationDialog=false;controlsEpoch++})
@@ -729,21 +762,19 @@ class MainActivity : ComponentActivity() {
                     }
                 } }, confirmButton = { TextButton(onClick = { eq.save(); equalizerDialog = false }) { Text("Готово") } })
         }
-        if (settings) AlertDialog(onDismissRequest = { settings = false }, containerColor = if(source!=null) Color(0xED30241D) else MaterialTheme.colorScheme.surfaceContainerHigh,
-            title = { Text("Настройки") },
-            text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Тема")
-                Row { listOf("system" to "Система", "light" to "Светлая", "dark" to "Тёмная").forEach { (mode, title) ->
-                    TextButton(onClick = { themeMode = mode; prefs.edit().putString("theme", mode).apply() }) { Text(if (themeMode == mode) "✓ " + title else title) }
-                } }
-                Row(verticalAlignment = Alignment.CenterVertically) { Text("Управление жестами", Modifier.weight(1f)); Switch(gestures, { gestures = it; prefs.edit().putBoolean("gestures", it).apply() }) }
-                Text("Шаг перемотки: $seekSeconds с")
-                Row { listOf(5, 10, 15, 30).forEach { value -> TextButton(onClick = { seekSeconds = value; prefs.edit().putInt("seekSeconds", value).apply() }) { Text("$value") } } }
+        if (settings) NexSettingsDialog(close={settings=false},player=source!=null) {
+                SettingLabel(Glyph.PALETTE,"Оформление")
+                SettingChoices(listOf("system" to "Система","light" to "Светлая","dark" to "Тёмная"),themeMode) {mode->themeMode=mode;prefs.edit().putString("theme",mode).apply()}
+                HorizontalDivider(color=MaterialTheme.colorScheme.outline.copy(alpha=.35f))
+                Text("Управление",style=MaterialTheme.typography.titleSmall,color=MaterialTheme.colorScheme.primary)
+                Row(verticalAlignment = Alignment.CenterVertically) { SettingLabel(Glyph.ROTATE,"Управление жестами",Modifier.weight(1f)); Switch(gestures, { gestures = it; prefs.edit().putBoolean("gestures", it).apply() }) }
+                SettingLabel(Glyph.FORWARD,"Шаг перемотки: $seekSeconds с")
+                SettingChoices(listOf(5,10,15,30).map{it.toString() to "$it с"},seekSeconds.toString()){value->seekSeconds=value.toInt();prefs.edit().putInt("seekSeconds",seekSeconds).apply()}
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) { Text("Предпросмотр кадров"); Text("Локальные видео, с задержкой для экономии ресурсов", style = MaterialTheme.typography.bodySmall) }
+                    SettingLabel(Glyph.LIBRARY,"Предпросмотр кадров",Modifier.weight(1f),"Только локальные видео")
                     Switch(previewEnabled, { previewEnabled = it; prefs.edit().putBoolean("framePreview", it).apply() })
                 }
-                TextButton(onClick = { settings = false; equalizerDialog = true }) { Text("Эквалайзер Media3") }
+                TextButton(onClick = { settings = false; equalizerDialog = true }) { NexIcon(Glyph.SOUND,Modifier.size(20.dp),NexOrange);Spacer(Modifier.width(10.dp));Text("Эквалайзер Media3") }
                 HorizontalDivider()
                 SettingLabel(Glyph.LAYERS,"Многозадачность")
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -760,13 +791,10 @@ class MainActivity : ComponentActivity() {
                 }
                 if (CompatibilityEngine.available) {
                     SettingLabel(Glyph.NETWORK,"Сетевой буфер LibVLC: ${networkCache / 1000} с")
-                    Row { listOf(1000, 3000, 5000).forEach { ms ->
-                        TextButton(onClick = { networkCache = ms; prefs.edit().putInt("vlcNetworkCache", ms).apply() }) {
-                            Text((if (networkCache == ms) "✓ " else "") + "${ms / 1000} с")
-                        }
-                    } }
+                    SettingChoices(listOf(1000,3000,5000).map{it.toString() to "${it/1000} с"},networkCache.toString()){value->networkCache=value.toInt();prefs.edit().putInt("vlcNetworkCache",networkCache).apply()}
                 }
                 HorizontalDivider()
+                Text("Субтитры",style=MaterialTheme.typography.titleSmall,color=MaterialTheme.colorScheme.primary)
                 Row(verticalAlignment = Alignment.CenterVertically) { SettingLabel(Glyph.SEARCH,"Автопоиск субтитров",Modifier.weight(1f)); Switch(autoSidecar, { autoSidecar = it; prefs.edit().putBoolean("autoSidecar", it).apply() }) }
                 Row(verticalAlignment = Alignment.CenterVertically) { SettingLabel(Glyph.CC,"Сохранять стили ASS/SSA",Modifier.weight(1f)); Switch(embeddedStyles, { embeddedStyles = it; prefs.edit().putBoolean("embeddedStyles", it).apply() }) }
                 SettingLabel(Glyph.TEXT,"Размер субтитров")
@@ -775,7 +803,7 @@ class MainActivity : ComponentActivity() {
                 NexSlider(captionBottom,{captionBottom=it},{prefs.edit().putFloat("captionBottom",captionBottom).apply()},modifier=Modifier.fillMaxWidth(),range=0.01f..0.30f)
                 Row(verticalAlignment = Alignment.CenterVertically) { SettingLabel(Glyph.PALETTE,"Жёлтый текст",Modifier.weight(1f)); Switch(captionYellow, { captionYellow = it; prefs.edit().putBoolean("captionYellow", it).apply() }) }
                 Row(verticalAlignment = Alignment.CenterVertically) { SettingLabel(Glyph.CC,"Тёмный фон текста",Modifier.weight(1f)); Switch(captionBackground, { captionBackground = it; prefs.edit().putBoolean("captionBackground", it).apply() }) }
-            } }, confirmButton = { TextButton(onClick = { settings = false }) { Text("Готово") } })
+        }
         if (mediaInfo) AlertDialog(onDismissRequest = { mediaInfo = false }, title = { Text("Информация о файле") },
             text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(displayName)
