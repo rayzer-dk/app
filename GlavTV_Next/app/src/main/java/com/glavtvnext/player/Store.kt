@@ -9,7 +9,7 @@ import javax.net.ssl.HttpsURLConnection
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-data class Feed(val name: String, val url: String, val type: String, val sourceId: String = "", val ageRestricted: Boolean = false) { val id: String = videoId(url) }
+data class Feed(val name: String, val url: String, val type: String, val sourceId: String = "", val ageRestricted: Boolean = false, val logo: String = "") { val id: String = videoId(url) }
 class Store(context: Context) {
     private val prefs = context.getSharedPreferences("catalog", Context.MODE_PRIVATE)
     fun get(key: String, fallback: String = "") = prefs.getString(key, fallback) ?: fallback
@@ -18,8 +18,8 @@ class Store(context: Context) {
     fun ids(key: String, value: Set<String>) = set(key, value.joinToString(","))
     fun position(id: String): Long = prefs.getLong("pos_$id", 0)
     fun position(id: String, value: Long) { prefs.edit().putLong("pos_$id", value).apply() }
-    fun feeds(): List<Feed> = runCatching { val a = JSONArray(get("feeds", "[]")); (0 until a.length()).map { a.getJSONObject(it).let { o -> Feed(o.getString("name"), o.getString("url"), o.getString("type"), o.optString("sourceId"), o.optBoolean("ageRestricted")) } } }.getOrDefault(emptyList())
-    fun feeds(items: List<Feed>) = set("feeds", JSONArray().apply { items.forEach { put(JSONObject().put("name", it.name).put("url", it.url).put("type", it.type).put("sourceId", it.sourceId).put("ageRestricted",it.ageRestricted)) } }.toString())
+    fun feeds(): List<Feed> = runCatching { val a = JSONArray(get("feeds", "[]")); (0 until a.length()).map { a.getJSONObject(it).let { o -> Feed(o.getString("name"), o.getString("url"), o.getString("type"), o.optString("sourceId"), o.optBoolean("ageRestricted"), o.optString("logo").takeIf(::httpsUrl).orEmpty()) } } }.getOrDefault(emptyList())
+    fun feeds(items: List<Feed>) = set("feeds", JSONArray().apply { items.forEach { put(JSONObject().put("name", it.name).put("url", it.url).put("type", it.type).put("sourceId", it.sourceId).put("ageRestricted",it.ageRestricted).put("logo",it.logo)) } }.toString())
     fun cache(): List<Video> = runCatching { parseJson(get("cache", "[]")) }.getOrDefault(emptyList())
     fun cache(items: List<Video>) = set("cache", JSONArray().apply { items.forEach { put(JSONObject().put("title",it.title).put("url",it.url).put("image",it.image).put("category",it.category).put("description",it.description).put("mime",it.mime).put("ageRestricted",it.ageRestricted).put("sourceId",it.sourceId).put("feedId",it.feedId)) } }.toString())
 }
