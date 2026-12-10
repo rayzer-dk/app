@@ -1,5 +1,9 @@
 package dk.rayzer.nexplay
 
+import android.app.PictureInPictureParams
+import android.content.res.Configuration
+import android.content.pm.PackageManager
+import android.util.Rational
 import android.content.Context
 import android.content.pm.ActivityInfo
 import android.media.AudioAttributes
@@ -40,6 +44,7 @@ class VlcActivity : ComponentActivity() {
     private var player: MediaPlayer? = null
     private var mediaFd: ParcelFileDescriptor? = null
     private var failure by mutableStateOf<String?>(null)
+    private var pip by mutableStateOf(false)
     private var playing by mutableStateOf(false)
     private var ready by mutableStateOf(false)
     private var pendingPosition = 0L
@@ -103,10 +108,25 @@ class VlcActivity : ComponentActivity() {
             .putLong("position:" + uri.toString(), if (ended) 0L else p.time.coerceAtLeast(0L)).apply()
     }
     override fun onSaveInstanceState(outState: Bundle) { outState.putLong("position", player?.time?.coerceAtLeast(0L) ?: pendingPosition); super.onSaveInstanceState(outState) }
+    private fun startPip() {
+        if (!getSharedPreferences("playback", MODE_PRIVATE).getBoolean("pipEnabled", false) ||
+            !packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE) || player == null) return
+        runCatching { enterPictureInPictureMode(PictureInPictureParams.Builder().setAspectRatio(Rational(16, 9)).build()) }
+    }
+    override fun onUserLeaveHint() { super.onUserLeaveHint(); if (playing && !isInPictureInPictureMode) startPip() }
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig); pip = isInPictureInPictureMode
+    }
     override fun onStop() {
-        save(); player?.pause(); if (focusHeld) { audio.abandonAudioFocusRequest(focus); focusHeld = false }; super.onStop()
+        save()
+        if (!isInPictureInPictureMode) {
+            player?.pause()
+            if (focusHeld) { audio.abandonAudioFocusRequest(focus); focusHeld = false }
+        }
+        super.onStop()
     }
     override fun onDestroy() {
+        if (focusHeld) { audio.abandonAudioFocusRequest(focus); focusHeld = false }
         val p = player; player = null
         runCatching { p?.setEventListener(null); p?.stop(); if (attached) p?.detachViews() }
         runCatching { p?.release() }; runCatching { lib?.release() }; runCatching { mediaFd?.close() }
@@ -143,15 +163,16 @@ class VlcActivity : ComponentActivity() {
             }
         }
         LaunchedEffect(status) { if (status.isNotEmpty()) { delay(1200); status = "" } }
+        LaunchedEffect(pip) { if (pip) { tracks = 0; menu = false; controls = false } else controls = true }
         Surface(color = Color.Black, modifier = Modifier.fillMaxSize()) {
-            Box(Modifier.fillMaxSize().systemBarsPadding()) {
+            Box(if (pip) Modifier.fillMaxSize() else Modifier.fillMaxSize().systemBarsPadding()) {
                 if (p != null && failure == null) {
                     AndroidView(factory = { ctx -> VLCVideoLayout(ctx).also { layout ->
                         p.attachViews(layout,null,true,false); attached = true; playWithFocus(p)
                     } }, modifier = Modifier.fillMaxSize(), onReset = null, onRelease = {
                         if (attached) { p.detachViews(); attached = false }
                     })
-                    Box(Modifier.fillMaxSize()
+                    if (!pip) Box(Modifier.fillMaxSize()
                         .pointerInput(p, gestures) {
                             detectTapGestures(onTap = { controls = !controls }, onDoubleTap = { at ->
                                 if (gestures) { if (at.x < size.width * 0.35f) seek(-step) else if (at.x > size.width * 0.65f) seek(step) else toggle() }
@@ -177,8 +198,8 @@ class VlcActivity : ComponentActivity() {
                         })
                 }
                 failure?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.align(Alignment.Center).padding(20.dp)) }
-                if (status.isNotEmpty()) Text(status, color = Color.White, modifier = Modifier.align(Alignment.Center).background(Color(0xCC182238)).padding(16.dp))
-                if (controls || failure != null) {
+                if (!pip && status.isNotEmpty()) Text(status, color = Color.White, modifier = Modifier.align(Alignment.Center).background(Color(0xCC182238)).padding(16.dp))
+                if (!pip && (controls || failure != null)) {
                     Row(Modifier.align(Alignment.TopCenter).fillMaxWidth().background(Color(0xCC111722)).padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         TextButton(onClick = { finish() }) { Text("Назад") }
                         Text(intent.getStringExtra("title") ?: "Видео", color = Color.White, modifier = Modifier.weight(1f), maxLines = 1)
@@ -219,6 +240,7 @@ class VlcActivity : ComponentActivity() {
             } },confirmButton={ TextButton(onClick={ tracks=0 }) { Text("Закрыть") } })
         if (p != null && menu) AlertDialog(onDismissRequest={ menu=false },title={Text("Воспроизведение")},
             text={ Column {
+                if (getSharedPreferences("playback", MODE_PRIVATE).getBoolean("pipEnabled", false)) TextButton(onClick = { menu = false; startPip() }) { Text("Картинка в картинке") }
                 Text("Скорость: ${speed}x")
                 Row { listOf(0.5f,1f,1.5f,2f).forEach { s -> TextButton(onClick={p.rate=s;speed=s}) { Text("${s}x") } } }
             } },confirmButton={ TextButton(onClick={menu=false}){Text("Готово")} })

@@ -10,8 +10,8 @@ android {
         applicationId = "dk.rayzer.nexplay"
         minSdk = 29
         targetSdk = 36
-        versionCode = 4
-        versionName = "0.1.3"
+        versionCode = 5
+        versionName = "0.1.4"
     }
     flavorDimensions += "engine"
     productFlavors {
@@ -39,6 +39,8 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer-dash:$media3")
     implementation("androidx.media3:media3-exoplayer-rtsp:$media3")
     implementation("androidx.media3:media3-ui:$media3")
+    implementation("androidx.media3:media3-session:$media3")
+    "compatImplementation"("androidx.fragment:fragment:1.8.9")
     "compatImplementation"("org.videolan.android:libvlc-all:3.7.5")
     testImplementation("junit:junit:4.13.2")
 }

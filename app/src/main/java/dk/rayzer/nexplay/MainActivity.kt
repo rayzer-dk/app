@@ -5,6 +5,10 @@ import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.util.Rational
 import android.content.Context
+import android.content.ComponentName
+import android.content.ServiceConnection
+import android.os.IBinder
+import android.os.Build
 import android.content.Intent
 import android.media.AudioManager
 import android.net.Uri
@@ -40,7 +44,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.*
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import kotlinx.coroutines.delay
@@ -49,7 +52,52 @@ import kotlin.math.roundToInt
 
 @androidx.annotation.OptIn(UnstableApi::class)
 class MainActivity : ComponentActivity() {
-    private var engine: ExoPlayer? = null
+    private var engine: ExoPlayer? by mutableStateOf(null)
+    private var bound = false
+    private var started = false
+    private var pendingOpen: Uri? = null
+    private var restoreSubtitle: Uri? = null
+    private var restorePaused = false
+    private val playerListener = object : Player.Listener {
+        override fun onPlayerError(e: PlaybackException) {
+            error = "Ошибка воспроизведения: " + e.errorCodeName
+            val failed = source
+            if (CompatibilityEngine.available && prefs.getBoolean("autoCompat", true) && e.errorCode in setOf(
+                    PlaybackException.ERROR_CODE_DECODER_INIT_FAILED, PlaybackException.ERROR_CODE_DECODING_FAILED,
+                    PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED, PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED)) {
+                window.decorView.post { if (failed != null && source == failed && started && !isFinishing && !pip) switchEngine() }
+            }
+        }
+        override fun onVideoSizeChanged(videoSize: VideoSize) { updatePipParams() }
+        override fun onIsPlayingChanged(isPlaying: Boolean) { updatePipParams() }
+    }
+    private val connection = object : ServiceConnection {
+        override fun onServiceConnected(name: ComponentName, binder: IBinder) {
+            val p = (binder as PlaybackService.LocalBinder).player
+            engine = p
+            p.addListener(playerListener)
+            p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, false).build()
+            val requested = pendingOpen
+            pendingOpen = null
+            if (requested != null) {
+                val existing = p.currentMediaItem?.localConfiguration?.uri
+                if (requested == existing) restoreFromPlayer(p)
+                else {
+                    load(requested, restoreSubtitle, autoplayOverride = if (restorePaused) false else null)
+                }
+            } else if (p.currentMediaItem != null) restoreFromPlayer(p)
+            restoreSubtitle = null; restorePaused = false
+            updatePipParams()
+        }
+        override fun onServiceDisconnected(name: ComponentName) { engine = null; error = "Сервис воспроизведения отключён" }
+    }
+    private fun restoreFromPlayer(p: ExoPlayer) {
+        val item = p.currentMediaItem ?: return
+        val config = item.localConfiguration ?: return
+        source = config.uri
+        subtitle = config.subtitleConfigurations.firstOrNull()?.uri
+        displayName = item.mediaMetadata.title?.toString() ?: nameOf(config.uri)
+    }
     private var source by mutableStateOf<Uri?>(null)
     private var displayName by mutableStateOf("")
     private var subtitle by mutableStateOf<Uri?>(null)
@@ -121,16 +169,16 @@ class MainActivity : ComponentActivity() {
             error = "Не удалось открыть резервный движок"
         }
     }
-    private fun load(uri: Uri, text: Uri? = null, keepPosition: Boolean = false) {
+    private fun load(uri: Uri, text: Uri? = null, keepPosition: Boolean = false, autoplayOverride: Boolean? = null) {
         val p = engine ?: return
         val position = if (keepPosition) p.currentPosition else { savePosition(); prefs.getLong("position:" + uri.toString(), 0) }
-        val autoplay = !keepPosition || p.playWhenReady
+        val autoplay = autoplayOverride ?: (!keepPosition || p.playWhenReady)
         source = uri; subtitle = text; displayName = nameOf(uri); error = null
         if (!keepPosition) {
             p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().clearOverridesOfType(C.TRACK_TYPE_AUDIO).clearOverridesOfType(C.TRACK_TYPE_TEXT).clearOverridesOfType(C.TRACK_TYPE_VIDEO).build()
             rememberRecent(uri)
         }
-        val item = MediaItem.Builder().setUri(uri)
+        val item = MediaItem.Builder().setUri(uri).setMediaMetadata(MediaMetadata.Builder().setTitle(displayName).build())
         if (text != null) {
             val mime = subtitleMime(nameOf(text)) ?: return
             item.setSubtitleConfigurations(listOf(MediaItem.SubtitleConfiguration.Builder(text).setMimeType(mime)
@@ -141,35 +189,27 @@ class MainActivity : ComponentActivity() {
     }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        engine = ExoPlayer.Builder(this, DefaultRenderersFactory(this).setEnableDecoderFallback(true)).build().apply {
-            setAudioAttributes(AudioAttributes.DEFAULT, true)
-            setHandleAudioBecomingNoisy(true)
-            addListener(object : Player.Listener {
-                override fun onPlayerError(e: PlaybackException) {
-                    error = "Ошибка воспроизведения: " + e.errorCodeName
-                    val failed = source
-                    if (CompatibilityEngine.available && prefs.getBoolean("autoCompat", true) && e.errorCode in setOf(
-                            PlaybackException.ERROR_CODE_DECODER_INIT_FAILED, PlaybackException.ERROR_CODE_DECODING_FAILED,
-                            PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED, PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED)) {
-                        window.decorView.post { if (failed != null && source == failed && !isFinishing && !pip) switchEngine() }
-                    }
-                }
-            })
-        }
         themeMode = prefs.getString("theme", "system") ?: "system"
         folderUri = prefs.getString("folder", null)?.let(Uri::parse)?.takeIf { canReadPersistently(it) }
         recent = prefs.getString("recent", "").orEmpty().lineSequence().filter { it.isNotBlank() }.map { Uri.parse(it) }.filter { uri -> canReadPersistently(uri) }.take(20).toList()
         setContent {
             val dark = themeMode == "dark" || (themeMode == "system" && isSystemInDarkTheme())
-            MaterialTheme(colorScheme = if (dark) darkColorScheme(primary = Color(0xFF91C4FF)) else lightColorScheme(primary = Color(0xFF145FA8))) { Screen() }
+            MaterialTheme(colorScheme = if (dark) darkColorScheme(primary = Color(0xFF91C4FF)) else lightColorScheme(primary = Color(0xFF145FA8))) {
+                if (engine == null) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    if (error == null) CircularProgressIndicator() else Text(error ?: "")
+                } else Screen()
+            }
         }
-        if (intent.action == Intent.ACTION_VIEW) intent.data?.let { load(it) }
-        else savedInstanceState?.getString("source")?.let { load(Uri.parse(it), savedInstanceState.getString("subtitle")?.let(Uri::parse)) }
+        pendingOpen = if (intent.action == Intent.ACTION_VIEW) intent.data else savedInstanceState?.getString("source")?.let(Uri::parse)
+        restoreSubtitle = savedInstanceState?.getString("subtitle")?.let(Uri::parse)
+        restorePaused = savedInstanceState != null
+        bound = bindService(Intent(this, PlaybackService::class.java).setAction(PlaybackService.LOCAL_BIND), connection, Context.BIND_AUTO_CREATE)
+        if (!bound) error = "Не удалось подключить сервис воспроизведения"
     }
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        if (intent.action == Intent.ACTION_VIEW) intent.data?.let { load(it) }
+        if (intent.action == Intent.ACTION_VIEW) intent.data?.let { if (engine != null) load(it) else pendingOpen = it }
     }
     override fun onSaveInstanceState(outState: Bundle) {
         savePosition()
@@ -177,25 +217,53 @@ class MainActivity : ComponentActivity() {
         outState.putString("subtitle", subtitle?.toString())
         super.onSaveInstanceState(outState)
     }
-    private fun startPip() {
-        val p = engine ?: return
-        if (!packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE) || p.videoSize.width <= 0 || p.videoSize.height <= 0) return
+    private fun pipParams(): PictureInPictureParams? {
+        val p = engine ?: return null
+        if (!packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE) || p.videoSize.width <= 0 || p.videoSize.height <= 0) return null
         val ratio = (p.videoSize.width.toFloat() / p.videoSize.height).coerceIn(1f / 2.39f, 2.39f)
-        runCatching { enterPictureInPictureMode(PictureInPictureParams.Builder().setAspectRatio(Rational((ratio * 1000).roundToInt(), 1000)).build()) }
-            .onFailure { error = "Режим картинка в картинке недоступен" }
+        val builder = PictureInPictureParams.Builder().setAspectRatio(Rational((ratio * 1000).roundToInt(), 1000))
+        if (Build.VERSION.SDK_INT >= 31) builder.setAutoEnterEnabled(false)
+        return builder.build()
+    }
+    private fun updatePipParams() { pipParams()?.let { runCatching { setPictureInPictureParams(it) } } }
+    private fun startPip() {
+        if (!prefs.getBoolean("pipEnabled", false)) return
+        val params = pipParams() ?: return
+        runCatching { enterPictureInPictureMode(params) }.onFailure { error = "Режим картинка в картинке недоступен" }
+    }
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (engine?.isPlaying == true && source != null && !isInPictureInPictureMode) startPip()
     }
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         pip = isInPictureInPictureMode
     }
-    override fun onStop() { savePosition(); if (!isInPictureInPictureMode) engine?.pause(); super.onStop() }
-    override fun onDestroy() { engine?.release(); engine = null; super.onDestroy() }
+    override fun onStart() {
+        super.onStart(); started = true
+        engine?.let { p -> p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, false).build() }
+    }
+    override fun onStop() {
+        started = false; savePosition()
+        if (!isInPictureInPictureMode) engine?.let { p ->
+            if (prefs.getBoolean("backgroundEnabled", false) && p.playWhenReady) {
+                p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true).build()
+            } else p.pause()
+        }
+        super.onStop()
+    }
+    override fun onDestroy() {
+        engine?.removeListener(playerListener)
+        if (bound) { unbindService(connection); bound = false }
+        engine = null
+        super.onDestroy()
+    }
 
     @Composable private fun Screen() {
         val p = engine ?: return
         var position by remember { mutableLongStateOf(0) }
         var duration by remember { mutableLongStateOf(0) }
-        var playing by remember { mutableStateOf(false) }
+        var playing by remember(p) { mutableStateOf(p.isPlaying) }
         var controls by remember { mutableStateOf(true) }
         var locked by remember { mutableStateOf(false) }
         var status by remember { mutableStateOf("") }
@@ -219,6 +287,8 @@ class MainActivity : ComponentActivity() {
         var moreMenu by remember { mutableStateOf(false) }
         var qualityMenu by remember { mutableStateOf(false) }
         var autoCompat by remember { mutableStateOf(prefs.getBoolean("autoCompat", true)) }
+        var pipEnabled by remember { mutableStateOf(prefs.getBoolean("pipEnabled", false)) }
+        var backgroundEnabled by remember { mutableStateOf(prefs.getBoolean("backgroundEnabled", false)) }
         var mediaInfo by remember { mutableStateOf(false) }
         var folderFiles by remember { mutableStateOf<List<FolderEntry>>(emptyList()) }
         var folderLoading by remember { mutableStateOf(false) }
@@ -331,7 +401,7 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                         }
-                        item { Text("0.1.3 · " + if (CompatibilityEngine.available) "Compat" else "Lite", style = MaterialTheme.typography.labelMedium) }
+                        item { Text("0.1.4 · " + if (CompatibilityEngine.available) "Compat" else "Lite", style = MaterialTheme.typography.labelMedium) }
                     }
                 } else {
                     Box(Modifier.weight(1f).fillMaxWidth().background(Color.Black)) {
@@ -406,7 +476,7 @@ class MainActivity : ComponentActivity() {
                                         DropdownMenuItem(text = { Text("Масштаб: заполнить") }, onClick = { resize = AspectRatioFrameLayout.RESIZE_MODE_ZOOM; moreMenu = false })
                                         if (CompatibilityEngine.available) DropdownMenuItem(text = { Text("Открыть в LibVLC") }, onClick = { moreMenu = false; switchEngine() })
                                         DropdownMenuItem(text = { Text("Информация о файле") }, onClick = { moreMenu = false; mediaInfo = true })
-                                        if (pipAvailable) DropdownMenuItem(text = { Text("Картинка в картинке") }, onClick = { moreMenu = false; startPip() })
+                                        if (pipEnabled && pipAvailable) DropdownMenuItem(text = { Text("Картинка в картинке") }, onClick = { moreMenu = false; startPip() })
                                         DropdownMenuItem(text = { Text("Качество видео") }, onClick = { moreMenu = false; qualityMenu = true })
                                         DropdownMenuItem(text = { Text("Настройки") }, onClick = { moreMenu = false; settings = true })
                                     }
@@ -452,6 +522,16 @@ class MainActivity : ComponentActivity() {
                 Row(verticalAlignment = Alignment.CenterVertically) { Text("Управление жестами", Modifier.weight(1f)); Switch(gestures, { gestures = it; prefs.edit().putBoolean("gestures", it).apply() }) }
                 Text("Шаг перемотки: $seekSeconds с")
                 Row { listOf(5, 10, 15, 30).forEach { value -> TextButton(onClick = { seekSeconds = value; prefs.edit().putInt("seekSeconds", value).apply() }) { Text("$value") } } }
+                HorizontalDivider()
+                Text("Многозадачность", style = MaterialTheme.typography.titleSmall)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) { Text("Картинка в картинке"); Text("Плавающее окно при переходе на главный экран", style = MaterialTheme.typography.bodySmall) }
+                    Switch(pipEnabled, { pipEnabled = it; prefs.edit().putBoolean("pipEnabled", it).apply() })
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) { Text("Фоновое воспроизведение"); Text("Звук при выключенном экране. Media3", style = MaterialTheme.typography.bodySmall) }
+                    Switch(backgroundEnabled, { backgroundEnabled = it; prefs.edit().putBoolean("backgroundEnabled", it).apply() })
+                }
                 if (CompatibilityEngine.available) Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("LibVLC при ошибке декодирования", Modifier.weight(1f))
                     Switch(autoCompat, { autoCompat = it; prefs.edit().putBoolean("autoCompat", it).apply() })
