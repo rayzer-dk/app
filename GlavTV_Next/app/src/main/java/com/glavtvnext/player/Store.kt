@@ -83,7 +83,7 @@ private suspend fun loadFeedRaw(feed: Feed, context: Context): List<Video> = wit
                 return@withContext when (feed.type) {
                     YOUTUBE_ATOM -> parseYoutubeAtom(body,requireNotNull(official).channelId)
                     "JSON" -> parseJson(body)
-                    "GlavTV XML" -> parseGlavXml(body)
+                    "GlavTV XML" -> parseGlavXml(body,current)
                     else -> parseM3u(body, current)
                 }
             }
