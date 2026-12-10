@@ -1,4 +1,4 @@
-name: GlavTV catalog emulator audit
+name: GlavTV 2.0.813 ARM64 catalog audit
 on:
   push:
     branches: [glavtv-catalog-audit]
@@ -9,40 +9,66 @@ permissions:
 jobs:
   audit:
     runs-on: ubuntu-latest
-    timeout-minutes: 18
+    timeout-minutes: 20
     steps:
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Download official emulator edition
+      - name: Locate original APK on developer server and verify exact hash
+        shell: bash
         run: |
           mkdir -p audit
-          curl --fail --location --proto '=https' --max-time 90 --retry 2 -o /tmp/glavtv.apk 'https://glavnee.net/android/apk/release/glavtv-2.0.433-x86_64.apk'
-          unzip -tq /tmp/glavtv.apk
-          sha256sum /tmp/glavtv.apk > audit/apk-sha256.txt
-      - name: Run fresh install in isolated emulator
+          expected=e9209a0d76d9ca2a995a0153f291ca4e2cd652879633f51ac486364ead99b974
+          name=glavtv-2.0.813-arm64-v8a.apk
+          for base in https://glavnee.net/android/apk/beta https://glavnee.net/android/beta https://glavnee.net/android/apk/release https://glavnee.net/android/apk; do
+            echo "Testing $base/$name" | tee -a audit/download-status.txt
+            if curl --fail --location --proto '=https' --proto-redir '=https' --max-time 60 -o /tmp/glavtv.apk "$base/$name"; then
+              if printf '%s  /tmp/glavtv.apk\n' "$expected" | sha256sum --check; then
+                unzip -tq /tmp/glavtv.apk
+                sha256sum /tmp/glavtv.apk > audit/apk-sha256.txt
+                echo "Exact APK verified" | tee -a audit/download-status.txt
+                exit 0
+              fi
+              echo "Hash mismatch" | tee -a audit/download-status.txt
+            fi
+          done
+          echo "Exact APK not found at candidate developer URLs; no substitute installed" | tee -a audit/download-status.txt
+          exit 1
+      - name: Run exact APK on Android 15 with ARM translation
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 30
+          api-level: 35
           target: google_apis
           arch: x86_64
+          profile: pixel_5
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
           script: |
-            adb install /tmp/glavtv.apk
-            adb shell monkey -p net.glavnee.glavtv -c android.intent.category.LAUNCHER 1
-            sleep 90
+            adb shell getprop ro.product.cpu.abilist > audit/abi.txt
             adb root
             adb wait-for-device
+            adb shell id > audit/root.txt
+            adb shell svc wifi enable
+            adb shell svc data enable
+            adb shell 'settings get global airplane_mode_on; ip route; ping -c 1 -W 3 glavnee.net' > audit/network.txt 2>&1 || true
+            adb install /tmp/glavtv.apk
+            adb shell monkey -p net.glavnee.glavtv -c android.intent.category.LAUNCHER 1
+            sleep 35
+            adb exec-out screencap -p > audit/first-launch.png
+            sleep 100
+            adb exec-out screencap -p > audit/after-launch.png
+            adb shell 'dumpsys activity activities | grep mResumedActivity' > audit/activity.txt || true
+            adb shell 'find /data/user/0/net.glavnee.glavtv/files /data/user/0/net.glavnee.glavtv/php-server -maxdepth 6 -type d 2>/dev/null' > audit/directories.txt || true
+            adb shell 'find /data/user/0/net.glavnee.glavtv/files /data/user/0/net.glavnee.glavtv/php-server -name providers.json 2>/dev/null' > audit/provider-location.txt || true
             adb shell 'find /data/user/0/net.glavnee.glavtv/files/www/GlavTV/providers /data/user/0/net.glavnee.glavtv/files/www/GlavTV/services -maxdepth 2 -type f 2>/dev/null' > audit/provider-file-list.txt || true
             adb shell 'test -s /data/user/0/net.glavnee.glavtv/files/www/GlavTV/providers/providers.json' && echo 'providers.json present' > audit/result.txt || echo 'providers.json absent or inaccessible' > audit/result.txt
             cat audit/result.txt
-      - name: Upload non-sensitive diagnostic results
+      - name: Upload non-sensitive fresh-install diagnostics
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: catalog-emulator-audit
+          name: catalog-arm64-audit
           path: audit/
           if-no-files-found: warn
