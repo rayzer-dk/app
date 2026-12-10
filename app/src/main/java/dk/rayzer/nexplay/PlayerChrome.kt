@@ -63,8 +63,8 @@ internal enum class Glyph { BACK,MORE,PLAY,PAUSE,REWIND,FORWARD,LOCK,UNLOCK,CC,S
                 Glyph.DECODER -> { rect(5f,5f,14f,14f);rect(9f,9f,6f,6f);for(x in listOf(8f,12f,16f)){line(x,2f,x,5f);line(x,19f,x,22f);line(2f,x,5f,x);line(19f,x,22f,x)} }
                 Glyph.BACK -> { poly(12f,5f,5f,12f,12f,19f);line(5f,12f,21f,12f) }
                 Glyph.MORE -> { for(y in listOf(5f,12f,19f)) drawCircle(tint,1.5f,Offset(12f,y)) }
-                Glyph.PLAY -> poly(9f,4f,21f,12f,9f,20f,fill=true)
-                Glyph.PAUSE -> { drawRoundRect(tint,Offset(6f,4f),Size(4f,16f),androidx.compose.ui.geometry.CornerRadius(1f));drawRoundRect(tint,Offset(14f,4f),Size(4f,16f),androidx.compose.ui.geometry.CornerRadius(1f)) }
+                Glyph.PLAY -> poly(6f,2.5f,24f,12f,6f,21.5f,fill=true)
+                Glyph.PAUSE -> { drawRoundRect(tint,Offset(4f,2.5f),Size(5.5f,19f),androidx.compose.ui.geometry.CornerRadius(1.2f));drawRoundRect(tint,Offset(14.5f,2.5f),Size(5.5f,19f),androidx.compose.ui.geometry.CornerRadius(1.2f)) }
                 Glyph.REWIND,Glyph.FORWARD -> {
                     val back=glyph==Glyph.REWIND
                     drawArc(tint,if(back) 225f else -45f,if(back) -285f else 285f,false,Offset(4f,4f),Size(16f,16f),style=Stroke(1.8f,cap=StrokeCap.Round))
@@ -118,11 +118,23 @@ internal enum class Glyph { BACK,MORE,PLAY,PAUSE,REWIND,FORWARD,LOCK,UNLOCK,CC,S
         GlassButton(Glyph.MORE,"Дополнительно",onMore,tv=tv,diameter=44.dp,bare=true)
     }
 }
+// The central glyph is the control itself: no decorative disk or border.
 @Composable internal fun PlayerCenter(playing:Boolean,step:Int,seekable:Boolean,onSeek:(Long)->Unit,onToggle:()->Unit,modifier:Modifier=Modifier,tv:Boolean=false,playModifier:Modifier=Modifier) {
-    Row(modifier,verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(18.dp)) {
-        GlassButton(Glyph.REWIND,"Назад на $step секунд",{onSeek(-step*1000L)},enabled=seekable,tv=tv,diameter=46.dp)
-        GlassButton(if(playing)Glyph.PAUSE else Glyph.PLAY,if(playing)"Пауза" else "Воспроизвести",onToggle,modifier=playModifier,big=true,tv=tv)
-        GlassButton(Glyph.FORWARD,"Вперёд на $step секунд",{onSeek(step*1000L)},enabled=seekable,tv=tv,diameter=46.dp)
+    val landscape=LocalConfiguration.current.screenWidthDp>LocalConfiguration.current.screenHeightDp
+    val glyph=if(playing)Glyph.PAUSE else Glyph.PLAY
+    val glyphSize=if(tv)76.dp else if(landscape)60.dp else 68.dp
+    val label=if(playing)"Пауза" else "Воспроизвести"
+    Row(modifier,verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+        GlassButton(Glyph.REWIND,"Назад на $step секунд",{onSeek(-step*1000L)},enabled=seekable,tv=tv,diameter=48.dp,bare=true)
+        Box(playModifier.size(width=if(tv)112.dp else 100.dp,height=if(tv)100.dp else if(landscape)80.dp else 92.dp)
+            .tvFocus(tv).clip(RoundedCornerShape(16.dp))
+            .clickable(role=Role.Button,onClick=onToggle)
+            .semantics{contentDescription=label},contentAlignment=Alignment.Center) {
+            // A narrow shadow preserves visibility over bright frames without a filled background.
+            NexIcon(glyph,Modifier.offset(x=1.dp,y=2.dp).size(glyphSize),Color.Black.copy(alpha=.65f))
+            NexIcon(glyph,Modifier.size(glyphSize),Color.White)
+        }
+        GlassButton(Glyph.FORWARD,"Вперёд на $step секунд",{onSeek(step*1000L)},enabled=seekable,tv=tv,diameter=48.dp,bare=true)
     }
 }
 @OptIn(ExperimentalMaterial3Api::class)

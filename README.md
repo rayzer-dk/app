@@ -52,3 +52,6 @@ Fix file chooser/service binding race: keep binding while external picker is act
 
 ## 0.2.5
 Long press anywhere on video uses continuous playback rate (1.5/2/3/5x, default 2x), instead of repetitive seeks. Restore previous playback parameters and paused state on release, cancellation, lifecycle exit and engine switch. Double tap retains seek behavior. Compact single-row icon dock (seven primary icons on phones, lock/PiP in menu), neutral dark translucent panels, no button rings except play, smaller scrubber and reduced padding. Unit tests for valid hold rates. Actual smoothness at high rates depends on device/codec; verify on device.
+
+## 0.2.6
+Central Play/Pause is a large white filled glyph (60dp landscape, 68dp portrait, 76dp TV), with a subtle contrast shadow, no circular background or decorative border. Large 100dp-wide touch target and secondary bare rewind/forward buttons. Shared by Media3 and VLC. Existing compact bottom toolbar and hold-speed behavior preserved. CI verifies actual APK package/version prior to uploading. Device validation remains required.

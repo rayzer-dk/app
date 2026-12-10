@@ -32,8 +32,8 @@ jobs:
             info="$("$aapt" dump badging "$apk")"
             expected="dk.rayzer.nexplay"
             if [ "$variant" = compat ]; then expected="$expected.compat"; fi
-            grep -F "package: name='$expected' versionCode='16' versionName='0.2.5'" <<< "$info"
-            if [ "$variant" = compat ]; then name="NexPlay-0.2.5-Compat-arm64.apk"; else name="NexPlay-0.2.5-Lite.apk"; fi
+            grep -F "package: name='$expected' versionCode='17' versionName='0.2.6'" <<< "$info"
+            if [ "$variant" = compat ]; then name="NexPlay-0.2.6-Compat-arm64.apk"; else name="NexPlay-0.2.6-Lite.apk"; fi
             cp "$apk" "dist/$variant/$name"
             sha256sum "dist/$variant/$name"
           done
@@ -45,16 +45,16 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: NexPlay-0.2.5-lint
+          name: NexPlay-0.2.6-lint
           path: app/build/reports/lint-results-*
           if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         with:
-          name: NexPlay-0.2.5-Lite-debug
+          name: NexPlay-0.2.6-Lite-debug
           path: dist/lite/*.apk
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
-          name: NexPlay-0.2.5-Compat-arm64-debug
+          name: NexPlay-0.2.6-Compat-arm64-debug
           path: dist/compat/*.apk
           if-no-files-found: error
