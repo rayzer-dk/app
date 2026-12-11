@@ -63,7 +63,7 @@ class LegacySession(initial:String){
             IconButton(onClick={load(session.currentUrl,false)},enabled=!busy&&validLegacyServer(session.root)){Icon(painterResource(R.drawable.n_refresh),contentDescription="Обновить")}
         }
         if(configure){
-            Text("Адрес совместимого сервера с разрешённым доступом. HTTPS либо локальный HTTP (127.0.0.1 / localhost). Сам PHP-сервер в APK не входит.",style=MaterialTheme.typography.bodyMedium)
+            Text("Адрес совместимого сервера с разрешённым доступом. HTTPS либо локальный HTTP (127.0.0.1 / localhost). Старое приложение вызывает PHP внутри своего процесса. Для этого режима нужен отдельно запущенный совместимый сервер; он не входит в APK.",style=MaterialTheme.typography.bodyMedium)
             OutlinedTextField(input,{input=it},label={Text("Адрес XML-каталога")},singleLine=true,modifier=Modifier.fillMaxWidth(),isError=input.isNotBlank()&&!validLegacyServer(input.trim()))
             Button(onClick={
                 val url=input.trim();val unchanged=url==session.root;session.clear(url);onSave(url);configure=false
