@@ -352,7 +352,7 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
                                     Text("Оформление",style=MaterialTheme.typography.titleLarge)
                                     Options(listOf("Системная","Тёмная","Светлая"),theme){theme=it;store.set("theme",it)}
                                     OutlinedButton(onClick={history=emptySet();store.ids("history",history)}){Text("Очистить историю")}
-                                    Text("Версия 0.3.3 • Media3 / Compose")
+                                    Text("Версия 0.3.4 • Media3 / Compose")
                                 }
                                 else -> {
                                     if(page=="Каталог" && activeGroup==null){

@@ -79,9 +79,18 @@ class LegacySession(initial:String){
                 OutlinedTextField(session.query,{session.query=it},label={Text(if(p.searchUrl==null)"Поиск по открытой странице" else "Поиск в каталоге")},singleLine=true,modifier=Modifier.fillMaxWidth())
                 if(p.searchUrl!=null)TextButton(onClick={legacySearchUrl(session.root,p.searchUrl,session.query)?.let{load(it,true)}},enabled=!busy&&session.query.isNotBlank()){Text("Искать на сервере")}
             }
-            if(p.pagination.isNotBlank())Text(p.pagination,style=MaterialTheme.typography.labelSmall)
+            if(p.pagination.isNotBlank())Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween){
+                val current=p.currentPage
+                val pages=p.totalPages
+                val previous=if(current!=null&&current>1)legacyPageUrl(session.root,session.currentUrl,current-1) else null
+                val next=if(current!=null&&pages!=null&&current<pages)legacyPageUrl(session.root,session.currentUrl,current+1) else null
+                TextButton(onClick={previous?.let{load(it,true)}},enabled=previous!=null&&!busy){Text("‹")}
+                Text(p.pagination,style=MaterialTheme.typography.labelSmall)
+                TextButton(onClick={next?.let{load(it,true)}},enabled=next!=null&&!busy){Text("›")}
+            }
             val nodes=p.nodes.filter{(showRestricted||!it.restricted)&&(session.query.isBlank()||it.title.contains(session.query,true)||it.description.contains(session.query,true))}
-            val listMode=p.template.contains("list",true)
+            val listMode=p.template.contains("list",true)||p.template=="tv-channels"
+            val ratio=if(listMode)3f else when(p.thumbnailRatio){0->1f;1->16f/9f;2->2f/3f;else->1.35f}
             if(nodes.isEmpty()&&p.message==null)Text("Нет доступных пунктов")
             LazyVerticalGrid(columns=GridCells.Adaptive(if(listMode)280.dp else 128.dp),modifier=Modifier.weight(1f),horizontalArrangement=Arrangement.spacedBy(8.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
                 items(nodes){node->
@@ -89,7 +98,7 @@ class LegacySession(initial:String){
                         when{
                             node.children.isNotEmpty()->{
                                 session.trail=(session.trail+(session.currentUrl to p)).takeLast(10)
-                                session.current=LegacyPage(node.title,p.template,node.children);session.query=""
+                                session.current=LegacyPage(node.title,p.template,node.children,searchUrl=node.searchUrl,thumbnailRatio=p.thumbnailRatio);session.query=""
                             }
                             node.media.size==1->onPlay(node.media.first())
                             node.media.size>1->choice=node.media
@@ -98,7 +107,7 @@ class LegacySession(initial:String){
                         }
                     },enabled=!busy,shape=RoundedCornerShape(12.dp)){
                         Column(Modifier.padding(8.dp),verticalArrangement=Arrangement.spacedBy(5.dp)){
-                            if(node.image.isNotBlank())AsyncImage(model=node.image,contentDescription=null,modifier=Modifier.fillMaxWidth().aspectRatio(if(listMode)3f else 1.35f),contentScale=ContentScale.Fit)
+                            if(node.image.isNotBlank())AsyncImage(model=node.image,contentDescription=null,modifier=Modifier.fillMaxWidth().aspectRatio(ratio),contentScale=ContentScale.Fit)
                             else Icon(painterResource(if(node.media.isNotEmpty())R.drawable.p_play else R.drawable.n_catalog),contentDescription=null,modifier=Modifier.size(28.dp))
                             Text(node.title,maxLines=2,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.titleSmall)
                             if(node.description.isNotBlank())Text(node.description,maxLines=2,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.bodySmall)

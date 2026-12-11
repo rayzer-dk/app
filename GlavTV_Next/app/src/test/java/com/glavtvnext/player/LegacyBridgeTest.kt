@@ -27,6 +27,15 @@ class LegacyBridgeTest{
     assertEquals("http://127.0.0.1:19090/GlavTV/?srv=studio&req=search&input=two+words",legacySearchUrl(base,requireNotNull(p.searchUrl),"two words"))
     assertNull(legacySearchUrl(base,"https://other.example/search","test"))
  }
+ @Test fun originalPagerAndPosterRatio(){
+    val p=parseLegacyPage("<channel><title>Films</title><thumbRatio>2</thumbRatio><pager><current>2</current><pages>5</pages><total>100</total></pager></channel>",base)
+    assertEquals(2,p.currentPage)
+    assertEquals(5,p.totalPages)
+    assertEquals(2,p.thumbnailRatio)
+    assertEquals(base+"?srv=studio&req=catalog&genre=drama&page=3",legacyPageUrl(base,base+"?srv=studio&req=catalog&page=2&genre=drama",3))
+    assertNull(legacyPageUrl(base,base+"?req=update&srv=studio",3))
+    assertNull(legacyPageUrl(base,base+"?srv=studio",3))
+ }
  @Test fun serverMessage(){
     assertEquals("Login required",parseLegacyPage("<message><caption>Notice</caption><text>Login required</text></message>",base).message)
  }

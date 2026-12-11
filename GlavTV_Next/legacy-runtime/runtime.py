@@ -32,6 +32,14 @@ def prepare(apk,target):
         (target/"www/GlavTV-cfg").mkdir(exist_ok=True)
         (target/"approved-services.json").write_text("[]\n",encoding="utf-8")
         (target/"www/GlavTV/index.php").stat()
+        (target/"php-server/tmp").mkdir(parents=True,exist_ok=True)
+        # Preserve the bundled platform config, except path formatting for HTTP clients.
+        platform=target/"www/GlavTV/platform.ini"
+        import re
+        content=platform.read_text(encoding="utf-8")
+        content,n=re.subn(r"(?m)^useLocalPath\s*=\s*1\s*$","useLocalPath = 0",content)
+        if n!=1: raise ValueError("Unexpected original platform config")
+        platform.write_text(content,encoding="utf-8")
     except Exception:
         shutil.rmtree(target)
         raise
@@ -53,6 +61,44 @@ def probe(root):
     print("ORIGINAL_PHP_SERIALIZER_OK",len(p.stdout),"bytes; fixture only, no provider playback")
     print(p.stdout.decode("utf-8"))
 
+def invoker_probe(root):
+    # A temporary copy keeps test modules and session state out of the user's runtime.
+    import tempfile
+    with tempfile.TemporaryDirectory(prefix="glavtv-invoker-") as work:
+        isolated=pathlib.Path(work)/"runtime"
+        shutil.copytree(root,isolated)
+        service=isolated/"www/GlavTV/services/compatdemo"
+        service.mkdir()
+        shutil.copyfile(HERE/"fixtures/compatdemoService.inc",service/"compatdemoService.inc")
+        for mode in ("page","search"):
+            p=php(isolated,str(HERE/"invoker-probe.php"),mode,check=True,capture_output=True,timeout=20)
+            xml=ET.fromstring(p.stdout)
+            assert xml.tag=="channel"
+            if mode=="page":
+                assert xml.findtext("pager/current")=="2"
+                assert xml.findtext("items/item/title")=="Sample 2"
+                assert xml.findtext("items/item/thumbnail")=="https://example.org/poster.jpg"
+                assert xml.find("items/item/enclosures/enclosure").get("url")=="https://example.org/sample2.mp4"
+                assert xml.findtext("searchUrl").endswith("req=search")
+            else:
+                assert xml.findtext("items/item/title")=="Sample match"
+            print("ORIGINAL_INVOKER_OK",mode,len(p.stdout),"bytes; independent fixture")
+def diagnose(root):
+    core=root/"www/GlavTV"
+    modules=set(php(root,"-m",check=True,capture_output=True,timeout=10).stdout.decode().lower().splitlines())
+    approved=json.loads((root/"approved-services.json").read_text())
+    services=[]
+    import re
+    for entry in approved if isinstance(approved,list) else []:
+        if not isinstance(entry,dict):continue
+        ident=entry.get("id","")
+        if not isinstance(ident,str) or not re.fullmatch(r"[a-zA-Z][a-zA-Z0-9_]{0,40}",ident):continue
+        services.append({"id":ident,"module_present":(core/"services"/ident/(ident+"Service.inc")).is_file()})
+    return {"core_present":(core/"index.php").is_file(),
+            "missing_php_extensions":sorted({"curl","mbstring","simplexml","dom","sqlite3","zip"}-modules),
+            "provider_framework_present":(core/"providers/classes/movieHandler.inc").is_file(),
+            "local_config_present":(root/"www/GlavTV-cfg/config.ini").is_file(),
+            "approved_services":services}
 def serve(root,port):
     if not 1024<=port<=65535:raise ValueError("Port must be 1024-65535")
     modules=set(php(root,"-m",check=True,capture_output=True,timeout=10).stdout.decode().lower().splitlines())
@@ -61,13 +107,20 @@ def serve(root,port):
     approved=json.loads((root/"approved-services.json").read_text())
     if not isinstance(approved,list) or not approved:
         raise ValueError("No explicitly approved local service modules. Configure approved-services.json first.")
+    status=diagnose(root)
+    if not any(s["module_present"] for s in status["approved_services"]):
+        raise ValueError("No approved service module files found. Run diagnose.")
+    if not status["provider_framework_present"]:
+        raise ValueError("Original provider framework is missing (providers/classes/movieHandler.inc). Use your authorized installed modules and dependencies.")
+    if not status["local_config_present"]:
+        raise ValueError("Original local configuration is missing. Complete its normal setup first.")
     print("Local server: http://127.0.0.1:"+str(port)+"/GlavTV/",flush=True)
     # The PHP development server is never bound to a public or LAN interface.
     return php(root,"-d","display_errors=0","-d","log_errors=1","-d","session.save_path="+str(root/"php-server/tmp"),"-S","127.0.0.1:"+str(port),str(HERE/"router.php")).returncode
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument("command",choices=["prepare","probe","serve"])
+    p.add_argument("command",choices=["prepare","probe","invoker-probe","diagnose","serve"])
     p.add_argument("--root",type=pathlib.Path,required=True)
     p.add_argument("--apk",type=pathlib.Path)
     p.add_argument("--port",type=int,default=19090)
@@ -76,6 +129,8 @@ def main():
         if a.apk is None:p.error("--apk is required")
         prepare(a.apk,root)
     elif a.command=="probe":probe(root)
+    elif a.command=="invoker-probe":invoker_probe(root)
+    elif a.command=="diagnose":print(json.dumps(diagnose(root),indent=2))
     else:return serve(root,a.port)
 if __name__=="__main__":
     try:sys.exit(main())

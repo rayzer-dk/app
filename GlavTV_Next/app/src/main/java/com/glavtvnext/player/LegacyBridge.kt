@@ -10,8 +10,8 @@ import org.xml.sax.InputSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-data class LegacyNode(val title:String,val description:String,val image:String,val category:String,val link:String?,val media:List<Video>,val children:List<LegacyNode>,val restricted:Boolean)
-data class LegacyPage(val title:String,val template:String,val nodes:List<LegacyNode>,val pagination:String="",val message:String?=null,val searchUrl:String?=null)
+data class LegacyNode(val title:String,val description:String,val image:String,val category:String,val link:String?,val media:List<Video>,val children:List<LegacyNode>,val restricted:Boolean,val searchUrl:String?=null)
+data class LegacyPage(val title:String,val template:String,val nodes:List<LegacyNode>,val pagination:String="",val message:String?=null,val searchUrl:String?=null,val currentPage:Int?=null,val totalPages:Int?=null,val thumbnailRatio:Int?=null)
 private fun Element.parts(tag:String):List<Element> = (0 until childNodes.length).mapNotNull{childNodes.item(it) as? Element}.filter{it.tagName==tag}
 private fun Element.field(tag:String):String=parts(tag).firstOrNull()?.textContent?.trim().orEmpty()
 private fun Element.entries():List<Element> = parts("items").flatMap{it.parts("item")}+parts("item")
@@ -63,6 +63,17 @@ fun legacySearchUrl(base:String,endpoint:String,term:String):String? {
     val result=safe+(if(safe.contains('?')) "&" else "?")+"input="+java.net.URLEncoder.encode(term.trim(),"UTF-8")
     return legacyNavigation(base,result)
 }
+// Original ServiceTools::getToPageLink replaces the page parameter in the current request.
+fun legacyPageUrl(base:String,current:String,page:Int):String? {
+    if(page<1 || page>100000)return null
+    val safe=legacyNavigation(base,current)?:return null
+    val u=URI(safe)
+    val existing=u.rawQuery.orEmpty().split('&').filter{it.isNotBlank()}
+    val decoded=runCatching{existing.map{java.net.URLDecoder.decode(it.substringBefore('='),"UTF-8")}}.getOrNull()?:return null
+    if(!decoded.contains("srv") || !decoded.contains("req"))return null
+    val kept=existing.filterIndexed{i,_->decoded[i]!="page"}
+    return legacyNavigation(base,safe.substringBefore('?')+"?"+(kept+"page=$page").joinToString("&"))
+}
 fun parseLegacyPage(text:String,base:String):LegacyPage{
     require(validLegacyServer(base)){"Недопустимый адрес сервера"}
     require(text.length<=8*1024*1024 && !Regex("""<!\s*(DOCTYPE|ENTITY)""",RegexOption.IGNORE_CASE).containsMatchIn(text)){"Небезопасный или слишком большой XML"}
@@ -92,11 +103,12 @@ fun parseLegacyPage(text:String,base:String):LegacyPage{
             Video(videoId(url),name,url,image,category,desc,type,ageRestricted=adult)
         }.distinctBy{it.id}
         return LegacyNode(name,desc,image,category,legacyNavigation(base,el.field("link")),media,
-            el.entries().map{node(it,depth+1,category,image,adult)},adult)
+            el.entries().map{node(it,depth+1,category,image,adult)},adult,legacyNavigation(base,el.field("searchUrl")))
     }
     val pager=root.parts("pager").firstOrNull()
     val pagination=pager?.let{listOf(it.field("current"),it.field("pages"),it.field("total")).joinToString(" / ").take(80)}.orEmpty()
-    return LegacyPage(title,root.field("template").take(80),root.entries().map{node(it,0,title,"",restricted(root))},pagination,searchUrl=legacyNavigation(base,root.field("searchUrl")))
+    return LegacyPage(title,root.field("template").take(80),root.entries().map{node(it,0,title,"",restricted(root))},pagination,searchUrl=legacyNavigation(base,root.field("searchUrl")),
+        currentPage=pager?.field("current")?.toIntOrNull()?.takeIf{it>0},totalPages=pager?.field("pages")?.toIntOrNull()?.takeIf{it>0},thumbnailRatio=root.field("thumbRatio").toIntOrNull())
 }
 suspend fun fetchLegacyPage(root:String,url:String):LegacyPage=withContext(Dispatchers.IO){
     require(legacySameOrigin(root,url))

@@ -17,3 +17,5 @@ Start: python runtime.py serve --root ./private-runtime
 Connect GlavTV Next's compatible server to http://127.0.0.1:19090/GlavTV/ on the same device. The host PHP environment needs curl, mbstring, simplexml, dom, sqlite3 and zip. If a separate server is needed, use an independently configured authenticated HTTPS service; do not expose this development server externally.
 
 No provider access is implied by installing this companion. The original module configuration and compatibility with each authorized provider still need validation. 
+
+0.3.4: `invoker-probe` tests the real original Invoker loader/dispatcher and serializer on an independent offline fixture, with page 2 and search assertions. It is not a full index.php or live provider test. `diagnose` checks original core, PHP extensions, module framework and approved local modules without printing account configuration. The extracted core defaults to HTTP image paths instead of filesystem paths. Router serves PNG/JPEG/WebP/GIF files only from explicitly approved module directories. The original framework and normal provider setup must already exist for serve. No new live provider is claimed.

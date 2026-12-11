@@ -14,7 +14,6 @@ if (!$root || !preg_match('/^(127\.0\.0\.1|localhost):[0-9]{1,5}$/D', $host) ||
     ($_SERVER['REMOTE_ADDR'] ?? '') !== '127.0.0.1') fail(403, 'Local access only');
 if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'GET') fail(405,'GET only');
 $uri = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH);
-if (!in_array($uri, ['/GlavTV/', '/GlavTV/index.php'], true)) fail(404, 'Unknown route');
 try { $approved = json_decode(file_get_contents($root.'/approved-services.json'), true, 16, JSON_THROW_ON_ERROR); }
 catch (Throwable $e) { fail(500,'Invalid local policy'); }
 if (!is_array($approved)) fail(500,'Invalid policy');
@@ -26,6 +25,22 @@ foreach ($approved as $entry) {
     if (!is_file($module) || !is_array($entry['methods'] ?? null)) continue;
     $services[$id]=$entry;
 }
+// Serve only known image files from approved module directories. Never expose PHP or config.
+if (preg_match('#^/GlavTV/services/([a-zA-Z][a-zA-Z0-9_]{0,40})/([a-zA-Z0-9_-]+\.(?:png|jpe?g|webp|gif))$#D',$uri,$match)) {
+    if (!isset($services[$match[1]])) fail(404,'Unknown service');
+    $dir=realpath($root.'/www/GlavTV/services/'.$match[1]);
+    $file=realpath($dir.'/'.$match[2]);
+    if (!$file || dirname($file)!==$dir || !is_file($file) || filesize($file)>2*1024*1024) fail(404,'Image unavailable');
+    $ext=strtolower(pathinfo($file,PATHINFO_EXTENSION));
+    $mime=['png'=>'image/png','jpg'=>'image/jpeg','jpeg'=>'image/jpeg','webp'=>'image/webp','gif'=>'image/gif'][$ext]??null;
+    $info=@getimagesize($file);
+    if (!$mime || !$info || ($info['mime']??'')!==$mime) fail(404,'Invalid image');
+    header('Content-Type: '.$mime);
+    header('X-Content-Type-Options: nosniff');
+    header('Cache-Control: private, max-age=86400');
+    readfile($file);exit;
+}
+if (!in_array($uri, ['/GlavTV/', '/GlavTV/index.php'], true)) fail(404, 'Unknown route');
 if (!isset($_GET['srv'])) {
     header('Content-Type: application/xml; charset=utf-8');
     echo '<channel><title>Разрешённые сервисы</title><template>icon-table</template><items>';
@@ -33,7 +48,9 @@ if (!isset($_GET['srv'])) {
         $method=$entry['start'] ?? '';
         if (!is_string($method) || !in_array($method,$entry['methods'],true)) continue;
         $url='/GlavTV/?'.http_build_query(['srv'=>$id,'req'=>$method,'forcetpl'=>'xml']);
-        echo '<item><title>'.htmlspecialchars((string)($entry['title']??$id),ENT_XML1,'UTF-8').'</title><link>'.htmlspecialchars($url,ENT_XML1,'UTF-8').'</link></item>';
+        echo '<item><title>'.htmlspecialchars((string)($entry['title']??$id),ENT_XML1,'UTF-8').'</title><link>'.htmlspecialchars($url,ENT_XML1,'UTF-8').'</link>';
+        if (is_file($root.'/www/GlavTV/services/'.$id.'/logo.png')) echo '<thumbnail>/GlavTV/services/'.$id.'/logo.png</thumbnail>';
+        echo '</item>';
     }
     echo '</items></channel>';exit;
 }
