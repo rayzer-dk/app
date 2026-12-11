@@ -196,7 +196,16 @@ def main():
     time.sleep(10)
     (audit/"network.txt").write_bytes(shell("ip","route","show","table","all",check=False))
     adb("install","/tmp/glavtv.apk",timeout=120)
-    shell("monkey","-p",package,"-c","android.intent.category.LAUNCHER","1")
+    # Resolve and launch the actual activity explicitly instead of depending on Pixel Launcher.
+    component=shell("cmd","package","resolve-activity","--brief","-a","android.intent.action.MAIN","-c","android.intent.category.LAUNCHER",package).decode(errors="replace").strip().splitlines()[-1]
+    if not re.fullmatch(re.escape(package)+r"/[A-Za-z0-9_.$]+",component):
+        raise RuntimeError("Unable to resolve original launcher activity")
+    def launch():
+        shell("am","force-stop",package)
+        time.sleep(2)
+        result=shell("am","start","-W","-n",component,timeout=60).decode(errors="replace")
+        print("Original activity start:", "OK" if "Status: ok" in result else "check",flush=True)
+    launch()
     safe_labels={"got it","зап. европа","западная европа","western europe",
                  "установить","install","скачать","download",
                  "обновить список поставщиков","update providers list"}
@@ -206,7 +215,9 @@ def main():
     last_tap = 0.0
     ready_count = 0
     completed_update = False
-    for i in range(45):
+    restart_count = 0
+    identical_count = 0
+    for i in range(60):
         time.sleep(15)
         nodes = snapshot(i)
         signature = tuple((n.get("text"), n.get("content-desc"), n.get("bounds")) for n in nodes)
@@ -215,15 +226,29 @@ def main():
             completed_update = True
         updater_visible = any(("обновление до" in n or "update to" in n) and ("шаг" in n or "step" in n) for n in labels)
         updating = any(any(k in name for k in ("скачивание", "загрузка пакета", "установка пакета", "downloading", "installing", "скачать пакет", "download service pack")) for name in labels)
+        if signature == last_ui:
+            identical_count += 1
+        else:
+            identical_count = 0
+        # A stuck initial splash has no actionable setup controls. Never interrupt an update.
+        setup_visible=any(n in safe_labels or n in {"запустить","start","run","закрыть","close"} for n in labels)
+        if not completed_update and not updater_visible and not updating and not setup_visible and identical_count>=5 and restart_count<2:
+            restart_count+=1
+            identical_count=0
+            print("Startup screen unchanged; restarting original activity, attempt",restart_count,flush=True)
+            launch()
+            last_ui=None
+            continue
         if signature != last_ui or time.monotonic() - last_tap > 90:
             if choose(nodes,safe_labels):
                 last_ui = signature
                 last_tap = time.monotonic()
                 ready_count = 0
                 continue
+        last_ui = signature
         if completed_update and nodes and not updater_visible and not updating and (export_services() or export()):
             ready_count += 1
-            if ready_count >= 3:
+            if ready_count >= 2:
                 export_module_inventory()
                 return 0
         else:
@@ -239,6 +264,11 @@ finally:
     # Record actual module names; do not expose executable third-party PHP or configuration.
     listing=shell("find",root+"/providers",root+"/services","-maxdepth","2","-type","f",check=False)
     (audit/"module-file-list.txt").write_bytes(listing)
+    files=listing.decode(errors="replace").splitlines()
+    common=("provider.inc","videoFormat.inc","detailsItemHandler.inc","providerPlayer.inc","videoFile.inc","movieHandler.inc","itemContainer.inc")
+    status={"installed_php_files":sum(x.endswith((".php",".inc")) for x in files),"common_components":[{"name":n,"present":root+"/providers/classes/"+n in files} for n in common],"code_exported":False}
+    (audit/"framework-presence.json").write_text(json.dumps(status,indent=2),encoding="utf-8")
+    print("FRAMEWORK_PRESENCE:",sum(x["present"] for x in status["common_components"]),"of",len(common),flush=True)
     if not (audit/"result.txt").exists():
         (audit/"result.txt").write_text("NOT EXPORTED: service descriptors not verified after completed normal setup\n")
     print((audit/"result.txt").read_text(),flush=True)
