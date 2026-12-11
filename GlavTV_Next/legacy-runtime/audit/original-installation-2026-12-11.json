@@ -1,0 +1,508 @@
+{
+  "schema": 1,
+  "source": {
+    "audit_run": 48763417704,
+    "artifact": 16510524773,
+    "apk_version": "2.0.813",
+    "apk_sha256": "e9209a0d76d9ca2a995a0153f291ca4e2cd652879633f51ac486364ead99b974",
+    "downloaded_archive_sha256": "09b9a16360285c37342f37ccfa6efbea1ceb0bf52098b0208aced68dfe225e60",
+    "archive_crc_test": "passed",
+    "archive_bytes": 1747036,
+    "archive_entries": 42
+  },
+  "installed_file_inventory": {
+    "total_unique": 296,
+    "by_extension": {
+      "inc": 137,
+      "php": 1,
+      "xml": 54,
+      "png": 46,
+      "json": 46,
+      "ini": 11,
+      "dat": 1
+    },
+    "php_total": 138,
+    "php_in_services_tree": 74,
+    "php_in_providers_tree": 64,
+    "service_descriptors": 53
+  },
+  "archive_contents": {
+    "metadata_inventory_rows": 101,
+    "php_metadata_rows": 45,
+    "descriptor_metadata_rows": 28,
+    "logos": 28,
+    "executable_php_files": 0,
+    "native_binaries": 0,
+    "account_configuration_exported": false
+  },
+  "shared_components": [
+    {
+      "name": "provider.inc",
+      "present_in_emulator": true,
+      "source_exported": false
+    },
+    {
+      "name": "videoFormat.inc",
+      "present_in_emulator": true,
+      "source_exported": false
+    },
+    {
+      "name": "detailsItemHandler.inc",
+      "present_in_emulator": true,
+      "source_exported": false
+    },
+    {
+      "name": "providerPlayer.inc",
+      "present_in_emulator": true,
+      "source_exported": false
+    },
+    {
+      "name": "videoFile.inc",
+      "present_in_emulator": true,
+      "source_exported": false
+    },
+    {
+      "name": "movieHandler.inc",
+      "present_in_emulator": true,
+      "source_exported": false
+    },
+    {
+      "name": "itemContainer.inc",
+      "present_in_emulator": true,
+      "source_exported": false
+    }
+  ],
+  "services": [
+    {
+      "id": "akado",
+      "descriptor_present": true,
+      "php_files_listed_in_service_directory": 1,
+      "logo_present_in_archive": false,
+      "source_exported": false,
+      "playback_verified_in_next": false
+    },
+    {
+      "id": "anidub",
+      "descriptor_present": true,
+      "php_files_listed_in_service_directory": 1,
+      "logo_present_in_archive": false,
+      "source_exported": false,
+      "playback_verified_in_next": false
+    },
+    {
+      "id": "animespirit",
+      "descriptor_present": true,
+      "php_files_listed_in_service_directory": 1,
+      "logo_present_in_archive": true,
+      "source_exported": false,
+      "playback_verified_in_next": false
+    },
+    {
+      "id": "antenasport",
+      "descriptor_present": true,
+      "php_files_listed_in_service_directory": 1,
+      "logo_present_in_archive": true,
+      "source_exported": false,
+      "playback_verified_in_next": false
+    },
+    {
+      "id": "arjlover",
+      "descriptor_present": true,
+      "php_files_listed_in_service_directory": 1,
+      "logo_present_in_archive": true,
+      "source_exported": false,
+      "playback_verified_in_next": false
+    },
+    {
+      "id": "baskino",
+      "descriptor_present": true,
+      "php_files_listed_in_service_directory": 1,
+      "logo_present_in_archive": true,
+      "source_exported": false,
+      "playback_verified_in_next": false
+    },
+    {
+      "id": "dokonline",
+      "descriptor_present": true,
+      "php_files_listed_in_service_directory": 1,
+      "logo_present_in_archive": true,
+      "source_exported": false,
+      "playback_verified_in_next": false
+    },
+    {
+      "id": "domatvnet",
+      "descriptor_present": true,
+      "php_files_listed_in_service_directory": 1,
+      "logo_present_in_archive": true,
+      "source_exported": false,
+      "playback_verified_in_next": false
+    },
+    {
+      "id": "enigma2",
+      "descriptor_present": true,
+      "php_files_listed_in_service_directory": 1,
+      "logo_present_in_archive": false,
+      "source_exported": false,
+      "playback_verified_in_next": false
+    },
+    {
+      "id": "epg",
+      "descriptor_present": true,
+      "php_files_listed_in_service_directory": 1,
+      "logo_present_in_archive": false,
+      "source_exported": false,
+      "playback_verified_in_next": false
+    },
+    {
+      "id": "erotixtv",
+      "descriptor_present": true,
+      "php_files_listed_in_service_directory": 1,
+      "logo_present_in_archive": false,
+      "source_exported": false,
+      "playback_verified_in_next": false
+    },
+    {
+      "id": "fav",
+      "descriptor_present": true,
+      "php_files_listed_in_service_directory": 1,
+      "logo_present_in_archive": false,
+      "source_exported": false,
+      "playback_verified_in_next": false
+    },
+    {
+      "id": "filmix",
+      "descriptor_present": true,
+      "php_files_listed_in_service_directory": 1,
+      "logo_present_in_archive": true,
+      "source_exported": false,
+      "playback_verified_in_next": false
+    },
+    {
+      "id": "filmix2",
+      "descriptor_present": true,
+      "php_files_listed_in_service_directory": 2,
+      "logo_present_in_archive": true,
+      "source_exported": false,
+      "playback_verified_in_next": false
+    },
+    {
+      "id": "filmpalast",
+      "descriptor_present": true,
+      "php_files_listed_in_service_directory": 1,
+      "logo_present_in_archive": true,
+      "source_exported": false,
+      "playback_verified_in_next": false
+    },
+    {
+      "id": "globalsearch",
+      "descriptor_present": true,
+      "php_files_listed_in_service_directory": 1,
+      "logo_present_in_archive": false,
+      "source_exported": false,
+      "playback_verified_in_next": false
+    },
+    {
+      "id": "goblins",
+      "descriptor_present": true,
+      "php_files_listed_in_service_directory": 1,
+      "logo_present_in_archive": true,
+      "source_exported": false,
+      "playback_verified_in_next": false
+    },
+    {
+      "id": "hdrezka",
+      "descriptor_present": true,
+      "php_files_listed_in_service_directory": 1,
+      "logo_present_in_archive": true,
+      "source_exported": false,
+      "playback_verified_in_next": false
+    },
+    {
+      "id": "hdvb",
+      "descriptor_present": true,
+      "php_files_listed_in_service_directory": 1,
+      "logo_present_in_archive": true,
+      "source_exported": false,
+      "playback_verified_in_next": false
+    },
+    {
+      "id": "hentaiz",
+      "descriptor_present": true,
+      "php_files_listed_in_service_directory": 1,
+      "logo_present_in_archive": false,
+      "source_exported": false,
+      "playback_verified_in_next": false
+    },
+    {
+      "id": "joyfilm",
+      "descriptor_present": true,
+      "php_files_listed_in_service_directory": 1,
+      "logo_present_in_archive": false,
+      "source_exported": false,
+      "playback_verified_in_next": false
+    },
+    {
+      "id": "kadikama",
+      "descriptor_present": true,
+      "php_files_listed_in_service_directory": 1,
+      "logo_present_in_archive": true,
+      "source_exported": false,
+      "playback_verified_in_next": false
+    },
+    {
+      "id": "kinobd",
+      "descriptor_present": true,
+      "php_files_listed_in_service_directory": 1,
+      "logo_present_in_archive": false,
+      "source_exported": false,
+      "playback_verified_in_next": false
+    },
+    {
+      "id": "kinobox",
+      "descriptor_present": true,
+      "php_files_listed_in_service_directory": 1,
+      "logo_present_in_archive": false,
+      "source_exported": false,
+      "playback_verified_in_next": false
+    },
+    {
+      "id": "kinokong",
+      "descriptor_present": true,
+      "php_files_listed_in_service_directory": 1,
+      "logo_present_in_archive": true,
+      "source_exported": false,
+      "playback_verified_in_next": false
+    },
+    {
+      "id": "kinopoisk",
+      "descriptor_present": true,
+      "php_files_listed_in_service_directory": 1,
+      "logo_present_in_archive": false,
+      "source_exported": false,
+      "playback_verified_in_next": false
+    },
+    {
+      "id": "kinotochka",
+      "descriptor_present": true,
+      "php_files_listed_in_service_directory": 1,
+      "logo_present_in_archive": true,
+      "source_exported": false,
+      "playback_verified_in_next": false
+    },
+    {
+      "id": "kinovibe",
+      "descriptor_present": true,
+      "php_files_listed_in_service_directory": 1,
+      "logo_present_in_archive": true,
+      "source_exported": false,
+      "playback_verified_in_next": false
+    },
+    {
+      "id": "kodik",
+      "descriptor_present": true,
+      "php_files_listed_in_service_directory": 1,
+      "logo_present_in_archive": true,
+      "source_exported": false,
+      "playback_verified_in_next": false
+    },
+    {
+      "id": "kpapiunofficial",
+      "descriptor_present": true,
+      "php_files_listed_in_service_directory": 1,
+      "logo_present_in_archive": false,
+      "source_exported": false,
+      "playback_verified_in_next": false
+    },
+    {
+      "id": "livetvru",
+      "descriptor_present": true,
+      "php_files_listed_in_service_directory": 1,
+      "logo_present_in_archive": true,
+      "source_exported": false,
+      "playback_verified_in_next": false
+    },
+    {
+      "id": "mosfilm",
+      "descriptor_present": true,
+      "php_files_listed_in_service_directory": 1,
+      "logo_present_in_archive": true,
+      "source_exported": false,
+      "playback_verified_in_next": false
+    },
+    {
+      "id": "multlove",
+      "descriptor_present": true,
+      "php_files_listed_in_service_directory": 1,
+      "logo_present_in_archive": true,
+      "source_exported": false,
+      "playback_verified_in_next": false
+    },
+    {
+      "id": "mults",
+      "descriptor_present": true,
+      "php_files_listed_in_service_directory": 1,
+      "logo_present_in_archive": true,
+      "source_exported": false,
+      "playback_verified_in_next": false
+    },
+    {
+      "id": "playlists",
+      "descriptor_present": true,
+      "php_files_listed_in_service_directory": 1,
+      "logo_present_in_archive": false,
+      "source_exported": false,
+      "playback_verified_in_next": false
+    },
+    {
+      "id": "pornolab",
+      "descriptor_present": true,
+      "php_files_listed_in_service_directory": 1,
+      "logo_present_in_archive": false,
+      "source_exported": false,
+      "playback_verified_in_next": false
+    },
+    {
+      "id": "prostoporno",
+      "descriptor_present": true,
+      "php_files_listed_in_service_directory": 1,
+      "logo_present_in_archive": false,
+      "source_exported": false,
+      "playback_verified_in_next": false
+    },
+    {
+      "id": "radiopotok",
+      "descriptor_present": true,
+      "php_files_listed_in_service_directory": 1,
+      "logo_present_in_archive": false,
+      "source_exported": false,
+      "playback_verified_in_next": false
+    },
+    {
+      "id": "rufilmtv",
+      "descriptor_present": true,
+      "php_files_listed_in_service_directory": 2,
+      "logo_present_in_archive": true,
+      "source_exported": false,
+      "playback_verified_in_next": false
+    },
+    {
+      "id": "telego",
+      "descriptor_present": true,
+      "php_files_listed_in_service_directory": 1,
+      "logo_present_in_archive": false,
+      "source_exported": false,
+      "playback_verified_in_next": false
+    },
+    {
+      "id": "themoviedb",
+      "descriptor_present": true,
+      "php_files_listed_in_service_directory": 1,
+      "logo_present_in_archive": false,
+      "source_exported": false,
+      "playback_verified_in_next": false
+    },
+    {
+      "id": "tivix",
+      "descriptor_present": true,
+      "php_files_listed_in_service_directory": 1,
+      "logo_present_in_archive": true,
+      "source_exported": false,
+      "playback_verified_in_next": false
+    },
+    {
+      "id": "tvclub",
+      "descriptor_present": true,
+      "php_files_listed_in_service_directory": 2,
+      "logo_present_in_archive": false,
+      "source_exported": false,
+      "playback_verified_in_next": false
+    },
+    {
+      "id": "videocdn",
+      "descriptor_present": true,
+      "php_files_listed_in_service_directory": 1,
+      "logo_present_in_archive": false,
+      "source_exported": false,
+      "playback_verified_in_next": false
+    },
+    {
+      "id": "vikstv",
+      "descriptor_present": true,
+      "php_files_listed_in_service_directory": 1,
+      "logo_present_in_archive": true,
+      "source_exported": false,
+      "playback_verified_in_next": false
+    },
+    {
+      "id": "vkt",
+      "descriptor_present": true,
+      "php_files_listed_in_service_directory": 2,
+      "logo_present_in_archive": true,
+      "source_exported": false,
+      "playback_verified_in_next": false
+    },
+    {
+      "id": "voenhronika",
+      "descriptor_present": true,
+      "php_files_listed_in_service_directory": 1,
+      "logo_present_in_archive": true,
+      "source_exported": false,
+      "playback_verified_in_next": false
+    },
+    {
+      "id": "vtraxe",
+      "descriptor_present": true,
+      "php_files_listed_in_service_directory": 1,
+      "logo_present_in_archive": false,
+      "source_exported": false,
+      "playback_verified_in_next": false
+    },
+    {
+      "id": "worldart",
+      "descriptor_present": true,
+      "php_files_listed_in_service_directory": 1,
+      "logo_present_in_archive": false,
+      "source_exported": false,
+      "playback_verified_in_next": false
+    },
+    {
+      "id": "xnxx",
+      "descriptor_present": true,
+      "php_files_listed_in_service_directory": 1,
+      "logo_present_in_archive": false,
+      "source_exported": false,
+      "playback_verified_in_next": false
+    },
+    {
+      "id": "yohoho",
+      "descriptor_present": true,
+      "php_files_listed_in_service_directory": 1,
+      "logo_present_in_archive": false,
+      "source_exported": false,
+      "playback_verified_in_next": false
+    },
+    {
+      "id": "youtube",
+      "descriptor_present": true,
+      "php_files_listed_in_service_directory": 1,
+      "logo_present_in_archive": true,
+      "source_exported": false,
+      "playback_verified_in_next": false
+    },
+    {
+      "id": "zona",
+      "descriptor_present": true,
+      "php_files_listed_in_service_directory": 1,
+      "logo_present_in_archive": true,
+      "source_exported": false,
+      "playback_verified_in_next": false
+    }
+  ],
+  "readiness": {
+    "original_installation_inventory_verified": true,
+    "complete_module_source_available": false,
+    "redistribution_permission_verified": false,
+    "embedded_android_php_verified": false,
+    "all_original_services_integrated": false
+  }
+}
