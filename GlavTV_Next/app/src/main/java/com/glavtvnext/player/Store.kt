@@ -35,7 +35,7 @@ fun parseJson(text: String): List<Video> {
         val url = o.optString("url")
         if (!playableUrl(url)) return@mapNotNull null
         Video(videoId(url), o.optString("title").ifBlank { URI(url).host }, url, o.optString("image").takeIf(::httpsUrl).orEmpty(), o.optString("category").ifBlank { "Видео" }, o.optString("description"), o.optString("mime").takeIf { it in setOf("application/x-mpegURL", "application/dash+xml", "video/mp4", "application/vnd.ms-sstr+xml", "application/rtsp", YOUTUBE_PAGE, FIRST_CHANNEL_PAGE, NTV_PAGE, MOSFILM_PAGE) }.orEmpty(), ageRestricted = o.optBoolean("ageRestricted") || o.optBoolean("adult") || explicitlyAdult(o.optString("category")), sourceId = o.optString("sourceId"), feedId = o.optString("feedId"))
-    }.let(::mergeVideos)
+    }.let(::mergeFeedRows)
 }
 private fun readCatalog(input: java.io.InputStream): String = input.use {
     val out = java.io.ByteArrayOutputStream()
@@ -91,4 +91,35 @@ private suspend fun loadFeedRaw(feed: Feed, context: Context): List<Video> = wit
         } finally { conn.disconnect() }
     }
     error("Слишком много перенаправлений")
+}
+
+
+data class CatalogSnapshot(val rows:List<Video>,val captured:String)
+suspend fun loadCatalogSnapshot(feed:Feed,context:Context):CatalogSnapshot?=withContext(Dispatchers.IO){
+    if(builtinFeeds.none{it==feed})return@withContext null
+    try{
+        val path="catalog-snapshots/"+feed.id
+        val body=readCatalog(context.assets.open(path+".txt"))
+        val date=readCatalog(context.assets.open(path+".date")).take(32)
+        val rows=when(feed.type){
+            YOUTUBE_ATOM->parseYoutubeAtom(body,requireNotNull(officialChannelFor(feed)).channelId)
+            FIRST_CHANNEL_CATALOG->parseFirstChannelCatalog(body)
+            NTV_CATALOG->parseNtvCatalog(body)
+            MOSFILM_CATALOG->parseMosfilmCatalog(body)
+            else->emptyList()
+        }.map{it.copy(sourceId=feed.sourceId,feedId=feed.id,ageRestricted=it.ageRestricted||feed.ageRestricted)}
+        if(rows.isEmpty())null else CatalogSnapshot(rows,date)
+    }catch(e:kotlinx.coroutines.CancellationException){throw e}
+    catch(_:Exception){null}
+}
+fun catalogError(e:Exception):String{
+    val status=Regex("""HTTP\s+([1-5]\d{2})""").find(e.message.orEmpty())?.groupValues?.get(1)
+    return when{
+        status!=null->"HTTP "+status
+        e is java.net.UnknownHostException->"Сервер не найден (DNS)"
+        e is java.net.SocketTimeoutException->"Сервер не отвечает"
+        e is javax.net.ssl.SSLException->"Ошибка защищённого соединения"
+        e is java.io.IOException->"Нет доступа к источнику"
+        else->"Источник вернул пустой или неподдерживаемый каталог"
+    }
 }

@@ -21,6 +21,26 @@ class CatalogGroupsTest {
   assertEquals(listOf(c),searchCatalog(listOf(a,b,c),"source:one","Приключения"))
   assertEquals(listOf(a,b),searchCatalog(listOf(a,b,c),null,"кино"))
  }
+ @Test fun preserveIdenticalVideosInIndependentFeeds(){
+  val one=Feed("One","https://example.org/1","JSON","one")
+  val two=Feed("Two","https://example.org/2","JSON","two")
+  val film=Video("same","Film","https://example.org/movie.mp4")
+  val first=replaceFeedRows(emptyList(),one,listOf(film))
+  val both=replaceFeedRows(first,two,listOf(film))
+  assertEquals(2,both.size)
+  assertEquals(1,searchCatalog(both,"source:one","").size)
+  assertEquals(1,searchCatalog(both,"source:two","").size)
+  assertEquals(1,searchCatalog(both,null,"").size)
+  assertEquals(both,replaceFeedRows(both,two,emptyList()))
+  val replacement=replaceFeedRows(both,one,listOf(film.copy(title="New")))
+  assertEquals("New",replacement.first{it.sourceId=="one"}.title)
+  assertEquals("Film",replacement.first{it.sourceId=="two"}.title)
+ }
+ @Test fun duplicateRestrictionSurvivesAcrossFeeds(){
+  val one=Video("same","Film","https://example.org/movie.mp4",sourceId="one")
+  val two=one.copy(sourceId="two",ageRestricted=true)
+  assertTrue(mergeFeedRows(listOf(one,two)).all{it.ageRestricted})
+ }
  @Test fun groupsCountsAndRestricted(){
   val feeds=listOf(Feed("One","https://example.org/1","JSON","one"),Feed("One more","https://example.org/2","JSON","one"),Feed("Private","https://example.org/3","JSON","adult",true))
   val v=Video("a","Film","https://example.org/a",sourceId="one")

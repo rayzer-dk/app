@@ -43,6 +43,8 @@ jobs:
           assert len(list(dest.glob("*.png")))==28
           print("ORIGINAL_LOGOS_OK: 28")
           PY
+      - name: Capture real public catalogue fallback data
+        run: python3 legacy-runtime/capture-catalogs.py app/src/main/assets/catalog-snapshots
       - run: gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:lintDebug
       - name: Print complete lint report
         if: always()
@@ -56,9 +58,10 @@ jobs:
           path: |
             GlavTV_Next/app/build/reports/
             GlavTV_Next/app/build/test-results/
+            GlavTV_Next/app/src/main/assets/catalog-snapshots/report.json
       - uses: actions/upload-artifact@v4
         with:
-          name: GlavTV-Next-0.3.4-debug
+          name: GlavTV-Next-0.3.5-debug
           path: GlavTV_Next/app/build/outputs/apk/debug/*.apk
   playback:
     needs: build
@@ -97,7 +100,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: GlavTV-Next-playback-results-0.3.4
+          name: GlavTV-Next-playback-results-0.3.5
           path: |
             GlavTV_Next/app/build/reports/androidTests/
             GlavTV_Next/app/build/outputs/androidTest-results/
@@ -146,7 +149,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: GlavTV-Next-TV-results-0.3.4
+          name: GlavTV-Next-TV-results-0.3.5
           path: |
             GlavTV_Next/app/build/reports/androidTests/
             GlavTV_Next/app/build/outputs/androidTest-results/

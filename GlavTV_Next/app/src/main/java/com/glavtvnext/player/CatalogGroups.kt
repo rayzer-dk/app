@@ -10,17 +10,17 @@ fun catalogKey(video:Video):String = when {
 }
 fun searchCatalog(videos:List<Video>,group:String?,query:String,category:String="Все"):List<Video> {
     val term=query.trim()
-    return videos.filter { v ->
+    return mergeVideos(videos.filter { v ->
         (group==null || catalogKey(v)==group) &&
         (category=="Все" || category==v.category) &&
         (term.isEmpty() || v.title.contains(term,true) || v.description.contains(term,true))
-    }
+    })
 }
 private val tvSourceIds=setOf("domatvnet","tivix","tvclub","vikstv","livetvru","telego","antenasport")
 fun sourceGridColumns(width:Int,tv:Boolean):Int = (width / if(tv) 132 else 104).coerceIn(2,if(tv) 7 else 6)
 fun catalogGroups(feeds:List<Feed>,videos:List<Video>,sources:List<SourceDescriptor>,showRestricted:Boolean):List<CatalogGroup>{
     val visibleFeeds=feeds.filter{showRestricted || !it.ageRestricted}.groupBy{catalogKey(it)}
-    val counts=visibleVideos(videos,showRestricted).groupingBy{catalogKey(it)}.eachCount()
+    val counts=visibleVideos(videos,showRestricted).distinctBy{catalogKey(it) to it.id}.groupingBy{catalogKey(it)}.eachCount()
     val result=linkedMapOf<String,CatalogGroup>()
     val utility=setOf("epg","fav","globalsearch","playlists","themoviedb","kpapiunofficial","enigma2","akado","radiopotok")
     for(source in sources.filter{(showRestricted || !it.ageRestricted) && it.id !in utility}){

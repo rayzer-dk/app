@@ -42,3 +42,25 @@ fun mergeVideos(items: List<Video>): List<Video> {
     }
     return unique.values.toList()
 }
+
+
+/** Keep the same video in independent feeds. Restriction labels are never lost on duplicates. */
+fun mergeFeedRows(items:List<Video>):List<Video>{
+    val restricted=items.filter{it.ageRestricted}.mapTo(hashSetOf()){it.id}
+    val unique=linkedMapOf<Triple<String,String,String>,Video>()
+    for(item in items){
+        val key=Triple(item.sourceId,item.feedId,item.id)
+        val old=unique[key]
+        val entry=if(old==null)item else old.copy(
+            image=old.image.ifBlank{item.image},
+            description=old.description.ifBlank{item.description})
+        unique[key]=if(item.id in restricted && !entry.ageRestricted)entry.copy(ageRestricted=true) else entry
+    }
+    return unique.values.toList()
+}
+fun replaceFeedRows(previous:List<Video>,feed:Feed,loaded:List<Video>):List<Video>{
+    if(loaded.isEmpty())return previous
+    return mergeFeedRows(previous.filter{it.feedId!=feed.id}+loaded.map{
+        it.copy(feedId=feed.id,sourceId=feed.sourceId,ageRestricted=it.ageRestricted||feed.ageRestricted)
+    })
+}
