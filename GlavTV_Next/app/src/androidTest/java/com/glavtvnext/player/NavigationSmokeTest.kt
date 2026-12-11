@@ -25,11 +25,11 @@ class NavigationSmokeTest {
                 device.pressDPadDown()
                 device.pressDPadCenter()
             } else {
-                val settings=device.wait(Until.findObject(By.text("Настройки")),3000)
+                val settings=device.wait(Until.findObject(By.desc("Настройки")),3000)
                 if(settings==null){
                     device.swipe(device.displayWidth*9/10,device.displayHeight*9/10,device.displayWidth/10,device.displayHeight*9/10,20)
                 }
-                val button=device.wait(Until.findObject(By.text("Настройки")),5000)
+                val button=device.wait(Until.findObject(By.desc("Настройки")),5000)
                 assertNotNull("Settings tab missing",button)
                 button.click()
             }

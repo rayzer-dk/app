@@ -19,7 +19,7 @@ private fun ntvHost(uri: URI): Boolean {
     val h=uri.host?.lowercase(java.util.Locale.ROOT).orEmpty()
     return httpsUrl(uri.toString()) && uri.port==-1 && (h=="ntv.ru" || h.endsWith(".ntv.ru"))
 }
-private fun entityText(s:String):String = s.replace("&amp;","&").replace("&quot;","\"").replace("&#39;","'").replace("&nbsp;"," ").replace("&lt;","<").replace("&gt;",">")
+private fun entityText(s:String):String = s.replace("&amp;","&").replace("&quot;","\"").replace("&#39;","'").replace("&nbsp;"," ").replace("&mdash;","—").replace("&ndash;","–").replace("&laquo;","«").replace("&raquo;","»").replace("&#160;"," ").replace("&lt;","<").replace("&gt;",">")
 private fun ntvUrl(raw:String,base:String=NTV_SITE):String? = runCatching {
     require(raw.isNotBlank())
     val uri=URI(base).resolve(entityText(raw.trim()))
@@ -47,8 +47,11 @@ fun parseNtvCatalog(html:String):List<Video>{
         val title=listOf(attr["title"],attr["aria-label"],imageAttr["alt"],plainNtv(content)).filterNotNull().firstOrNull{it.isNotBlank()}.orEmpty().take(250)
         val image=listOf("data-src","data-original","data-lazy-src","src").firstNotNullOfOrNull{ntvUrl(imageAttr[it].orEmpty())}.orEmpty()
         val old=rows[canonical]
-        val name=title.ifBlank{old?.title ?: "Выпуск "+URI(canonical).path.substringAfterLast('/')}
-        rows[canonical]=Video(videoId(canonical),name,canonical,image.ifBlank{old?.image.orEmpty()},"Своя игра",mime=NTV_PAGE)
+        val rawTitle=title.ifBlank{old?.title ?: "Выпуск "+URI(canonical).path.substringAfterLast('/')}
+        val heading=Regex("""Выпуск от \d{1,2} [а-яё]+ \d{4} года""",RegexOption.IGNORE_CASE).find(rawTitle)?.value
+        val name=heading?:rawTitle.take(100)
+        val details=if(heading!=null)rawTitle.substringAfter(heading).trim().removePrefix("0+").trim() else rawTitle.takeIf{it!=name}.orEmpty()
+        rows[canonical]=Video(videoId(canonical),name,canonical,image.ifBlank{old?.image.orEmpty()},"Своя игра",details.ifBlank{old?.description.orEmpty()},mime=NTV_PAGE)
         if(rows.size>=100)break
     }
     require(rows.isNotEmpty()){"НТВ: нет доступных выпусков"}

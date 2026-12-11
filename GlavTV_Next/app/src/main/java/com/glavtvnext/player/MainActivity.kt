@@ -60,8 +60,8 @@ class MainActivity : ComponentActivity() {
                 KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> if (p.playWhenReady) p.pause() else p.play()
                 KeyEvent.KEYCODE_MEDIA_PLAY -> p.play()
                 KeyEvent.KEYCODE_MEDIA_PAUSE -> p.pause()
-                KeyEvent.KEYCODE_MEDIA_REWIND -> if (p.isCurrentMediaItemSeekable) p.seekBack()
-                KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> if (p.isCurrentMediaItemSeekable) p.seekForward()
+                KeyEvent.KEYCODE_MEDIA_REWIND -> if (p.isCurrentMediaItemSeekable) p.seekTo((p.currentPosition-(Store(this).get("seekSeconds","10").toLongOrNull()?:10)*1000L).coerceAtLeast(0L))
+                KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> if (p.isCurrentMediaItemSeekable) p.seekTo((p.currentPosition+(Store(this).get("seekSeconds","10").toLongOrNull()?:10)*1000L).coerceAtMost(p.duration.takeIf{it>0}?:Long.MAX_VALUE))
             }
             return true
         }
@@ -329,7 +329,7 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
                                     Text("Оформление",style=MaterialTheme.typography.titleLarge)
                                     Options(listOf("Системная","Тёмная","Светлая"),theme){theme=it;store.set("theme",it)}
                                     OutlinedButton(onClick={history=emptySet();store.ids("history",history)}){Text("Очистить историю")}
-                                    Text("Версия 0.2.8 • Media3 / Compose")
+                                    Text("Версия 0.2.9 • Media3 / Compose")
                                 }
                                 else -> {
                                     if(page=="Каталог" && activeGroup==null){
