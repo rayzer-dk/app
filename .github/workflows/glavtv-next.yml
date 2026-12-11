@@ -4,6 +4,9 @@ on:
     branches: ['glavtv-next/**']
     paths: ['GlavTV_Next/**', '.github/workflows/glavtv-next.yml', '.github/scripts/glavtv-device-audit.sh']
   workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -24,6 +27,22 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.13'
+      - name: Bundle recovered original GlavTV source artwork
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download 48654180254 --name catalog-arm64-export --dir "$RUNNER_TEMP/glavtv-original" --repo "$GITHUB_REPOSITORY"
+          python3 - <<'PY'
+          import pathlib, os, re, shutil
+          folder=pathlib.Path(os.environ["RUNNER_TEMP"])/"glavtv-original"/"original-logos"
+          dest=pathlib.Path("app/src/main/assets/source-logos")
+          dest.mkdir(parents=True,exist_ok=True)
+          for p in folder.glob("*.png"):
+              if re.fullmatch(r"[a-z0-9_]+\.png",p.name) and 8<p.stat().st_size<200000 and p.read_bytes()[:8]==b"\x89PNG\r\n\x1a\n":
+                  shutil.copyfile(p,dest/p.name)
+          assert len(list(dest.glob("*.png")))==28
+          print("ORIGINAL_LOGOS_OK: 28")
+          PY
       - run: gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:lintDebug
       - name: Print complete lint report
         if: always()
@@ -39,7 +58,7 @@ jobs:
             GlavTV_Next/app/build/test-results/
       - uses: actions/upload-artifact@v4
         with:
-          name: GlavTV-Next-0.2.9-debug
+          name: GlavTV-Next-0.3.0-debug
           path: GlavTV_Next/app/build/outputs/apk/debug/*.apk
   playback:
     needs: build
@@ -78,7 +97,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: GlavTV-Next-playback-results-0.2.9
+          name: GlavTV-Next-playback-results-0.3.0
           path: |
             GlavTV_Next/app/build/reports/androidTests/
             GlavTV_Next/app/build/outputs/androidTest-results/
@@ -127,7 +146,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: GlavTV-Next-TV-results-0.2.9
+          name: GlavTV-Next-TV-results-0.3.0
           path: |
             GlavTV_Next/app/build/reports/androidTests/
             GlavTV_Next/app/build/outputs/androidTest-results/
@@ -198,4 +217,22 @@ jobs:
           ids=set(re.findall(r"/peredacha/svoya_igra/m\d+/o\d+",data.decode("utf-8",errors="replace")))
           assert ids,"No public episodes"
           print("NTV_CATALOG_OK:",len(ids),"episode links; playback separately tested")
+          PY
+  mosfilm-catalog:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check official catalogue film links
+        run: |
+          python3 - <<'PY'
+          import re,urllib.request
+          url="https://www.mosfilm.ru/cinema/films/"
+          with urllib.request.urlopen(url,timeout=25) as response:
+              from urllib.parse import urlparse
+              assert urlparse(response.geturl()).hostname in ("mosfilm.ru","www.mosfilm.ru")
+              data=response.read(8*1024*1024+1)
+              assert len(data)<=8*1024*1024
+          films=set(re.findall(r'/cinema/films/[a-zA-Z0-9_-]+/',data.decode("utf-8",errors="replace")))
+          assert films, "No films on publisher page"
+          print("MOSFILM_CATALOG_OK:",len(films),"film links")
           PY

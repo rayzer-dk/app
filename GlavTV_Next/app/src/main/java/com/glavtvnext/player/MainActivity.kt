@@ -187,6 +187,23 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
     fun toggle(id: String) { favorites = if (id in favorites) favorites-id else favorites+id; store.ids("favorites", favorites) }
     fun play(video: Video) {
         if (video.ageRestricted && !showRestricted) return
+        if(video.mime==MOSFILM_PAGE){
+            if(busy)return
+            busy=true;notice="Загрузка фильма…"
+            scope.launch{
+                try{
+                    val resolved=resolveMosfilm(video)
+                    if(resolved!=null){history=history+video.id;store.ids("history",history);notice="";playing=resolved}
+                    else if(mosfilmFilmUrl(video.url)){
+                        context.startActivity(Intent(Intent.ACTION_VIEW,android.net.Uri.parse(video.url)))
+                        notice="Фильм открыт на официальном сайте";history=history+video.id;store.ids("history",history)
+                    }
+                }catch(e:CancellationException){throw e}
+                catch(_:Exception){notice="Фильм недоступен"}
+                finally{busy=false}
+            }
+            return
+        }
         if(video.mime==FIRST_CHANNEL_PAGE || video.mime==NTV_PAGE){
             if(busy)return
             busy=true;notice="Загрузка видеопотока…"
@@ -329,7 +346,7 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
                                     Text("Оформление",style=MaterialTheme.typography.titleLarge)
                                     Options(listOf("Системная","Тёмная","Светлая"),theme){theme=it;store.set("theme",it)}
                                     OutlinedButton(onClick={history=emptySet();store.ids("history",history)}){Text("Очистить историю")}
-                                    Text("Версия 0.2.9 • Media3 / Compose")
+                                    Text("Версия 0.3.0 • Media3 / Compose")
                                 }
                                 else -> {
                                     if(page=="Каталог" && activeGroup==null){
@@ -417,8 +434,8 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
             Surface(Modifier.align(Alignment.TopEnd).padding(5.dp),shape=RoundedCornerShape(20.dp),color=Color.Black.copy(alpha=.65f)){
                 IconButton(onClick=toggle,modifier=Modifier.size(40.dp)){Icon(painterResource(R.drawable.n_favorite),contentDescription=if(favorite)"Удалить из избранного" else "Добавить в избранное",tint=if(favorite)Color(0xFFFF9A40) else Color.White,modifier=Modifier.size(21.dp))}
             }
-            if(v.mime==YOUTUBE_PAGE) Surface(Modifier.align(Alignment.BottomStart).padding(5.dp),shape=RoundedCornerShape(5.dp),color=Color.Black.copy(alpha=.65f)){
-                Icon(painterResource(R.drawable.p_play),contentDescription="Просмотр в YouTube",tint=Color.White,modifier=Modifier.padding(4.dp).size(16.dp))
+            if(v.mime in setOf(YOUTUBE_PAGE,MOSFILM_PAGE)) Surface(Modifier.align(Alignment.BottomStart).padding(5.dp),shape=RoundedCornerShape(5.dp),color=Color.Black.copy(alpha=.65f)){
+                Icon(painterResource(R.drawable.p_play),contentDescription=if(v.mime==YOUTUBE_PAGE)"Просмотр в YouTube" else "Официальная страница фильма",tint=Color.White,modifier=Modifier.padding(4.dp).size(16.dp))
             }
         }
         Text(v.title,modifier=Modifier.fillMaxWidth().height(48.dp).padding(horizontal=8.dp,vertical=5.dp),style=MaterialTheme.typography.bodyMedium,maxLines=2,overflow=TextOverflow.Ellipsis)
@@ -429,7 +446,10 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
         Box(contentAlignment=Alignment.Center) {
             Text(name.trim().take(2).uppercase(),style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
             val local=when(sourceId){"tivix"->R.drawable.source_tivix;"hdrezka"->R.drawable.source_hdrezka;"peredelka"->R.drawable.source_peredelka;"kinogo"->R.drawable.source_kinogo;"svoyaigra"->R.drawable.source_svoyaigra;else->null}
-            if(local!=null) Image(painterResource(local),contentDescription="Логотип "+name,modifier=Modifier.fillMaxSize(),contentScale=ContentScale.Fit)
+            val ctx=LocalContext.current
+            val original=remember(sourceId){sourceId.matches(Regex("[a-z0-9_]+")) && runCatching{ctx.assets.open("source-logos/$sourceId.png").use{true}}.getOrDefault(false)}
+            if(original) AsyncImage(model="file:///android_asset/source-logos/$sourceId.png",contentDescription="Логотип "+name,modifier=Modifier.fillMaxSize(),contentScale=ContentScale.Fit)
+            else if(local!=null) Image(painterResource(local),contentDescription="Логотип "+name,modifier=Modifier.fillMaxSize(),contentScale=ContentScale.Fit)
             else if(logo.isNotBlank()) AsyncImage(model=logo,contentDescription="Логотип "+name,modifier=Modifier.fillMaxSize().padding(3.dp),contentScale=ContentScale.Fit)
         }
     }
