@@ -249,6 +249,7 @@ jobs:
           python3 -m py_compile GlavTV_Next/legacy-runtime/runtime.py
           php -l GlavTV_Next/legacy-runtime/probe.php
           php -l GlavTV_Next/legacy-runtime/router.php
+          cd GlavTV_Next/legacy-runtime && python3 -m unittest -v test_preflight
       - name: Test actual original PHP serializer
         run: |
           expected=e9209a0d76d9ca2a995a0153f291ca4e2cd652879633f51ac486364ead99b974
@@ -261,6 +262,11 @@ jobs:
           python3 GlavTV_Next/legacy-runtime/runtime.py probe --root "$RUNNER_TEMP/legacy-core"
           python3 GlavTV_Next/legacy-runtime/runtime.py invoker-probe --root "$RUNNER_TEMP/legacy-core"
           python3 GlavTV_Next/legacy-runtime/runtime.py diagnose --root "$RUNNER_TEMP/legacy-core"
+          python3 GlavTV_Next/legacy-runtime/preflight.py --root "$RUNNER_TEMP/legacy-core"
+          code=0
+          python3 GlavTV_Next/legacy-runtime/preflight.py --root "$RUNNER_TEMP/legacy-core" --require-ready || code=$?
+          test "$code" = 2
+          echo "EXPECTED_INCOMPLETE_ORIGINAL_APK: provider runtime not release-ready"
   catalogue-pages:
     runs-on: ubuntu-latest
     timeout-minutes: 5

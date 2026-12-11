@@ -107,13 +107,10 @@ def serve(root,port):
     approved=json.loads((root/"approved-services.json").read_text())
     if not isinstance(approved,list) or not approved:
         raise ValueError("No explicitly approved local service modules. Configure approved-services.json first.")
-    status=diagnose(root)
-    if not any(s["module_present"] for s in status["approved_services"]):
-        raise ValueError("No approved service module files found. Run diagnose.")
-    if not status["provider_framework_present"]:
-        raise ValueError("Original provider framework is missing (providers/classes/movieHandler.inc). Use your authorized installed modules and dependencies.")
-    if not status["local_config_present"]:
-        raise ValueError("Original local configuration is missing. Complete its normal setup first.")
+    from preflight import inspect
+    status=inspect(root)
+    if not status["structural_ready"]:
+        raise ValueError("Incomplete authorized runtime. Run preflight.py --root <runtime> --require-ready. No provider server started.")
     print("Local server: http://127.0.0.1:"+str(port)+"/GlavTV/",flush=True)
     # The PHP development server is never bound to a public or LAN interface.
     return php(root,"-d","display_errors=0","-d","log_errors=1","-d","session.save_path="+str(root/"php-server/tmp"),"-S","127.0.0.1:"+str(port),str(HERE/"router.php")).returncode
