@@ -76,7 +76,7 @@ fun sampleVideos(): List<Video> = publicSamples.map {
 val additionalSources = listOf(
     SourceDescriptor("kinogo","KinoGo","Модуль найден в 6.5.76; подключение не подтверждено"),
     SourceDescriptor("chto_gde_kogda","Что? Где? Когда?","Официальная лента YouTube; доступ проверяется при загрузке"),
-    SourceDescriptor("peredelka","Переделка","Официальная лента YouTube; доступ проверяется при загрузке"),
+    SourceDescriptor("peredelka","Переделка","Официальные каталоги Квартирный вопрос и Дачный ответ; загрузка проверяется"),
     SourceDescriptor("svoyaigra","Своя игра","Адаптер официального каталога НТВ; воспроизведение проверяется")
 )
 fun visibleSources(showRestricted: Boolean): List<SourceDescriptor> = (originalSources+additionalSources).distinctBy{it.id}.filter { showRestricted || !it.ageRestricted }

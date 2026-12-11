@@ -34,7 +34,7 @@ fun parseJson(text: String): List<Video> {
         val o = a.optJSONObject(i) ?: return@mapNotNull null
         val url = o.optString("url")
         if (!playableUrl(url)) return@mapNotNull null
-        Video(videoId(url), o.optString("title").ifBlank { URI(url).host }, url, o.optString("image").takeIf(::httpsUrl).orEmpty(), o.optString("category").ifBlank { "Видео" }, o.optString("description"), o.optString("mime").takeIf { it in setOf("application/x-mpegURL", "application/dash+xml", "video/mp4", "application/vnd.ms-sstr+xml", "application/rtsp", YOUTUBE_PAGE, FIRST_CHANNEL_PAGE, NTV_PAGE, MOSFILM_PAGE) }.orEmpty(), ageRestricted = o.optBoolean("ageRestricted") || o.optBoolean("adult") || explicitlyAdult(o.optString("category")), sourceId = o.optString("sourceId"), feedId = o.optString("feedId"))
+        Video(videoId(url), o.optString("title").ifBlank { URI(url).host }, url, o.optString("image").takeIf(::httpsUrl).orEmpty(), o.optString("category").ifBlank { "Видео" }, o.optString("description"), o.optString("mime").takeIf { it in setOf("application/x-mpegURL", "application/dash+xml", "video/mp4", "application/vnd.ms-sstr+xml", "application/rtsp", YOUTUBE_PAGE, FIRST_CHANNEL_PAGE, NTV_PAGE, MOSFILM_PAGE, PEREDELKA_PAGE) }.orEmpty(), ageRestricted = o.optBoolean("ageRestricted") || o.optBoolean("adult") || explicitlyAdult(o.optString("category")), sourceId = o.optString("sourceId"), feedId = o.optString("feedId"))
     }.let(::mergeFeedRows)
 }
 private fun readCatalog(input: java.io.InputStream): String = input.use {
@@ -50,6 +50,7 @@ private fun readCatalog(input: java.io.InputStream): String = input.use {
 }
 suspend fun loadFeed(feed: Feed, context: Context): List<Video> = withContext(Dispatchers.IO) { loadFeedRaw(feed, context).map { it.copy(sourceId=feed.sourceId, feedId=feed.id, ageRestricted=it.ageRestricted || feed.ageRestricted) } }
 private suspend fun loadFeedRaw(feed: Feed, context: Context): List<Video> = withContext(Dispatchers.IO) {
+    if(feed.type==PEREDELKA_CATALOG){require(feed in peredelkaFeeds);return@withContext loadPeredelka(feed)}
     if(feed.type==MOSFILM_CATALOG){require(feed.url==MOSFILM_URL && feed.sourceId=="mosfilm");return@withContext loadMosfilm()}
     if(feed.type==NTV_CATALOG){require(feed.url==NTV_CATALOG_URL && feed.sourceId=="svoyaigra");return@withContext loadNtvCatalog()}
     if(feed.type==FIRST_CHANNEL_CATALOG){ require(feed.url==FIRST_CHANNEL_URL);return@withContext loadFirstChannel() }
@@ -125,18 +126,21 @@ fun parseCatalogSnapshot(feed:Feed,body:String):List<Video>{
             FIRST_CHANNEL_CATALOG->parseFirstChannelCatalog(body)
             NTV_CATALOG->parseNtvCatalog(body)
             MOSFILM_CATALOG->parseMosfilmCatalog(body)
+            PEREDELKA_CATALOG->parsePeredelkaCatalog(body,feed)
             else->emptyList()
         }.map{it.copy(sourceId=feed.sourceId,feedId=feed.id,ageRestricted=it.ageRestricted||feed.ageRestricted)}
 }
 
 
 fun supportsCataloguePaging(feed:Feed):Boolean =
+    (feed in peredelkaFeeds) ||
     (feed.type==NTV_CATALOG && feed.url==NTV_CATALOG_URL && feed.sourceId=="svoyaigra") ||
     (feed.type==FIRST_CHANNEL_CATALOG && feed.url==FIRST_CHANNEL_URL && feed.sourceId=="chto_gde_kogda")
 
 suspend fun loadCataloguePage(feed:Feed,page:Int):List<Video> {
     require(supportsCataloguePaging(feed) && page in 2..1000)
     val rows=when(feed.type){
+        PEREDELKA_CATALOG->loadPeredelka(feed,page)
         NTV_CATALOG->loadNtvCatalog(page)
         FIRST_CHANNEL_CATALOG->loadFirstChannel(page)
         else->error("Поставщик не поддерживает страницы")

@@ -61,7 +61,7 @@ jobs:
             GlavTV_Next/app/src/main/assets/catalog-snapshots/report.json
       - uses: actions/upload-artifact@v4
         with:
-          name: GlavTV-Next-0.3.6-debug
+          name: GlavTV-Next-0.3.7-debug
           path: GlavTV_Next/app/build/outputs/apk/debug/*.apk
   playback:
     needs: build
@@ -100,7 +100,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: GlavTV-Next-playback-results-0.3.6
+          name: GlavTV-Next-playback-results-0.3.7
           path: |
             GlavTV_Next/app/build/reports/androidTests/
             GlavTV_Next/app/build/outputs/androidTest-results/
@@ -149,7 +149,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: GlavTV-Next-TV-results-0.3.6
+          name: GlavTV-Next-TV-results-0.3.7
           path: |
             GlavTV_Next/app/build/reports/androidTests/
             GlavTV_Next/app/build/outputs/androidTest-results/
@@ -288,4 +288,24 @@ jobs:
               print("CATALOGUE_PAGE_CHECK",name,"page1",len(a),"page2",len(b),"new",len(b-a),flush=True)
               if name=="NTV":assert b-a, "NTV next page did not return new entries"
               if name=="1TV":assert not b or b-a, "1TV next page repeated first page"
+          PY
+  peredelka-catalog:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Test two publisher catalogues and second pages
+        run: |
+          python3 - <<'PY'
+          import urllib.request,urllib.parse,re
+          for section in ("kv","do"):
+              results=[]
+              for page in (1,2):
+                  url="https://peredelka.tv/episodes/"+section+"/"+("?PAGEN_1=2" if page==2 else "")
+                  with urllib.request.urlopen(url,timeout=25) as response:
+                      assert urllib.parse.urlsplit(response.geturl()).hostname in ("peredelka.tv","www.peredelka.tv")
+                      data=response.read(8*1024*1024+1)
+                  assert len(data)<=8*1024*1024
+                  results.append(set(re.findall(r'/episodes/'+section+r'/[^/"<>?\\s]+/',data.decode("utf-8",errors="replace"))))
+              assert results[0] and results[1]-results[0], "Catalogue or second page empty"
+              print("PEREDELKA_CATALOG_OK:",section,len(results[0]),"next",len(results[1]-results[0]),flush=True)
           PY

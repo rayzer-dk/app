@@ -188,7 +188,7 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
                 }
                 val snapshot=videos.toList()
                 withContext(Dispatchers.IO){store.cache(snapshot)}
-                store.set("initialCatalogLoaded","true");store.set("catalogSchema","0.3.6")
+                store.set("initialCatalogLoaded","true");store.set("catalogSchema","0.3.7")
                 if(!busy)notice="Каталог: "+videos.size+" записей; ошибок источников: "+failures
             }catch(e:CancellationException){throw e}
             catch(e:Exception){if(!busy)notice="Не удалось сохранить обновление: "+catalogError(e)}
@@ -242,18 +242,18 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
             }
         }
     }
-    LaunchedEffect(Unit) { if ((autoRefresh || videos.isEmpty() || store.get("catalogSchema","")!="0.3.6") && feeds.isNotEmpty()) refresh() }
+    LaunchedEffect(Unit) { if ((autoRefresh || videos.isEmpty() || store.get("catalogSchema","")!="0.3.7") && feeds.isNotEmpty()) refresh() }
     fun toggle(id: String) { favorites = if (id in favorites) favorites-id else favorites+id; store.ids("favorites", favorites) }
     fun play(video: Video) {
         if (video.ageRestricted && !showRestricted) return
-        if(video.mime==MOSFILM_PAGE){
+        if(video.mime==MOSFILM_PAGE || video.mime==PEREDELKA_PAGE){
             if(busy)return
             busy=true;notice="Загрузка фильма…"
             scope.launch{
                 try{
-                    val resolved=resolveMosfilm(video)
+                    val resolved=if(video.mime==PEREDELKA_PAGE)resolvePeredelka(video) else resolveMosfilm(video)
                     if(resolved!=null){history=history+video.id;store.ids("history",history);notice="";playing=resolved}
-                    else if(mosfilmFilmUrl(video.url)){
+                    else if((video.mime==MOSFILM_PAGE && mosfilmFilmUrl(video.url)) || (video.mime==PEREDELKA_PAGE && peredelkaEpisodeUrl(video.url))){
                         context.startActivity(Intent(Intent.ACTION_VIEW,android.net.Uri.parse(video.url)))
                         notice="Фильм открыт на официальном сайте";history=history+video.id;store.ids("history",history)
                     }
@@ -408,7 +408,7 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
                                     Text("Оформление",style=MaterialTheme.typography.titleLarge)
                                     Options(listOf("Системная","Тёмная","Светлая"),theme){theme=it;store.set("theme",it)}
                                     OutlinedButton(onClick={history=emptySet();store.ids("history",history)}){Text("Очистить историю")}
-                                    Text("Версия 0.3.6 • Media3 / Compose")
+                                    Text("Версия 0.3.7 • Media3 / Compose")
                                 }
                                 else -> {
                                     if(page=="Каталог" && activeGroup==null){
@@ -541,7 +541,7 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
             Surface(Modifier.align(Alignment.TopEnd).padding(5.dp),shape=RoundedCornerShape(20.dp),color=Color.Black.copy(alpha=.65f)){
                 IconButton(onClick=toggle,modifier=Modifier.size(40.dp)){Icon(painterResource(R.drawable.n_favorite),contentDescription=if(favorite)"Удалить из избранного" else "Добавить в избранное",tint=if(favorite)Color(0xFFFF9A40) else Color.White,modifier=Modifier.size(21.dp))}
             }
-            if(v.mime in setOf(YOUTUBE_PAGE,MOSFILM_PAGE)) Surface(Modifier.align(Alignment.BottomStart).padding(5.dp),shape=RoundedCornerShape(5.dp),color=Color.Black.copy(alpha=.65f)){
+            if(v.mime in setOf(YOUTUBE_PAGE,MOSFILM_PAGE,PEREDELKA_PAGE)) Surface(Modifier.align(Alignment.BottomStart).padding(5.dp),shape=RoundedCornerShape(5.dp),color=Color.Black.copy(alpha=.65f)){
                 Icon(painterResource(R.drawable.p_play),contentDescription=if(v.mime==YOUTUBE_PAGE)"Просмотр в YouTube" else "Официальная страница фильма",tint=Color.White,modifier=Modifier.padding(4.dp).size(16.dp))
             }
         }

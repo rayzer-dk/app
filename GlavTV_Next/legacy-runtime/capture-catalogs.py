@@ -6,7 +6,9 @@ CHANNELS=["UCEK3tT7DcfWGWJpNEDBdWog","UCfDRjvQuyBA3YT0aXQ0DtLw","UCMCki87naJE-NF
 FEEDS=[("youtube","https://www.youtube.com/feeds/videos.xml?channel_id="+c,c) for c in CHANNELS]+[
     ("1tv","https://api.1tv.ru/www/v1/collection/147?types=&page=1&per_page=100","1tv.ru"),
     ("ntv","https://www.ntv.ru/peredacha/svoya_igra/issues/58980?page=1","ntv.ru"),
-    ("mosfilm","https://www.mosfilm.ru/cinema/films/","mosfilm.ru")
+    ("mosfilm","https://www.mosfilm.ru/cinema/films/","mosfilm.ru"),
+    ("peredelka","https://peredelka.tv/episodes/kv/","kv"),
+    ("peredelka","https://peredelka.tv/episodes/do/","do")
 ]
 CAP=8*1024*1024
 OUT=pathlib.Path(sys.argv[1])
@@ -26,6 +28,16 @@ def count(kind,data,expected):
         return sum(e.findtext("y:channelId",namespaces=ns)==expected and bool(e.findtext("a:title",namespaces=ns)) and bool(re.fullmatch(r"[A-Za-z0-9_-]{11}",e.findtext("y:videoId",default="",namespaces=ns))) for e in root.findall("a:entry",ns))
     if kind=="1tv":
         return sum(isinstance(e,dict) and bool(e.get("title")) and "/shows/chto-gde-kogda/" in e.get("href","") for e in json.loads(data)["data"])
+    if kind=="peredelka":
+        from html.parser import HTMLParser
+        class Cards(HTMLParser):
+            def __init__(self):super().__init__();self.links=set()
+            def handle_starttag(self,tag,attrs):
+                a=dict(attrs)
+                if tag=="a" and "base-card__title" in a.get("class","").split():
+                    href=a.get("href","")
+                    if re.fullmatch(r"/episodes/"+expected+r"/[^/?#]+/?",href):self.links.add(href)
+        p=Cards();p.feed(data.decode("utf-8",errors="replace"));return len(p.links)
     pattern=r"/peredacha/svoya_igra/m\d+/o\d+" if kind=="ntv" else r"/cinema/films/[\w-]+/"
     return len(set(re.findall(pattern,data.decode("utf-8",errors="replace"))))
 def fetch(feed):
