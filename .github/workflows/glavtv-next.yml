@@ -61,7 +61,7 @@ jobs:
             GlavTV_Next/app/src/main/assets/catalog-snapshots/report.json
       - uses: actions/upload-artifact@v4
         with:
-          name: GlavTV-Next-0.3.5-debug
+          name: GlavTV-Next-0.3.6-debug
           path: GlavTV_Next/app/build/outputs/apk/debug/*.apk
   playback:
     needs: build
@@ -100,7 +100,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: GlavTV-Next-playback-results-0.3.5
+          name: GlavTV-Next-playback-results-0.3.6
           path: |
             GlavTV_Next/app/build/reports/androidTests/
             GlavTV_Next/app/build/outputs/androidTest-results/
@@ -149,7 +149,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: GlavTV-Next-TV-results-0.3.5
+          name: GlavTV-Next-TV-results-0.3.6
           path: |
             GlavTV_Next/app/build/reports/androidTests/
             GlavTV_Next/app/build/outputs/androidTest-results/
@@ -261,3 +261,31 @@ jobs:
           python3 GlavTV_Next/legacy-runtime/runtime.py probe --root "$RUNNER_TEMP/legacy-core"
           python3 GlavTV_Next/legacy-runtime/runtime.py invoker-probe --root "$RUNNER_TEMP/legacy-core"
           python3 GlavTV_Next/legacy-runtime/runtime.py diagnose --root "$RUNNER_TEMP/legacy-core"
+  catalogue-pages:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify next pages on actual publisher endpoints
+        run: |
+          python3 - <<'PY'
+          import json,re,urllib.request,urllib.parse
+          def get(url,host):
+              with urllib.request.urlopen(url,timeout=25) as response:
+                  actual=urllib.parse.urlsplit(response.geturl()).hostname or ""
+                  assert actual==host or actual.endswith("."+host)
+                  payload=response.read(8*1024*1024+1)
+                  assert len(payload)<=8*1024*1024
+                  return payload
+          def ntv(page):
+              body=get("https://www.ntv.ru/peredacha/svoya_igra/issues/58980?page="+str(page),"ntv.ru").decode("utf-8",errors="replace")
+              return set(re.findall(r"/peredacha/svoya_igra/m\d+/o\d+",body))
+          def first(page):
+              data=json.loads(get("https://api.1tv.ru/www/v1/collection/147?types=&page="+str(page)+"&per_page=100","1tv.ru"))["data"]
+              return {x["href"] for x in data if isinstance(x,dict) and "/shows/chto-gde-kogda/" in x.get("href","") and x.get("title")}
+          for name,loader in [("NTV",ntv),("1TV",first)]:
+              a,b=loader(1),loader(2)
+              assert a, "Initial catalogue empty"
+              print("CATALOGUE_PAGE_CHECK",name,"page1",len(a),"page2",len(b),"new",len(b-a),flush=True)
+              if name=="NTV":assert b-a, "NTV next page did not return new entries"
+              if name=="1TV":assert not b or b-a, "1TV next page repeated first page"
+          PY

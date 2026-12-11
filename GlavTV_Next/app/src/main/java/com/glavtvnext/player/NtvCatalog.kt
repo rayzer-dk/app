@@ -107,7 +107,7 @@ private fun readNtv(url:String):String{
     }
     error("НТВ: слишком много перенаправлений")
 }
-suspend fun loadNtvCatalog():List<Video> = withContext(Dispatchers.IO){parseNtvCatalog(readNtv(NTV_CATALOG_URL))}
+suspend fun loadNtvCatalog(page:Int=1):List<Video> = withContext(Dispatchers.IO){require(page in 1..1000);parseNtvCatalog(readNtv(NTV_CATALOG_URL.substringBefore("?")+"?page=$page"))}
 suspend fun resolveNtv(video:Video):Video = withContext(Dispatchers.IO){
     require(video.mime==NTV_PAGE && ntvHost(URI(video.url)) && episodePath.matches(URI(video.url).path))
     val id=ntvVideoId(readNtv(video.url))?:error("НТВ не предоставил публичный идентификатор видео")

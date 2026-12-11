@@ -26,7 +26,7 @@ private fun safeOfficialUrl(raw: String, base: String): String? = runCatching {
 
 private fun plain(raw: String): String = raw.replace(Regex("<[^>]+>")," ").replace("&amp;","&").replace("&quot;","\"").replace("&nbsp;"," ").replace(Regex("\\s+")," ").trim()
 
-fun parseFirstChannelCatalog(text: String): List<Video> {
+fun parseFirstChannelCatalog(text: String, allowEmpty:Boolean=false): List<Video> {
     require(text.length <= 8*1024*1024)
     val data = JSONObject(text).getJSONArray("data")
     val rows = mutableListOf<Video>()
@@ -40,7 +40,7 @@ fun parseFirstChannelCatalog(text: String): List<Video> {
         val image=safeOfficialUrl(obj.optString("img"),SITE).orEmpty()
         rows += Video(videoId(link),title,link,image,"Что? Где? Когда? · Первый канал",plain(obj.optString("text")).take(3000),FIRST_CHANNEL_PAGE)
     }
-    require(rows.isNotEmpty()) { "Нет доступных выпусков Первого канала" }
+    require(rows.isNotEmpty() || (allowEmpty && data.length()==0)) { "Нет доступных выпусков Первого канала" }
     return mergeVideos(rows)
 }
 
@@ -101,7 +101,7 @@ private fun fetchOfficial(url: String): String {
     }
     error("Слишком много перенаправлений")
 }
-suspend fun loadFirstChannel(): List<Video> = withContext(Dispatchers.IO) { parseFirstChannelCatalog(fetchOfficial(FIRST_CHANNEL_URL)) }
+suspend fun loadFirstChannel(page:Int=1): List<Video> = withContext(Dispatchers.IO) { require(page in 1..1000); parseFirstChannelCatalog(fetchOfficial(FIRST_CHANNEL_URL.replace("page=1&","page=$page&")),allowEmpty=page>1) }
 
 suspend fun resolveFirstChannel(video: Video): Video = withContext(Dispatchers.IO) {
     require(video.mime==FIRST_CHANNEL_PAGE && officialHost(URI(video.url)) && URI(video.url).path.startsWith("/shows/chto-gde-kogda/"))

@@ -21,6 +21,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -109,6 +111,10 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
     var busy by remember { mutableStateOf(false) }
     var refreshing by remember { mutableStateOf(false) }
     var completedFeeds by remember { mutableIntStateOf(0) }
+    val nextPages=remember { mutableStateMapOf<String,Int>() }
+    val exhaustedPages=remember { mutableStateMapOf<String,Boolean>() }
+    var pagingGroup by remember { mutableStateOf<String?>(null) }
+    var pagingError by remember { mutableStateOf("") }
     var autoRefresh by remember { mutableStateOf(store.get("autoRefresh", "true") == "true") }
     var notice by remember { mutableStateOf("") }
     var adding by remember { mutableStateOf(false) }
@@ -122,7 +128,7 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
     val activeGroup = groups.firstOrNull { it.id==openedCatalog }
     val scopedVideos = remember(displayVideos,openedCatalog) { searchCatalog(displayVideos,openedCatalog,"") }
     val categories = remember(scopedVideos) { listOf("Все") + scopedVideos.map { it.category }.distinct().sorted() }
-    fun openCatalog(id:String?) { openedCatalog=id;query="";sourceQuery="";category="Все";showSearch=false }
+    fun openCatalog(id:String?) { openedCatalog=id;query="";sourceQuery="";category="Все";showSearch=false;pagingError="" }
     val shown = remember(displayVideos, query, page, favorites, history, category, openedCatalog) {
         when(page) {
             "Избранное" -> searchCatalog(displayVideos.filter{it.id in favorites},null,query)
@@ -131,12 +137,12 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
         }
     }
     LaunchedEffect(categories) { if (category !in categories) category = "Все" }
-    LaunchedEffect(showRestricted) { if(!showRestricted && catalogFilter=="18+") catalogFilter="Все" }
+    LaunchedEffect(showRestricted) { if(!showRestricted && catalogFilter=="18+") catalogFilter="Доступные" }
     LaunchedEffect(groups,openedCatalog) { if(openedCatalog!=null && groups.none{it.id==openedCatalog}) openCatalog(null) }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     fun refresh(next: List<Feed> = feeds, group:String?=null) {
-        if(busy||refreshing)return
+        if(busy||refreshing||pagingGroup!=null)return
         val targets=next.filter{(group==null||catalogKey(it)==group)&&(!it.ageRestricted||showRestricted)}
         if(group==null){
             val allowed=next.mapTo(hashSetOf()){it.id}
@@ -166,6 +172,7 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
                                 val entries=loadFeed(feed,context)
                                 require(entries.isNotEmpty()){"Пустой каталог"}
                                 videos=replaceFeedRows(videos,feed,entries)
+                                nextPages[feed.id]=2;exhaustedPages.remove(feed.id);store.set("nextPage_"+feed.id,"2")
                                 sourceStatus=sourceStatus+(feed.id to if(feed.type==YOUTUBE_ATOM)
                                     "Загружено: "+entries.size+" · просмотр в YouTube"
                                     else "Загружено: "+entries.size+" · воспроизведение отдельно")
@@ -181,15 +188,42 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
                 }
                 val snapshot=videos.toList()
                 withContext(Dispatchers.IO){store.cache(snapshot)}
-                store.set("initialCatalogLoaded","true");store.set("catalogSchema","0.3.5")
+                store.set("initialCatalogLoaded","true");store.set("catalogSchema","0.3.6")
                 if(!busy)notice="Каталог: "+videos.size+" записей; ошибок источников: "+failures
             }catch(e:CancellationException){throw e}
             catch(e:Exception){if(!busy)notice="Не удалось сохранить обновление: "+catalogError(e)}
             finally{refreshing=false}
         }
     }
+    fun loadNext(group:String){
+        if(refreshing||pagingGroup!=null||busy)return
+        val candidates=feeds.filter{catalogKey(it)==group && supportsCataloguePaging(it) && exhaustedPages[it.id]!=true && (!it.ageRestricted||showRestricted)}
+        if(candidates.isEmpty())return
+        pagingGroup=group;pagingError=""
+        scope.launch{
+            try{
+                for(feed in candidates){
+                    val next=nextPages[feed.id]?:store.get("nextPage_"+feed.id,"2").toIntOrNull()?.coerceIn(2,1001)?:2
+                    if(next>1000){exhaustedPages[feed.id]=true;continue}
+                    try{
+                        val entries=loadCataloguePage(feed,next)
+                        val before=videos.count{it.feedId==feed.id}
+                        val updated=appendCataloguePage(videos,feed,entries)
+                        if(updated.count{it.feedId==feed.id}==before)exhaustedPages[feed.id]=true
+                        else{
+                            videos=updated;nextPages[feed.id]=next+1
+                            val saved=videos.toList()
+                            withContext(Dispatchers.IO){store.cache(saved)}
+                            store.set("nextPage_"+feed.id,(next+1).toString())
+                        }
+                    }catch(e:CancellationException){throw e}
+                    catch(e:Exception){if(openedCatalog==group)pagingError=catalogError(e)}
+                }
+            }finally{pagingGroup=null}
+        }
+    }
     val importCatalog = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null && !busy && !refreshing) {
+        if (uri != null && !busy && !refreshing && pagingGroup==null) {
             busy = true
             scope.launch {
                 try {
@@ -208,7 +242,7 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
             }
         }
     }
-    LaunchedEffect(Unit) { if ((autoRefresh || videos.isEmpty() || store.get("catalogSchema","")!="0.3.5") && feeds.isNotEmpty()) refresh() }
+    LaunchedEffect(Unit) { if ((autoRefresh || videos.isEmpty() || store.get("catalogSchema","")!="0.3.6") && feeds.isNotEmpty()) refresh() }
     fun toggle(id: String) { favorites = if (id in favorites) favorites-id else favorites+id; store.ids("favorites", favorites) }
     fun play(video: Video) {
         if (video.ageRestricted && !showRestricted) return
@@ -308,8 +342,7 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
                                 if(page=="Каталог" && activeGroup!=null) IconButton(onClick={openCatalog(null)}) { Icon(painterResource(R.drawable.p_back),contentDescription="Все каталоги") }
                                 Text(if(page=="Каталог")activeGroup?.title?:page else page,modifier=Modifier.weight(1f),style=MaterialTheme.typography.titleLarge,maxLines=1,overflow=TextOverflow.Ellipsis)
                                 if(page in listOf("Каталог","Избранное","История")) IconButton(onClick={showSearch=!showSearch;if(!showSearch){query="";sourceQuery=""}}){Icon(painterResource(R.drawable.n_search),contentDescription="Поиск")}
-                                if(page=="Каталог" && activeGroup==null) IconButton(onClick={legacyOpen=true}){Icon(painterResource(R.drawable.n_sources),contentDescription="Совместимый сервер")}
-                                if(page=="Каталог" || page=="Источники") IconButton(onClick={refresh()},enabled=!busy && !refreshing && feeds.isNotEmpty()) {Icon(painterResource(R.drawable.n_refresh),contentDescription="Обновить")}
+                                if(page=="Каталог" || page=="Источники") IconButton(onClick={refresh(group=if(page=="Каталог")openedCatalog else null)},enabled=!busy && !refreshing && pagingGroup==null && feeds.isNotEmpty()) {Icon(painterResource(R.drawable.n_refresh),contentDescription="Обновить")}
                             }
                             if(busy||refreshing) LinearProgressIndicator(Modifier.fillMaxWidth())
                             if(notice.isNotEmpty() && !notice.startsWith("Каталог:")) Text(notice,style=MaterialTheme.typography.bodySmall)
@@ -323,8 +356,8 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
                                             OutlinedButton(onClick={legacyOpen=true},modifier=Modifier.fillMaxWidth()){Text("Совместимый сервер GlavTV")}
                                             Text("Официальные видеоленты подключаются автоматически. Остальным сервисам нужны рабочие интерфейсы. Подключённые каталоги обновляются при запуске.",style=MaterialTheme.typography.bodySmall)
                                             Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-                                                Button(onClick={selectedSource=null;adding=true},enabled=!busy&&!refreshing,modifier=Modifier.weight(1f)){Text("Добавить")}
-                                                OutlinedButton(onClick={importCatalog.launch(arrayOf("*/*"))},enabled=!busy&&!refreshing,modifier=Modifier.weight(1f)){Text("Импорт файла")}
+                                                Button(onClick={selectedSource=null;adding=true},enabled=!busy&&!refreshing&&pagingGroup==null,modifier=Modifier.weight(1f)){Text("Добавить")}
+                                                OutlinedButton(onClick={importCatalog.launch(arrayOf("*/*"))},enabled=!busy&&!refreshing&&pagingGroup==null,modifier=Modifier.weight(1f)){Text("Импорт файла")}
                                             }
                                             Row(verticalAlignment=Alignment.CenterVertically){
                                                 Text("Тестовые видео",Modifier.weight(1f))
@@ -335,7 +368,7 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
                                             Card { Row(Modifier.fillMaxWidth().padding(12.dp),verticalAlignment=Alignment.CenterVertically) {
                                                 SourceMark(feed.name,feed.logo,sourceId=feed.sourceId);Spacer(Modifier.width(10.dp))
                                                 Column(Modifier.weight(1f)){Text(feed.name,style=MaterialTheme.typography.titleMedium);Text(sourceStatus[feed.id] ?: "Подключён; ожидает обновления",style=MaterialTheme.typography.bodySmall)}
-                                                TextButton(onClick={val next=feeds-feed;feeds=next;store.feeds(next);refresh(next)},enabled=!busy&&!refreshing){Text("Удалить")}
+                                                TextButton(onClick={val next=feeds-feed;feeds=next;store.feeds(next);refresh(next)},enabled=!busy&&!refreshing&&pagingGroup==null){Text("Удалить")}
                                             }}
                                         }
                                         items(sources,key={"source:"+it.id}) { source ->
@@ -347,7 +380,7 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
                                                     Text(if(connections.isEmpty()) source.status else "Настроено каталогов: ${connections.size}",style=MaterialTheme.typography.bodySmall)
                                                 }
                                                 val builtin=builtinFeeds.firstOrNull{it.sourceId==source.id}
-                                                if(builtin!=null && connections.isEmpty()) TextButton(onClick={val next=(feeds+builtinFeeds.filter{it.sourceId==source.id}).distinctBy{it.id};feeds=next;store.feeds(next);refresh(next)},enabled=!busy&&!refreshing){Text("Подключить")} else if(canAttachCatalog(source) && builtin==null) TextButton(onClick={selectedSource=source;adding=true},enabled=!busy&&!refreshing){Text("Подключить")}
+                                                if(builtin!=null && connections.isEmpty()) TextButton(onClick={val next=(feeds+builtinFeeds.filter{it.sourceId==source.id}).distinctBy{it.id};feeds=next;store.feeds(next);refresh(next)},enabled=!busy&&!refreshing&&pagingGroup==null){Text("Подключить")} else if(canAttachCatalog(source) && builtin==null) TextButton(onClick={selectedSource=source;adding=true},enabled=!busy&&!refreshing&&pagingGroup==null){Text("Подключить")}
                                                 val channel=officialChannels.firstOrNull{it.sourceId==source.id}
                                                 if(channel!=null && source.id!="youtube") IconButton(onClick={try{context.startActivity(Intent(Intent.ACTION_VIEW,android.net.Uri.parse("https://www.youtube.com/channel/"+channel.channelId)))}catch(_:android.content.ActivityNotFoundException){notice="Нет приложения для просмотра YouTube"}}){Icon(painterResource(R.drawable.p_play),contentDescription="Официальный канал "+channel.title)}
                                             }}
@@ -375,22 +408,22 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
                                     Text("Оформление",style=MaterialTheme.typography.titleLarge)
                                     Options(listOf("Системная","Тёмная","Светлая"),theme){theme=it;store.set("theme",it)}
                                     OutlinedButton(onClick={history=emptySet();store.ids("history",history)}){Text("Очистить историю")}
-                                    Text("Версия 0.3.5 • Media3 / Compose")
+                                    Text("Версия 0.3.6 • Media3 / Compose")
                                 }
                                 else -> {
                                     if(page=="Каталог" && activeGroup==null){
                                         if(showSearch || sourceQuery.isNotBlank()) OutlinedTextField(sourceQuery,{sourceQuery=it},modifier=Modifier.fillMaxWidth(),label={Text("Поиск каталога")},singleLine=true,trailingIcon={if(sourceQuery.isNotEmpty())IconButton(onClick={sourceQuery=""}){Icon(painterResource(R.drawable.p_close),contentDescription="Очистить поиск")}})
                                         Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)){
-                                            (listOf("Доступные","Все","Настроенные","ТВ","Видео")+if(showRestricted)listOf("18+") else emptyList()).forEach{kind ->
+                                            (listOf("Доступные","ТВ","Видео")+if(showRestricted)listOf("18+") else emptyList()).forEach{kind ->
                                                 FilterChip(selected=catalogFilter==kind,onClick={catalogFilter=kind},label={Text(kind)})
                                             }
                                         }
                                         val matching=groups.filter{it.title.contains(sourceQuery.trim(),true) && when(catalogFilter){
                                             "Доступные" -> it.count>0
                                             "Настроенные" -> it.connected
-                                            "ТВ" -> it.television && !it.ageRestricted
-                                            "Видео" -> !it.television && !it.ageRestricted
-                                            "18+" -> it.ageRestricted
+                                            "ТВ" -> it.count>0 && it.television && !it.ageRestricted
+                                            "Видео" -> it.count>0 && !it.television && !it.ageRestricted
+                                            "18+" -> it.count>0 && it.ageRestricted
                                             else -> true
                                         }}
                                         if(matching.isEmpty())Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
@@ -398,7 +431,7 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
                                             if(refreshing)Text("Проверено источников: $completedFeeds",style=MaterialTheme.typography.bodySmall)
                                             else if(catalogFilter=="Доступные"){
                                                 Text("Проверьте состояние источников. Не подключённые модули не содержат видео.",style=MaterialTheme.typography.bodySmall)
-                                                OutlinedButton(onClick={catalogFilter="Настроенные"}){Text("Состояние каталогов")}
+                                                OutlinedButton(onClick={page="Источники"}){Text("Состояние каталогов")}
                                                 OutlinedButton(onClick={refresh()},enabled=!busy){Text("Повторить загрузку")}
                                             }
                                         }
@@ -416,11 +449,46 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
                                                 if(activeGroup.connected)OutlinedButton(onClick={refresh(group=activeGroup.id)},enabled=!refreshing){Text("Обновить этот каталог")}
                                                 else OutlinedButton(onClick={page="Источники";openCatalog(null)}){Text("Источники")}
                                             }
-                                        }else if(page=="Каталог" && activeGroup?.television==true){
-                                            LazyVerticalGrid(columns=GridCells.Fixed(if(wide) (contentWidth/260).coerceIn(1,3) else 1),modifier=Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                                                items(shown,key={it.id}){v-> ChannelRow(v,v.id in favorites,{play(v)},{toggle(v.id)})}
+                                        }else{
+                                            val group=openedCatalog
+                                            var visibleLimit by remember(page,group,query,category){mutableIntStateOf(30)}
+                                            val gridState=key(page,group,query,category){rememberLazyGridState()}
+                                            val canFetch=page=="Каталог" && group!=null && query.isBlank() && category=="Все" &&
+                                                feeds.any{catalogKey(it)==group && supportsCataloguePaging(it) && exhaustedPages[it.id]!=true && (!it.ageRestricted||showRestricted)}
+                                            val visible=shown.take(visibleLimit)
+                                            val nearEnd=remember(gridState,visible.size){
+                                                derivedStateOf{val last=gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
+                                                    last>=0 && last>=visible.size-6}
                                             }
-                                        }else LazyVerticalGrid(columns=GridCells.Fixed(columnCount),modifier=Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(8.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)){items(shown,key={it.id}){v-> VideoCard(v,v.id in favorites,{play(v)},{toggle(v.id)})}}
+                                            LaunchedEffect(nearEnd.value,visible.size,shown.size,canFetch,refreshing,busy,pagingGroup,pagingError){
+                                                if(nearEnd.value){
+                                                    if(visible.size<shown.size)visibleLimit+=30
+                                                    else if(canFetch && !refreshing && !busy && pagingGroup==null && pagingError.isBlank() && group!=null)loadNext(group)
+                                                }
+                                            }
+                                            val channelMode=page=="Каталог" && activeGroup?.television==true
+                                            val columns=if(channelMode){if(wide)(contentWidth/260).coerceIn(1,3) else 1}else columnCount
+                                            LazyVerticalGrid(columns=GridCells.Fixed(columns),state=gridState,modifier=Modifier.weight(1f),
+                                                verticalArrangement=Arrangement.spacedBy(if(channelMode)4.dp else 8.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                                                items(visible,key={it.id}){v->
+                                                    if(channelMode)ChannelRow(v,v.id in favorites,{play(v)},{toggle(v.id)})
+                                                    else VideoCard(v,v.id in favorites,{play(v)},{toggle(v.id)})
+                                                }
+                                                if(pagingGroup==group && pagingGroup!=null)item(span={GridItemSpan(maxLineSpan)}){
+                                                    Row(Modifier.fillMaxWidth().padding(12.dp),horizontalArrangement=Arrangement.Center,verticalAlignment=Alignment.CenterVertically){
+                                                        CircularProgressIndicator(Modifier.size(18.dp),strokeWidth=2.dp)
+                                                        Spacer(Modifier.width(8.dp));Text("Загрузка следующих видео…",style=MaterialTheme.typography.bodySmall)
+                                                    }
+                                                }else if(canFetch && pagingError.isNotBlank())item(span={GridItemSpan(maxLineSpan)}){
+                                                    Column(Modifier.fillMaxWidth().padding(8.dp),horizontalAlignment=Alignment.CenterHorizontally){
+                                                        Text(pagingError,style=MaterialTheme.typography.bodySmall)
+                                                        TextButton(onClick={group?.let{loadNext(it)}},enabled=!refreshing&&!busy){Text("Повторить загрузку")}
+                                                    }
+                                                }else if(!canFetch && visible.size==shown.size)item(span={GridItemSpan(maxLineSpan)}){
+                                                    Text("Доступных записей: "+shown.size,Modifier.fillMaxWidth().padding(10.dp),style=MaterialTheme.typography.bodySmall,textAlign=androidx.compose.ui.text.style.TextAlign.Center)
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }

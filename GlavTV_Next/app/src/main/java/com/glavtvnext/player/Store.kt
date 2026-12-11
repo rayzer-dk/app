@@ -128,3 +128,24 @@ fun parseCatalogSnapshot(feed:Feed,body:String):List<Video>{
             else->emptyList()
         }.map{it.copy(sourceId=feed.sourceId,feedId=feed.id,ageRestricted=it.ageRestricted||feed.ageRestricted)}
 }
+
+
+fun supportsCataloguePaging(feed:Feed):Boolean =
+    (feed.type==NTV_CATALOG && feed.url==NTV_CATALOG_URL && feed.sourceId=="svoyaigra") ||
+    (feed.type==FIRST_CHANNEL_CATALOG && feed.url==FIRST_CHANNEL_URL && feed.sourceId=="chto_gde_kogda")
+
+suspend fun loadCataloguePage(feed:Feed,page:Int):List<Video> {
+    require(supportsCataloguePaging(feed) && page in 2..1000)
+    val rows=when(feed.type){
+        NTV_CATALOG->loadNtvCatalog(page)
+        FIRST_CHANNEL_CATALOG->loadFirstChannel(page)
+        else->error("Поставщик не поддерживает страницы")
+    }
+    return rows.map{it.copy(sourceId=feed.sourceId,feedId=feed.id,ageRestricted=it.ageRestricted||feed.ageRestricted)}
+}
+fun appendCataloguePage(previous:List<Video>,feed:Feed,loaded:List<Video>):List<Video>{
+    val known=previous.filter{it.feedId==feed.id}.mapTo(hashSetOf()){it.id}
+    return mergeFeedRows(previous+loaded.filter{it.id !in known}.map{
+        it.copy(sourceId=feed.sourceId,feedId=feed.id,ageRestricted=it.ageRestricted||feed.ageRestricted)
+    })
+}
