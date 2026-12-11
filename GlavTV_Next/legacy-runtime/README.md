@@ -1,0 +1,19 @@
+# Local compatibility runtime
+
+The supplied 2.0.813 ARM64 APK includes the PHP core and an Android-specific native PHP/JNI runtime. This companion runs the original PHP source using the host's installed PHP CLI, without copying proprietary binaries or downloaded service packs into this repository.
+
+Requirements: Python 3.11+, PHP CLI, an authorized copy of the exact APK, and local approved provider modules. The PHP server runs only on 127.0.0.1. On Android a separately installed local terminal/PHP environment is required; this is not yet a standalone APK.
+
+Prepare: python runtime.py prepare --root ./private-runtime --apk /path/to/original.apk
+
+Probe: python runtime.py probe --root ./private-runtime
+
+The probe executes the original Channel, Item, Pager and XmlTools classes on a synthetic fixture. It does not claim that a real provider works.
+
+The imported original core contains no downloaded third-party provider packs. For an authorized local installation, add only modules you have permission to use in the original service directory, configure them normally, and list explicitly approved read-only methods and parameters in private-runtime/approved-services.json. The file is empty by default. Schema: array of objects with id, title, start, methods (array of strings), parameters (array of allowed query parameter names). Do not publish this private directory or credentials. The router delegates to the original index.php and preserves original checks. It does not expose arbitrary files, updater, proxy, authentication or management endpoints.
+
+Start: python runtime.py serve --root ./private-runtime
+
+Connect GlavTV Next's compatible server to http://127.0.0.1:19090/GlavTV/ on the same device. The host PHP environment needs curl, mbstring, simplexml, dom, sqlite3 and zip. If a separate server is needed, use an independently configured authenticated HTTPS service; do not expose this development server externally.
+
+No provider access is implied by installing this companion. The original module configuration and compatibility with each authorized provider still need validation. 

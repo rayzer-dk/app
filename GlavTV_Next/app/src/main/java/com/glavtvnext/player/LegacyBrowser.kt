@@ -75,7 +75,10 @@ class LegacySession(initial:String){
         val p=session.current
         if(p!=null&&!configure){
             if(p.message!=null)Text(p.message)
-            if(search)OutlinedTextField(session.query,{session.query=it},label={Text("Поиск по открытой странице")},singleLine=true,modifier=Modifier.fillMaxWidth())
+            if(search){
+                OutlinedTextField(session.query,{session.query=it},label={Text(if(p.searchUrl==null)"Поиск по открытой странице" else "Поиск в каталоге")},singleLine=true,modifier=Modifier.fillMaxWidth())
+                if(p.searchUrl!=null)TextButton(onClick={legacySearchUrl(session.root,p.searchUrl,session.query)?.let{load(it,true)}},enabled=!busy&&session.query.isNotBlank()){Text("Искать на сервере")}
+            }
             if(p.pagination.isNotBlank())Text(p.pagination,style=MaterialTheme.typography.labelSmall)
             val nodes=p.nodes.filter{(showRestricted||!it.restricted)&&(session.query.isBlank()||it.title.contains(session.query,true)||it.description.contains(session.query,true))}
             val listMode=p.template.contains("list",true)

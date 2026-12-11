@@ -22,6 +22,11 @@ class LegacyBridgeTest{
     val node=parseLegacyPage("""<channel><item><title>Video</title><enclosure url="https://example.org/a.mp4" type="video/mp4" headers="Cookie,value"/></item></channel>""",base).nodes.single()
     assertTrue(node.media.isEmpty())
  }
+ @Test fun originalSearchEndpoint(){
+    val p=parseLegacyPage("<channel><title>Catalog</title><searchUrl>/GlavTV/?srv=studio&amp;req=search</searchUrl></channel>",base)
+    assertEquals("http://127.0.0.1:19090/GlavTV/?srv=studio&req=search&input=two+words",legacySearchUrl(base,requireNotNull(p.searchUrl),"two words"))
+    assertNull(legacySearchUrl(base,"https://other.example/search","test"))
+ }
  @Test fun serverMessage(){
     assertEquals("Login required",parseLegacyPage("<message><caption>Notice</caption><text>Login required</text></message>",base).message)
  }

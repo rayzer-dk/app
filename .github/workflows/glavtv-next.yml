@@ -58,7 +58,7 @@ jobs:
             GlavTV_Next/app/build/test-results/
       - uses: actions/upload-artifact@v4
         with:
-          name: GlavTV-Next-0.3.2-debug
+          name: GlavTV-Next-0.3.3-debug
           path: GlavTV_Next/app/build/outputs/apk/debug/*.apk
   playback:
     needs: build
@@ -97,7 +97,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: GlavTV-Next-playback-results-0.3.2
+          name: GlavTV-Next-playback-results-0.3.3
           path: |
             GlavTV_Next/app/build/reports/androidTests/
             GlavTV_Next/app/build/outputs/androidTest-results/
@@ -146,7 +146,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: GlavTV-Next-TV-results-0.3.2
+          name: GlavTV-Next-TV-results-0.3.3
           path: |
             GlavTV_Next/app/build/reports/androidTests/
             GlavTV_Next/app/build/outputs/androidTest-results/
@@ -236,3 +236,23 @@ jobs:
           assert films, "No films on publisher page"
           print("MOSFILM_CATALOG_OK:",len(films),"film links")
           PY
+  legacy-runtime:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check launcher and PHP syntax
+        run: |
+          python3 -m py_compile GlavTV_Next/legacy-runtime/runtime.py
+          php -l GlavTV_Next/legacy-runtime/probe.php
+          php -l GlavTV_Next/legacy-runtime/router.php
+      - name: Test actual original PHP serializer
+        run: |
+          expected=e9209a0d76d9ca2a995a0153f291ca4e2cd652879633f51ac486364ead99b974
+          name=glavtv-2.0.813-arm64-v8a.apk
+          for base in https://glavnee.net/android/apk/beta https://glavnee.net/android/beta https://glavnee.net/android/apk/release https://glavnee.net/android/apk; do
+            if curl --fail --location --proto '=https' --proto-redir '=https' --max-time 40 -o "$RUNNER_TEMP/original.apk" "$base/$name" && printf '%s  %s\n' "$expected" "$RUNNER_TEMP/original.apk" | sha256sum --check; then break; fi
+          done
+          printf '%s  %s\n' "$expected" "$RUNNER_TEMP/original.apk" | sha256sum --check
+          python3 GlavTV_Next/legacy-runtime/runtime.py prepare --root "$RUNNER_TEMP/legacy-core" --apk "$RUNNER_TEMP/original.apk"
+          python3 GlavTV_Next/legacy-runtime/runtime.py probe --root "$RUNNER_TEMP/legacy-core"

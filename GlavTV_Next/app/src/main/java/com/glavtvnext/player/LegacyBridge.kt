@@ -11,7 +11,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 data class LegacyNode(val title:String,val description:String,val image:String,val category:String,val link:String?,val media:List<Video>,val children:List<LegacyNode>,val restricted:Boolean)
-data class LegacyPage(val title:String,val template:String,val nodes:List<LegacyNode>,val pagination:String="",val message:String?=null)
+data class LegacyPage(val title:String,val template:String,val nodes:List<LegacyNode>,val pagination:String="",val message:String?=null,val searchUrl:String?=null)
 private fun Element.parts(tag:String):List<Element> = (0 until childNodes.length).mapNotNull{childNodes.item(it) as? Element}.filter{it.tagName==tag}
 private fun Element.field(tag:String):String=parts(tag).firstOrNull()?.textContent?.trim().orEmpty()
 private fun Element.entries():List<Element> = parts("items").flatMap{it.parts("item")}+parts("item")
@@ -54,6 +54,15 @@ private fun mime(value:String):String?=when(val t=value.substringBefore(';').tri
     "application/dash+xml","application/vnd.ms-sstr+xml","video/mp4","video/mpeg","video/mp2t","video/webm","video/x-matroska","video/quicktime","application/rtsp"->t
     else->null
 }
+fun legacySearchUrl(base:String,endpoint:String,term:String):String? {
+    val safe=legacyNavigation(base,endpoint)?:return null
+    if(term.isBlank() || term.length>200)return null
+    val query=URI(safe).rawQuery.orEmpty()
+    val keys=query.split('&').filter{it.isNotBlank()}.map{java.net.URLDecoder.decode(it.substringBefore('='),"UTF-8")}
+    if("input" in keys)return null
+    val result=safe+(if(safe.contains('?')) "&" else "?")+"input="+java.net.URLEncoder.encode(term.trim(),"UTF-8")
+    return legacyNavigation(base,result)
+}
 fun parseLegacyPage(text:String,base:String):LegacyPage{
     require(validLegacyServer(base)){"Недопустимый адрес сервера"}
     require(text.length<=8*1024*1024 && !Regex("""<!\s*(DOCTYPE|ENTITY)""",RegexOption.IGNORE_CASE).containsMatchIn(text)){"Небезопасный или слишком большой XML"}
@@ -87,7 +96,7 @@ fun parseLegacyPage(text:String,base:String):LegacyPage{
     }
     val pager=root.parts("pager").firstOrNull()
     val pagination=pager?.let{listOf(it.field("current"),it.field("pages"),it.field("total")).joinToString(" / ").take(80)}.orEmpty()
-    return LegacyPage(title,root.field("template").take(80),root.entries().map{node(it,0,title,"",restricted(root))},pagination)
+    return LegacyPage(title,root.field("template").take(80),root.entries().map{node(it,0,title,"",restricted(root))},pagination,searchUrl=legacyNavigation(base,root.field("searchUrl")))
 }
 suspend fun fetchLegacyPage(root:String,url:String):LegacyPage=withContext(Dispatchers.IO){
     require(legacySameOrigin(root,url))
