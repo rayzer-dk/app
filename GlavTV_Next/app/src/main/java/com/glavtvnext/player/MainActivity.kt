@@ -181,7 +181,7 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
                 }
                 val snapshot=videos.toList()
                 withContext(Dispatchers.IO){store.cache(snapshot)}
-                store.set("initialCatalogLoaded","true")
+                store.set("initialCatalogLoaded","true");store.set("catalogSchema","0.3.5")
                 if(!busy)notice="Каталог: "+videos.size+" записей; ошибок источников: "+failures
             }catch(e:CancellationException){throw e}
             catch(e:Exception){if(!busy)notice="Не удалось сохранить обновление: "+catalogError(e)}
@@ -208,7 +208,7 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
             }
         }
     }
-    LaunchedEffect(Unit) { if ((autoRefresh || videos.isEmpty() || builtinFeeds.any{f->feeds.any{it.id==f.id} && videos.none{it.feedId==f.id}} && store.get("initialCatalogLoaded","false")!="true") && feeds.isNotEmpty()) refresh() }
+    LaunchedEffect(Unit) { if ((autoRefresh || videos.isEmpty() || store.get("catalogSchema","")!="0.3.5") && feeds.isNotEmpty()) refresh() }
     fun toggle(id: String) { favorites = if (id in favorites) favorites-id else favorites+id; store.ids("favorites", favorites) }
     fun play(video: Video) {
         if (video.ageRestricted && !showRestricted) return

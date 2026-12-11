@@ -101,13 +101,7 @@ suspend fun loadCatalogSnapshot(feed:Feed,context:Context):CatalogSnapshot?=with
         val path="catalog-snapshots/"+feed.id
         val body=readCatalog(context.assets.open(path+".txt"))
         val date=readCatalog(context.assets.open(path+".date")).take(32)
-        val rows=when(feed.type){
-            YOUTUBE_ATOM->parseYoutubeAtom(body,requireNotNull(officialChannelFor(feed)).channelId)
-            FIRST_CHANNEL_CATALOG->parseFirstChannelCatalog(body)
-            NTV_CATALOG->parseNtvCatalog(body)
-            MOSFILM_CATALOG->parseMosfilmCatalog(body)
-            else->emptyList()
-        }.map{it.copy(sourceId=feed.sourceId,feedId=feed.id,ageRestricted=it.ageRestricted||feed.ageRestricted)}
+        val rows=parseCatalogSnapshot(feed,body)
         if(rows.isEmpty())null else CatalogSnapshot(rows,date)
     }catch(e:kotlinx.coroutines.CancellationException){throw e}
     catch(_:Exception){null}
@@ -122,4 +116,15 @@ fun catalogError(e:Exception):String{
         e is java.io.IOException->"Нет доступа к источнику"
         else->"Источник вернул пустой или неподдерживаемый каталог"
     }
+}
+
+fun parseCatalogSnapshot(feed:Feed,body:String):List<Video>{
+    require(builtinFeeds.any{it==feed})
+    return when(feed.type){
+            YOUTUBE_ATOM->parseYoutubeAtom(body,requireNotNull(officialChannelFor(feed)).channelId)
+            FIRST_CHANNEL_CATALOG->parseFirstChannelCatalog(body)
+            NTV_CATALOG->parseNtvCatalog(body)
+            MOSFILM_CATALOG->parseMosfilmCatalog(body)
+            else->emptyList()
+        }.map{it.copy(sourceId=feed.sourceId,feedId=feed.id,ageRestricted=it.ageRestricted||feed.ageRestricted)}
 }
