@@ -52,7 +52,7 @@ val originalSources = listOf(
     SourceDescriptor("voenhronika", "VoenHronika", "Экран в старом GlavTV открылся; каталог и видео не подтверждены"),
     SourceDescriptor("worldart", "WorldArt", "Описание найдено; каталог и видео не проверены"),
     SourceDescriptor("yohoho", "Yohoho", "Описание найдено; каталог и видео не проверены"),
-    SourceDescriptor("youtube", "YouTube", "Экран в старом GlavTV открылся; каталог и видео не подтверждены"),
+    SourceDescriptor("youtube", "YouTube", "Официальные видеоленты киностудий; просмотр на YouTube"),
     SourceDescriptor("zona", "Zona", "Экран в старом GlavTV открылся; каталог и видео не подтверждены"),
     SourceDescriptor("erotixtv", "Erotix-TV", "18+; доступ и воспроизведение не проверены", ageRestricted = true),
     SourceDescriptor("hentaiz", "HentaiZ", "18+; доступ и воспроизведение не проверены", ageRestricted = true),

@@ -58,7 +58,7 @@ jobs:
             GlavTV_Next/app/build/test-results/
       - uses: actions/upload-artifact@v4
         with:
-          name: GlavTV-Next-0.3.0-debug
+          name: GlavTV-Next-0.3.1-debug
           path: GlavTV_Next/app/build/outputs/apk/debug/*.apk
   playback:
     needs: build
@@ -97,7 +97,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: GlavTV-Next-playback-results-0.3.0
+          name: GlavTV-Next-playback-results-0.3.1
           path: |
             GlavTV_Next/app/build/reports/androidTests/
             GlavTV_Next/app/build/outputs/androidTest-results/
@@ -146,7 +146,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: GlavTV-Next-TV-results-0.3.0
+          name: GlavTV-Next-TV-results-0.3.1
           path: |
             GlavTV_Next/app/build/reports/androidTests/
             GlavTV_Next/app/build/outputs/androidTest-results/
@@ -159,7 +159,7 @@ jobs:
         run: |
           python3 - <<'PY'
           import urllib.request, xml.etree.ElementTree as ET, re
-          channels=["UCEK3tT7DcfWGWJpNEDBdWog","UCfDRjvQuyBA3YT0aXQ0DtLw","UCMCki87naJE-NFYB0Ex5L4g"]
+          channels=["UCEK3tT7DcfWGWJpNEDBdWog","UCfDRjvQuyBA3YT0aXQ0DtLw","UCMCki87naJE-NFYB0Ex5L4g","UCxh_TkSralaVxmsLNYCXeoQ","UCO4955GoiqlIB0yyybBx6KQ","UC8IHAQMuiJdY6ALuhG7iU8Q"]
           for channel in channels:
               url="https://www.youtube.com/feeds/videos.xml?channel_id="+channel
               with urllib.request.urlopen(url,timeout=25) as response:

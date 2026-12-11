@@ -13,7 +13,10 @@ data class OfficialChannel(val sourceId: String, val title: String, val channelI
 val officialChannels = listOf(
     OfficialChannel("mosfilm","Мосфильм",MOSFILM_CHANNEL),
     OfficialChannel("chto_gde_kogda","Что? Где? Когда?","UCfDRjvQuyBA3YT0aXQ0DtLw"),
-    OfficialChannel("peredelka","Переделка","UCMCki87naJE-NFYB0Ex5L4g")
+    OfficialChannel("peredelka","Переделка","UCMCki87naJE-NFYB0Ex5L4g"),
+    OfficialChannel("youtube","Одесская киностудия","UCxh_TkSralaVxmsLNYCXeoQ"),
+    OfficialChannel("youtube","Киностудия Горького","UCO4955GoiqlIB0yyybBx6KQ"),
+    OfficialChannel("youtube","FilmRise Movies","UC8IHAQMuiJdY6ALuhG7iU8Q")
 )
 val builtinFeeds = officialChannels.map { channel -> Feed(channel.title+" · YouTube",
     "https://www.youtube.com/feeds/videos.xml?channel_id="+channel.channelId,
@@ -62,7 +65,7 @@ fun parseYoutubeAtom(xml: String, expectedChannel: String): List<Video> {
         val image=(e.getElementsByTagNameNS(media,"thumbnail").item(0) as? Element)?.getAttribute("url").orEmpty().takeIf {
             httpsUrl(it) && runCatching{URI(it).host in setOf("i.ytimg.com","img.youtube.com")}.getOrDefault(false)
         } ?: youtubeArtwork(url,"hqdefault")
-        rows+=Video(videoId(url),title,url,image,category+" · YouTube",mime=YOUTUBE_PAGE)
+        rows+=Video(videoId(url),title,url,image,category+" · YouTube",description=e.value(media,"description").take(3000),mime=YOUTUBE_PAGE)
     }
     require(rows.isNotEmpty()){"В официальной ленте нет доступных записей"}
     return mergeVideos(rows)

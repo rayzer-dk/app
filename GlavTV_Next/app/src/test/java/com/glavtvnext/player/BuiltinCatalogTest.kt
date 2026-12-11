@@ -5,12 +5,21 @@ import org.junit.Assert.*
 
 class BuiltinCatalogTest {
     @Test fun defaultSourcesAndDisable() {
-        assertEquals(6,mergeBuiltinFeeds(emptyList(),emptySet()).size)
+        assertEquals(9,mergeBuiltinFeeds(emptyList(),emptySet()).size)
         val f=builtinFeeds.first()
-        assertEquals(5,mergeBuiltinFeeds(emptyList(),setOf(f.id)).size)
-        assertEquals(6,mergeBuiltinFeeds(listOf(f),emptySet()).size)
+        assertEquals(8,mergeBuiltinFeeds(emptyList(),setOf(f.id)).size)
+        assertEquals(9,mergeBuiltinFeeds(listOf(f),emptySet()).size)
         assertTrue(builtinFeeds.filter{it.type==YOUTUBE_ATOM}.all { officialChannelFor(it)!=null })
         assertNull(officialChannelFor(f.copy(sourceId="peredelka")))
+    }
+    @Test fun originalYoutubeProviderSeparateStudioFeeds(){
+        val feeds=builtinFeeds.filter{it.sourceId=="youtube"}
+        assertEquals(3,feeds.size)
+        assertEquals(3,feeds.map{it.id}.distinct().size)
+        assertTrue(feeds.all{officialChannelFor(it)!=null && catalogKey(it)=="source:youtube"})
+        val one=feeds.first()
+        assertFalse(mergeBuiltinFeeds(emptyList(),setOf(one.id)).any{it.id==one.id})
+        assertEquals(2,mergeBuiltinFeeds(emptyList(),setOf(one.id)).count{it.sourceId=="youtube"})
     }
     @Test fun officialWatchOnly() {
         assertTrue(youtubeWatchUrl("https://www.youtube.com/watch?v=abcdefghijk"))
