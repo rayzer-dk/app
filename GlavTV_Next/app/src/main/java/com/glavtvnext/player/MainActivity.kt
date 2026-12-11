@@ -88,6 +88,8 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
     var page by remember { mutableStateOf("Каталог") }
+    var legacyOpen by remember { mutableStateOf(false) }
+    val legacySession=remember { LegacySession(store.get("legacyServer")) }
     var theme by remember { mutableStateOf(store.get("theme", "Системная")) }
     var quality by remember { mutableStateOf(store.get("quality", "Авто")) }
     var feeds by remember { mutableStateOf(store.feeds()) }
@@ -238,6 +240,8 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
             if (current != null) {
                 BackHandler { playing = null }
                 Playback(current, quality, store, { quality = it; store.set("quality", it) }, { playing = null }, playerChanged)
+            } else if(legacyOpen){
+                LegacyBrowser(legacySession,showRestricted,{store.set("legacyServer",it)},{legacyOpen=false},{play(it)})
             } else {
                 BackHandler(enabled=page=="Каталог" && openedCatalog!=null) { openCatalog(null) }
                 BoxWithConstraints(Modifier.fillMaxSize().systemBarsPadding()) {
@@ -281,6 +285,7 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
                                 if(page=="Каталог" && activeGroup!=null) IconButton(onClick={openCatalog(null)}) { Icon(painterResource(R.drawable.p_back),contentDescription="Все каталоги") }
                                 Text(if(page=="Каталог")activeGroup?.title?:page else page,modifier=Modifier.weight(1f),style=MaterialTheme.typography.titleLarge,maxLines=1,overflow=TextOverflow.Ellipsis)
                                 if(page in listOf("Каталог","Избранное","История")) IconButton(onClick={showSearch=!showSearch;if(!showSearch){query="";sourceQuery=""}}){Icon(painterResource(R.drawable.n_search),contentDescription="Поиск")}
+                                if(page=="Каталог" && activeGroup==null) IconButton(onClick={legacyOpen=true}){Icon(painterResource(R.drawable.n_sources),contentDescription="Совместимый сервер")}
                                 if(page=="Каталог" || page=="Источники") IconButton(onClick={refresh()},enabled=!busy && feeds.isNotEmpty()) {Icon(painterResource(R.drawable.n_refresh),contentDescription="Обновить")}
                             }
                             if(busy) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -292,6 +297,7 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
                                     LazyColumn(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(10.dp)) {
                                         item {
                                             Text("Сервисы: ${sources.size} из ${originalServiceCount+additionalSources.size}",style=MaterialTheme.typography.titleLarge)
+                                            OutlinedButton(onClick={legacyOpen=true},modifier=Modifier.fillMaxWidth()){Text("Совместимый сервер GlavTV")}
                                             Text("Официальные видеоленты подключаются автоматически. Остальным сервисам нужны рабочие интерфейсы. Подключённые каталоги обновляются при запуске.",style=MaterialTheme.typography.bodySmall)
                                             Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                                                 Button(onClick={selectedSource=null;adding=true},enabled=!busy,modifier=Modifier.weight(1f)){Text("Добавить")}
@@ -346,7 +352,7 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
                                     Text("Оформление",style=MaterialTheme.typography.titleLarge)
                                     Options(listOf("Системная","Тёмная","Светлая"),theme){theme=it;store.set("theme",it)}
                                     OutlinedButton(onClick={history=emptySet();store.ids("history",history)}){Text("Очистить историю")}
-                                    Text("Версия 0.3.1 • Media3 / Compose")
+                                    Text("Версия 0.3.2 • Media3 / Compose")
                                 }
                                 else -> {
                                     if(page=="Каталог" && activeGroup==null){

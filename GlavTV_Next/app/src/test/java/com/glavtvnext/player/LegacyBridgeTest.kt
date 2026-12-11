@@ -1,0 +1,29 @@
+package com.glavtvnext.player
+import org.junit.Test
+import org.junit.Assert.*
+class LegacyBridgeTest{
+ private val base="http://127.0.0.1:19090/catalog/"
+ @Test fun nestedOriginalMenuAndMedia(){
+    val page=parseLegacyPage("""<channel><title>Services</title><template>icon-table</template><pager><current>1</current><pages>4</pages><total>100</total></pager><items><item><title>Studio</title><link>?srv=studio&amp;req=catalog</link><thumbnail>/logo.png</thumbnail><items><item><title>Film</title><enclosures><enclosure type="video/mp4" url="https://example.org/movie.mp4"/></enclosures></item></items></item></items></channel>""",base)
+    assertEquals("Services",page.title)
+    assertEquals("1 / 4 / 100",page.pagination)
+    val node=page.nodes.single()
+    assertEquals("http://127.0.0.1:19090/catalog/?srv=studio&req=catalog",node.link)
+    assertEquals("http://127.0.0.1:19090/logo.png",node.image)
+    assertEquals("https://example.org/movie.mp4",node.children.single().media.single().url)
+ }
+ @Test fun scopeAndAuth(){
+    assertTrue(validLegacyServer(base))
+    assertFalse(validLegacyServer("http://example.org/catalog"))
+    assertNull(legacyNavigation(base,"https://example.org/page"))
+    assertNull(legacyNavigation(base,"http://127.0.0.1:19091/catalog"))
+    assertNull(legacyNavigation(base,"?req=saveIniParams"))
+    assertNull(legacyNavigation(base,"?token=example"))
+    val node=parseLegacyPage("""<channel><item><title>Video</title><enclosure url="https://example.org/a.mp4" type="video/mp4" headers="Cookie,value"/></item></channel>""",base).nodes.single()
+    assertTrue(node.media.isEmpty())
+ }
+ @Test fun serverMessage(){
+    assertEquals("Login required",parseLegacyPage("<message><caption>Notice</caption><text>Login required</text></message>",base).message)
+ }
+ @Test(expected=IllegalArgumentException::class) fun rejectDtd(){parseLegacyPage("""<!DOCTYPE channel [<!ENTITY x SYSTEM "file:///etc/passwd">]><channel>&x;</channel>""",base)}
+}

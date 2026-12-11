@@ -1,0 +1,109 @@
+package com.glavtvnext.player
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import coil3.compose.AsyncImage
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+
+class LegacySession(initial:String){
+    var root by mutableStateOf(initial)
+    var current by mutableStateOf<LegacyPage?>(null)
+    var currentUrl by mutableStateOf(initial)
+    var trail by mutableStateOf<List<Pair<String,LegacyPage>>>(emptyList())
+    var query by mutableStateOf("")
+    fun clear(url:String){root=url;currentUrl=url;current=null;trail=emptyList();query=""}
+    fun back():Boolean{
+        val last=trail.lastOrNull()?:return false
+        currentUrl=last.first;current=last.second;trail=trail.dropLast(1);query="";return true
+    }
+}
+@Composable fun LegacyBrowser(session:LegacySession,showRestricted:Boolean,onSave:(String)->Unit,onClose:()->Unit,onPlay:(Video)->Unit){
+    var input by remember(session.root){mutableStateOf(session.root)}
+    var configure by remember{mutableStateOf(session.root.isBlank())}
+    var busy by remember{mutableStateOf(false)}
+    var error by remember{mutableStateOf("")}
+    var choice by remember{mutableStateOf<List<Video>>(emptyList())}
+    var search by remember{mutableStateOf(false)}
+    val scope=rememberCoroutineScope()
+    fun load(url:String,push:Boolean){
+        if(busy)return
+        busy=true;error=""
+        scope.launch{
+            try{
+                val next=fetchLegacyPage(session.root,url)
+                val old=session.current
+                if(push && old!=null)session.trail=(session.trail+(session.currentUrl to old)).takeLast(10)
+                session.current=next;session.currentUrl=url;session.query=""
+            }catch(e:CancellationException){throw e}
+            catch(e:Exception){error=e.message?.take(200) ?: "Не удалось подключиться"}
+            finally{busy=false}
+        }
+    }
+    fun back(){if(!busy){if(!session.back())onClose();error=""}}
+    BackHandler{if(choice.isNotEmpty())choice=emptyList() else if(configure && session.root.isNotBlank())configure=false else back()}
+    LaunchedEffect(session.root){if(validLegacyServer(session.root) && session.current==null)load(session.root,false)}
+    Column(Modifier.fillMaxSize().systemBarsPadding().padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+        Row(verticalAlignment=Alignment.CenterVertically){
+            IconButton(onClick={back()}){Icon(painterResource(R.drawable.p_back),contentDescription="Назад")}
+            Text(session.current?.title?:"Совместимый сервер",Modifier.weight(1f),style=MaterialTheme.typography.titleLarge,maxLines=1,overflow=TextOverflow.Ellipsis)
+            IconButton(onClick={search=!search;if(!search)session.query=""}){Icon(painterResource(R.drawable.n_search),contentDescription="Поиск")}
+            IconButton(onClick={configure=true}){Icon(painterResource(R.drawable.p_settings),contentDescription="Адрес сервера")}
+            IconButton(onClick={load(session.currentUrl,false)},enabled=!busy&&validLegacyServer(session.root)){Icon(painterResource(R.drawable.n_refresh),contentDescription="Обновить")}
+        }
+        if(configure){
+            Text("Адрес совместимого сервера с разрешённым доступом. HTTPS либо локальный HTTP (127.0.0.1 / localhost). Сам PHP-сервер в APK не входит.",style=MaterialTheme.typography.bodyMedium)
+            OutlinedTextField(input,{input=it},label={Text("Адрес XML-каталога")},singleLine=true,modifier=Modifier.fillMaxWidth(),isError=input.isNotBlank()&&!validLegacyServer(input.trim()))
+            Button(onClick={
+                val url=input.trim();val unchanged=url==session.root;session.clear(url);onSave(url);configure=false
+                if(unchanged)load(url,false)
+            },enabled=!busy&&validLegacyServer(input.trim())){Text("Подключить")}
+        }
+        if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
+        if(error.isNotBlank())Text(error,color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)
+        val p=session.current
+        if(p!=null&&!configure){
+            if(p.message!=null)Text(p.message)
+            if(search)OutlinedTextField(session.query,{session.query=it},label={Text("Поиск по открытой странице")},singleLine=true,modifier=Modifier.fillMaxWidth())
+            if(p.pagination.isNotBlank())Text(p.pagination,style=MaterialTheme.typography.labelSmall)
+            val nodes=p.nodes.filter{(showRestricted||!it.restricted)&&(session.query.isBlank()||it.title.contains(session.query,true)||it.description.contains(session.query,true))}
+            val listMode=p.template.contains("list",true)
+            if(nodes.isEmpty()&&p.message==null)Text("Нет доступных пунктов")
+            LazyVerticalGrid(columns=GridCells.Adaptive(if(listMode)280.dp else 128.dp),modifier=Modifier.weight(1f),horizontalArrangement=Arrangement.spacedBy(8.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+                items(nodes){node->
+                    Card(onClick={
+                        when{
+                            node.children.isNotEmpty()->{
+                                session.trail=(session.trail+(session.currentUrl to p)).takeLast(10)
+                                session.current=LegacyPage(node.title,p.template,node.children);session.query=""
+                            }
+                            node.media.size==1->onPlay(node.media.first())
+                            node.media.size>1->choice=node.media
+                            node.link!=null->load(node.link,true)
+                            else->error="Этот пункт не предоставляет доступного каталога или открытого видео"
+                        }
+                    },enabled=!busy,shape=RoundedCornerShape(12.dp)){
+                        Column(Modifier.padding(8.dp),verticalArrangement=Arrangement.spacedBy(5.dp)){
+                            if(node.image.isNotBlank())AsyncImage(model=node.image,contentDescription=null,modifier=Modifier.fillMaxWidth().aspectRatio(if(listMode)3f else 1.35f),contentScale=ContentScale.Fit)
+                            else Icon(painterResource(if(node.media.isNotEmpty())R.drawable.p_play else R.drawable.n_catalog),contentDescription=null,modifier=Modifier.size(28.dp))
+                            Text(node.title,maxLines=2,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.titleSmall)
+                            if(node.description.isNotBlank())Text(node.description,maxLines=2,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if(choice.isNotEmpty())AlertDialog(onDismissRequest={choice=emptyList()},title={Text("Варианты видео")},text={Column{choice.take(30).forEachIndexed{i,v->TextButton(onClick={choice=emptyList();onPlay(v)}){Text("Вариант "+(i+1)+" · "+v.mime.substringAfterLast('/'))}}}},confirmButton={TextButton(onClick={choice=emptyList()}){Text("Закрыть")}})
+}
