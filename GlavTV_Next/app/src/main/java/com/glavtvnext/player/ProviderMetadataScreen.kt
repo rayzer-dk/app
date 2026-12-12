@@ -27,6 +27,11 @@ internal fun ProviderMetadataScreen(source: SourceDescriptor, onClose: () -> Uni
     var year by remember { mutableStateOf("") }
     var genre by remember { mutableStateOf("") }
     var quality by remember { mutableStateOf("") }
+    var country by remember { mutableStateOf("") }
+    var kind by remember { mutableStateOf("") }
+    var ratingFilter by remember { mutableStateOf("") }
+    var sort by remember { mutableStateOf("") }
+    var detail by remember { mutableStateOf<ProviderMovie?>(null) }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
     var currentPage by remember { mutableIntStateOf(1) }
@@ -52,7 +57,7 @@ internal fun ProviderMetadataScreen(source: SourceDescriptor, onClose: () -> Uni
                 rows=(before+result.rows).distinctBy(::metadataMovieId)
                 currentPage=page;online=true
                 hasNext=result.next && result.rows.any { row -> before.none { metadataMovieId(it)==metadataMovieId(row) } }
-                if(!append){year="";genre="";quality=""}
+                if(!append){year="";genre="";quality="";country="";kind="";ratingFilter=""}
                 message="Записей: "+rows.size
             }catch(e:CancellationException){throw e}
             catch(e:Exception){message=catalogError(e)}
@@ -65,7 +70,7 @@ internal fun ProviderMetadataScreen(source: SourceDescriptor, onClose: () -> Uni
         scope.launch {
             try {
                 rows=loadBundledChannels(context,source.id)
-                year="";genre="";quality="";online=false;hasNext=false
+                year="";genre="";quality="";country="";kind="";ratingFilter="";online=false;hasNext=false
                 message="Архивный справочник: "+rows.size+" записей; доступность каналов не проверена"
             }catch(e:CancellationException){throw e}
             catch(e:Exception){message="Не удалось загрузить локальный справочник"}
@@ -84,7 +89,7 @@ internal fun ProviderMetadataScreen(source: SourceDescriptor, onClose: () -> Uni
                         parseProviderMetadata(source.id, text)
                     }
                     require(result.isNotEmpty())
-                    rows = result; year = ""; genre = ""; quality = ""; online=false;hasNext=false;currentPage=1
+                    rows = result; year = ""; genre = ""; quality = ""; country="";kind="";ratingFilter=""; online=false;hasNext=false;currentPage=1
                     message = "Записей: " + result.size
                 } catch (e: CancellationException) {
                     throw e
@@ -115,9 +120,13 @@ internal fun ProviderMetadataScreen(source: SourceDescriptor, onClose: () -> Uni
             MetadataFilter("Год", rows.map { it.year }.filter { it.isNotBlank() }.distinct().sortedDescending(), year) { year = it }
             MetadataFilter("Жанр", rows.flatMap { it.genre.split(',').map(String::trim) }.filter { it.isNotBlank() }.distinct().sorted(), genre) { genre = it }
             MetadataFilter("Качество", rows.map { it.quality }.filter { it.isNotBlank() }.distinct().sorted(), quality) { quality = it }
+            MetadataFilter("Страна", rows.flatMap { it.country.split(',').map(String::trim) }.filter(String::isNotBlank).distinct().sorted(), country) { country=it }
+            MetadataFilter("Тип",rows.map{it.kind}.filter(String::isNotBlank).distinct().sorted(),kind){kind=it}
+            if(rows.any{it.displayRating()!=null})MetadataFilter("Рейтинг от",listOf("5","6","7","8","9"),ratingFilter){ratingFilter=it}
+            MetadataFilter("Сортировка",listOf("По названию","Сначала новые","По рейтингу"),sort){sort=it}
             }
         }
-        val filtered = filterProviderMovies(rows, query, year, genre, quality).filter{!onlyFavorites || metadataMovieId(it) in favorites}
+        val filtered = sortProviderMovies(filterProviderMovies(rows, query, year, genre, quality,country,kind,ratingFilter.toDoubleOrNull()).filter{!onlyFavorites || metadataMovieId(it) in favorites},sort)
         Text("Найдено: " + filtered.size, style = MaterialTheme.typography.bodySmall)
         LazyColumn(Modifier.weight(1f)) {
             items(filtered) { movie ->
@@ -127,7 +136,9 @@ internal fun ProviderMetadataScreen(source: SourceDescriptor, onClose: () -> Uni
                     Column(Modifier.weight(1f)) {
                     Text(movie.title, style = MaterialTheme.typography.titleMedium)
                     Text(listOf(movie.year, movie.genre, movie.quality, movie.rating).filter { it.isNotBlank() }.joinToString(" · "), style = MaterialTheme.typography.bodySmall)
-                    if (movie.description.isNotBlank()) Text(movie.description, style = MaterialTheme.typography.bodySmall)
+                    if(movie.serialInfo.isNotBlank())Text(movie.serialInfo,color=MaterialTheme.colorScheme.primary,style=MaterialTheme.typography.bodySmall)
+                    if (movie.description.isNotBlank()) Text(movie.description, style = MaterialTheme.typography.bodySmall,maxLines=3)
+                    TextButton(onClick={detail=movie}){Text("Подробнее")}
                     TextButton(onClick={toggleFavorite(movie)}){Text(if(metadataMovieId(movie) in favorites)"Убрать из избранного" else "В избранное")}
                     }
                 }
@@ -136,6 +147,15 @@ internal fun ProviderMetadataScreen(source: SourceDescriptor, onClose: () -> Uni
             if(online && hasNext) item { TextButton(onClick={loadOnline(true)},enabled=!busy){Text("Следующая страница")} }
         }
     }
+    detail?.let{movie->AlertDialog(onDismissRequest={detail=null},title={Text(movie.title)},text={Column(Modifier.heightIn(max=450.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
+        MediaArtwork(movie.image,movie.title,Modifier.fillMaxWidth().height(150.dp))
+        Text(listOf(movie.year,movie.kind,movie.country,movie.genre,movie.quality).filter(String::isNotBlank).joinToString(" · "))
+        if(movie.serialInfo.isNotBlank())Text(movie.serialInfo)
+        if(movie.rating.isNotBlank())Text("Рейтинг источника: "+movie.rating)
+        if(movie.kpRating.isNotBlank())Text("Кинопоиск: "+movie.kpRating)
+        if(movie.imdbRating.isNotBlank())Text("IMDb: "+movie.imdbRating)
+        if(movie.description.isNotBlank())Text(movie.description,maxLines=8)
+    }},confirmButton={TextButton(onClick={detail=null}){Text("Закрыть")}})}
 }
 
 @Composable private fun MetadataFilter(label: String, options: List<String>, selected: String, onChange: (String) -> Unit) {
