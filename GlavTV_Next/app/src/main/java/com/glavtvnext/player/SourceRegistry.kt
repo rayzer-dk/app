@@ -40,7 +40,7 @@ val originalSources = listOf(
     SourceDescriptor("multlove", "MultLove", "Kotlin: импорт метаданных оригинального формата; без сетевого воспроизведения"),
     SourceDescriptor("mults", "Mults", "Kotlin: справочный HTTPS-каталог мультфильмов; без воспроизведения"),
     SourceDescriptor("playlists", "Playlists", "Kotlin: личные локальные плейлисты"),
-    SourceDescriptor("radiopotok", "RadioPotok.ru", "Нативный радиокаталог; поток проверяется при выборе"),
+    SourceDescriptor("radiopotok", "RadioPotok.ru", "Kotlin: онлайн-каталог и страницы, прямое аудио или официальный плеер"),
     SourceDescriptor("rufilmtv", "RuFilmTV", "Kotlin: импорт метаданных исходного формата; без сетевого воспроизведения"),
     SourceDescriptor("telego", "TeleGo", "Kotlin: встроенный архивный справочник и импорт JSON; без потоков"),
     SourceDescriptor("themoviedb", "TheMovieDb", "Kotlin: поиск фильмов через официальный API; свой токен"),

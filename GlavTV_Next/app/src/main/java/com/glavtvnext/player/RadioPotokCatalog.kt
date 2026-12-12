@@ -65,10 +65,11 @@ fun parseRadioPotokCatalog(html: String, page: Int = 1): List<Video> {
             listOf("data-src", "data-original", "src").firstNotNullOfOrNull { radioUrl(el.attr(it), base) }
         }.orEmpty()
         val previous = rows[url]
-        rows[url] = Video(videoId(url), title, url, image.ifBlank { previous?.image.orEmpty() }, "Радио", previous?.description.orEmpty(), RADIOPOTOK_PAGE)
+        val description=link.parents().take(3).firstNotNullOfOrNull{p->p.selectFirst("p")?.text()?.takeIf{it.isNotBlank()}}.orEmpty().take(3000)
+        rows[url] = Video(videoId(url), title, url, image.ifBlank { previous?.image.orEmpty() }, "Радио", description.ifBlank{previous?.description.orEmpty()}, RADIOPOTOK_PAGE)
         if (rows.size >= 100) break
     }
-    require(rows.isNotEmpty()) { "RadioPotok: каталог пуст" }
+    require(rows.isNotEmpty() || page>1) { "RadioPotok: каталог пуст" }
     return rows.values.toList()
 }
 
@@ -87,7 +88,7 @@ fun radioPotokMedia(html: String, stationUrl: String): Pair<String, String>? {
             mime in setOf("audio/mpeg", "audio/mp3") || path.endsWith(".mp3") -> "audio/mpeg"
             mime in setOf("audio/aac", "audio/aacp") || path.endsWith(".aac") -> "audio/aac"
             mime == "audio/ogg" || path.endsWith(".ogg") -> "audio/ogg"
-            else -> continue
+            else -> resolveMediaMime(mime,url).takeIf{it.startsWith("audio/") || it=="application/x-mpegURL"} ?: continue
         }
         return url to type
     }

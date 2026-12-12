@@ -118,6 +118,7 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
     var catalogFilter by remember { mutableStateOf("Доступные") }
     var mediaFilter by remember { mutableStateOf<MediaKind?>(null) }
     var playing by remember { mutableStateOf<Video?>(null) }
+    var officialPlaying by remember { mutableStateOf<Video?>(null) }
     var busy by remember { mutableStateOf(false) }
     var refreshing by remember { mutableStateOf(false) }
     var completedFeeds by remember { mutableIntStateOf(0) }
@@ -269,6 +270,10 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
     }
     LaunchedEffect(Unit) { if ((autoRefresh || videos.isEmpty() || store.get("catalogSchema","")!="0.4.5") && feeds.isNotEmpty()) refresh() }
     fun toggle(id: String) { favorites = if (id in favorites) favorites-id else favorites+id; store.ids("favorites", favorites) }
+    fun playOfficialPage(video:Video){
+        if(!officialPagePlayback(video)){notice="Официальный плеер недоступен";return}
+        history=history+video.id;store.ids("history",history);notice="";officialPlaying=video
+    }
     fun play(video: Video) {
         if (video.isRestricted() && !showRestricted) return
         if(video.mime==RADIOPOTOK_PAGE){
@@ -278,12 +283,9 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
                 try{
                     val resolved=resolveRadioPotok(video)
                     if(resolved!=null){history=history+video.id;store.ids("history",history);notice="";playing=resolved}
-                    else{
-                        context.startActivity(Intent(Intent.ACTION_VIEW,android.net.Uri.parse(video.url)))
-                        notice="Радиостанция открыта на официальном сайте";history=history+video.id;store.ids("history",history)
-                    }
+                    else playOfficialPage(video)
                 }catch(e:CancellationException){throw e}
-                catch(_:Exception){notice="Радиостанция недоступна"}
+                catch(_:Exception){playOfficialPage(video)}
                 finally{busy=false}
             }
             return
@@ -295,12 +297,9 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
                 try{
                     val resolved=if(video.mime==PEREDELKA_PAGE)resolvePeredelka(video) else resolveMosfilm(video)
                     if(resolved!=null){history=history+video.id;store.ids("history",history);notice="";playing=resolved}
-                    else if((video.mime==MOSFILM_PAGE && mosfilmFilmUrl(video.url)) || (video.mime==PEREDELKA_PAGE && peredelkaEpisodeUrl(video.url))){
-                        context.startActivity(Intent(Intent.ACTION_VIEW,android.net.Uri.parse(video.url)))
-                        notice="Фильм открыт на официальном сайте";history=history+video.id;store.ids("history",history)
-                    }
+                    else playOfficialPage(video)
                 }catch(e:CancellationException){throw e}
-                catch(_:Exception){notice="Фильм недоступен"}
+                catch(_:Exception){playOfficialPage(video)}
                 finally{busy=false}
             }
             return
@@ -313,7 +312,7 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
                     val resolved=if(video.mime==NTV_PAGE)resolveNtv(video) else resolveFirstChannel(video)
                     history=history+video.id;store.ids("history",history);notice="";playing=resolved
                 }catch(e:CancellationException){throw e}
-                catch(_:Exception){notice="Открытый видеопоток недоступен. Ограничения сервиса сохранены."}
+                catch(_:Exception){playOfficialPage(video)}
                 finally{busy=false}
             }
             return
@@ -336,7 +335,9 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
     MaterialTheme(colorScheme = if (theme == "Тёмная" || theme == "Системная" && isSystemInDarkTheme()) night else day) {
         Surface(Modifier.fillMaxSize()) {
             val current = playing
-            if (current != null) {
+            if(officialPlaying!=null){
+                OfficialSitePlayer(requireNotNull(officialPlaying)){officialPlaying=null}
+            } else if (current != null) {
                 BackHandler { playing = null }
                 if(current.mediaKind()==MediaKind.IMAGE)PhotoViewer(current){playing=null}
                 else Playback(current, quality, store, { quality = it; store.set("quality", it) }, { playing = null }, playerChanged)
@@ -476,7 +477,7 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
                                     Text("Оформление",style=MaterialTheme.typography.titleLarge)
                                     Options(listOf("Системная","Тёмная","Светлая"),theme){theme=it;store.set("theme",it)}
                                     OutlinedButton(onClick={history=emptySet();store.ids("history",history)}){Text("Очистить историю")}
-                                    Text("Версия 0.6.1 • Media3 / Compose")
+                                    Text("Версия 0.6.2 • Media3 / Compose")
                                 }
                                 else -> {
                                     if(page=="Каталог" && activeGroup==null){

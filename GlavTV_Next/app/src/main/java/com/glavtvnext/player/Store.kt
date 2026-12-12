@@ -149,13 +149,14 @@ fun parseCatalogSnapshot(feed:Feed,body:String):List<Video>{
 
 
 fun supportsCataloguePaging(feed:Feed):Boolean =
-    (feed==mosfilmFeed) || (feed in peredelkaFeeds) ||
+    (feed==mosfilmFeed) || (feed==radioPotokFeed) || (feed in peredelkaFeeds) ||
     (feed.type==NTV_CATALOG && feed.url==NTV_CATALOG_URL && feed.sourceId=="svoyaigra") ||
     (feed.type==FIRST_CHANNEL_CATALOG && feed.url==FIRST_CHANNEL_URL && feed.sourceId=="chto_gde_kogda")
 
 suspend fun loadCataloguePage(feed:Feed,page:Int):List<Video> {
     require(supportsCataloguePaging(feed) && page in 2..1000)
     val rows=when(feed.type){
+        RADIOPOTOK_CATALOG->loadRadioPotok(page)
         MOSFILM_CATALOG->loadMosfilm(page)
         PEREDELKA_CATALOG->loadPeredelka(feed,page)
         NTV_CATALOG->loadNtvCatalog(page)
