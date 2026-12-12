@@ -61,7 +61,7 @@ jobs:
             GlavTV_Next/app/src/main/assets/catalog-snapshots/report.json
       - uses: actions/upload-artifact@v4
         with:
-          name: GlavTV-Next-0.4.3-debug
+          name: GlavTV-Next-0.4.4-debug
           path: GlavTV_Next/app/build/outputs/apk/debug/*.apk
   playback:
     needs: build
@@ -115,7 +115,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: GlavTV-Next-playback-results-0.4.3
+          name: GlavTV-Next-playback-results-0.4.4
           path: |
             GlavTV_Next/app/build/reports/androidTests/
             GlavTV_Next/app/build/outputs/androidTest-results/
@@ -179,7 +179,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: GlavTV-Next-TV-results-0.4.3
+          name: GlavTV-Next-TV-results-0.4.4
           path: |
             GlavTV_Next/app/build/reports/androidTests/
             GlavTV_Next/app/build/outputs/androidTest-results/
@@ -368,4 +368,22 @@ jobs:
           ids=set(re.findall(rb"<option\\b[^>]*value\\s*=\\s*['\"]?channel_(\\d+)",data,re.I))
           assert ids,"Vsetv channel selector unavailable or changed"
           print("EPG_CHANNELS_OK",len(ids))
+          PY
+
+  lookup-public:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify public RuTube search response
+        run: |
+          python3 - <<'PY'
+          import json, urllib.request, urllib.parse
+          url="https://rutube.ru/api/search/video/?query="+urllib.parse.quote("Мосфильм")+"&page=1&order_by=rank&no_adult=true&perPage=20"
+          with urllib.request.urlopen(url,timeout=25) as response:
+              assert urllib.parse.urlsplit(response.geturl()).hostname in ("rutube.ru","www.rutube.ru")
+              data=response.read(8*1024*1024+1)
+          assert len(data)<=8*1024*1024
+          results=json.loads(data)["results"]
+          assert any(isinstance(row,dict) and row.get("title") and row.get("id") for row in results)
+          print("RUTUBE_SEARCH_SCHEMA_OK")
           PY

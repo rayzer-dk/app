@@ -1,0 +1,90 @@
+package com.glavtvnext.player
+
+import android.content.Intent
+import android.net.Uri
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import coil3.compose.AsyncImage
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+
+@Composable
+internal fun NativeLookupScreen(source: SourceDescriptor, onClose: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var query by remember(source.id) { mutableStateOf("") }
+    var token by remember(source.id) { mutableStateOf("") }
+    var animation by remember { mutableStateOf(false) }
+    var rows by remember(source.id) { mutableStateOf(emptyList<LookupItem>()) }
+    var page by remember { mutableIntStateOf(1) }
+    var next by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf("") }
+    var submitted by remember { mutableStateOf("") }
+    fun search(append: Boolean) {
+        if (busy) return
+        val term = if (append) submitted else query.trim()
+        if (term.isEmpty()) return
+        val requested = if (append) page + 1 else 1
+        busy = true
+        message = ""
+        scope.launch {
+            try {
+                val result = lookupProvider(source.id, term, requested, token, animation)
+                val previous = if (append) rows else emptyList()
+                rows = (previous + result.items).distinctBy { it.url }
+                page = requested
+                next = result.next && requested < 100 && result.items.any { row -> previous.none { it.url == row.url } }
+                submitted = term
+                if (rows.isEmpty()) message = "Ничего не найдено"
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                message = catalogError(e)
+            } finally { busy = false }
+        }
+    }
+    BackHandler(onBack = onClose)
+    Column(Modifier.fillMaxSize().systemBarsPadding().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = onClose) { Text("Назад") }
+            Text(source.title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+        }
+        Text(if (source.id == "rutube") "Поиск видео; просмотр на сайте поставщика." else "Поиск метаданных; фильмы не воспроизводятся этим модулем.", style = MaterialTheme.typography.bodySmall)
+        if (source.id == "themoviedb") {
+            OutlinedTextField(token, { token = it.trim(); next = false }, Modifier.fillMaxWidth(), label = { Text("Свой TMDB API Read Access Token") }, visualTransformation = PasswordVisualTransformation(), singleLine = true, enabled = !busy)
+            Text("This product uses the TMDB API but is not endorsed or certified by TMDB.", style = MaterialTheme.typography.bodySmall)
+        }
+        if (source.id == "worldart") FilterChip(selected = animation, onClick = { animation = !animation }, enabled = !busy, label = { Text("Анимация") })
+        OutlinedTextField(query, { query = it; next = false }, Modifier.fillMaxWidth(), label = { Text(when(source.id) { "imdb" -> "IMDb ID (tt...)"; "worldart" -> "Числовой ID"; else -> "Название" }) }, singleLine = true, enabled = !busy)
+        Button(onClick = { search(false) }, enabled = !busy && query.isNotBlank() && (source.id != "themoviedb" || token.isNotBlank())) { Text("Найти") }
+        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (message.isNotBlank()) Text(message)
+        LazyColumn(Modifier.weight(1f)) {
+            items(rows, key = { it.url }) { row ->
+                Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (row.image.isNotBlank()) AsyncImage(row.image, null, modifier = Modifier.size(65.dp))
+                    Column(Modifier.weight(1f).padding(start = 8.dp)) {
+                        Text(row.title, style = MaterialTheme.typography.titleMedium)
+                        if (row.description.isNotBlank()) Text(row.description, style = MaterialTheme.typography.bodySmall, maxLines = 4)
+                        TextButton(onClick = {
+                            try { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(row.url))) }
+                            catch (_: android.content.ActivityNotFoundException) { message = "Браузер недоступен" }
+                        }) { Text("Открыть на сайте") }
+                    }
+                }
+                HorizontalDivider()
+            }
+            if (next) item { TextButton(onClick = { search(true) }, enabled = !busy) { Text("Следующая страница") } }
+        }
+    }
+}

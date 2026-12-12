@@ -96,6 +96,7 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
     var legacyOpen by remember { mutableStateOf(false) }
     var epgOpen by remember { mutableStateOf(false) }
     var metadataSource by remember { mutableStateOf<SourceDescriptor?>(null) }
+    var lookupSource by remember { mutableStateOf<SourceDescriptor?>(null) }
     val legacySession=remember { LegacySession(store.get("legacyServer")) }
     var theme by remember { mutableStateOf(store.get("theme", "Системная")) }
     var quality by remember { mutableStateOf(store.get("quality", "Авто")) }
@@ -325,6 +326,8 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
             if (current != null) {
                 BackHandler { playing = null }
                 Playback(current, quality, store, { quality = it; store.set("quality", it) }, { playing = null }, playerChanged)
+            } else if(lookupSource != null){
+                NativeLookupScreen(requireNotNull(lookupSource)){lookupSource=null}
             } else if(metadataSource != null){
                 ProviderMetadataScreen(requireNotNull(metadataSource)){metadataSource=null}
             } else if(epgOpen){
@@ -414,6 +417,7 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
                                                 }
                                                 val builtin=builtinFeeds.firstOrNull{it.sourceId==source.id}
                                                 if(builtin!=null && connections.isEmpty()) TextButton(onClick={val next=(feeds+builtinFeeds.filter{it.sourceId==source.id}).distinctBy{it.id};feeds=next;store.feeds(next);refresh(next)},enabled=!busy&&!refreshing&&pagingGroup==null){Text("Подключить")} else if(canAttachCatalog(source) && builtin==null) TextButton(onClick={selectedSource=source;adding=true},enabled=!busy&&!refreshing&&pagingGroup==null){Text("Подключить")}
+                                                if(source.id in lookupSources) TextButton(onClick={lookupSource=source},enabled=!busy&&!refreshing){Text("Поиск")}
                                                 if(source.id in metadataSources) TextButton(onClick={metadataSource=source},enabled=!busy&&!refreshing){Text("Метаданные")}
                                                 val channel=officialChannels.firstOrNull{it.sourceId==source.id}
                                                 if(channel!=null && source.id!="youtube") IconButton(onClick={try{context.startActivity(Intent(Intent.ACTION_VIEW,android.net.Uri.parse("https://www.youtube.com/channel/"+channel.channelId)))}catch(_:android.content.ActivityNotFoundException){notice="Нет приложения для просмотра YouTube"}}){Icon(painterResource(R.drawable.p_play),contentDescription="Официальный канал "+channel.title)}
@@ -442,7 +446,7 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
                                     Text("Оформление",style=MaterialTheme.typography.titleLarge)
                                     Options(listOf("Системная","Тёмная","Светлая"),theme){theme=it;store.set("theme",it)}
                                     OutlinedButton(onClick={history=emptySet();store.ids("history",history)}){Text("Очистить историю")}
-                                    Text("Версия 0.4.3 • Media3 / Compose")
+                                    Text("Версия 0.4.4 • Media3 / Compose")
                                 }
                                 else -> {
                                     if(page=="Каталог" && activeGroup==null){

@@ -43,14 +43,14 @@ val originalSources = listOf(
     SourceDescriptor("radiopotok", "RadioPotok.ru", "Нативный радиокаталог; поток проверяется при выборе"),
     SourceDescriptor("rufilmtv", "RuFilmTV", "Экран в старом GlavTV открылся; каталог и видео не подтверждены"),
     SourceDescriptor("telego", "TeleGo", "Описание найдено; каталог и видео не проверены"),
-    SourceDescriptor("themoviedb", "TheMovieDb", "Метаданные фильмов; API требует ключ"),
+    SourceDescriptor("themoviedb", "TheMovieDb", "Kotlin: поиск фильмов через официальный API; свой токен"),
     SourceDescriptor("tivix", "Tivix.net", "Экран в старом GlavTV открылся; каталог и видео не подтверждены"),
     SourceDescriptor("tvclub", "TVclub.us", "В оригинальном приложении требуется авторизация"),
     SourceDescriptor("videocdn", "VideoCDN", "Описание найдено; каталог и видео не проверены"),
     SourceDescriptor("vikstv", "Viks.tv", "Экран в старом GlavTV открылся; каталог и видео не подтверждены"),
     SourceDescriptor("vkt", "VK.com", "Экран в старом GlavTV открылся; каталог и видео не подтверждены"),
     SourceDescriptor("voenhronika", "VoenHronika", "Экран в старом GlavTV открылся; каталог и видео не подтверждены"),
-    SourceDescriptor("worldart", "WorldArt", "Описание найдено; каталог и видео не проверены"),
+    SourceDescriptor("worldart", "WorldArt", "Kotlin: метаданные по ID; сеть проверяется"),
     SourceDescriptor("yohoho", "Yohoho", "Описание найдено; каталог и видео не проверены"),
     SourceDescriptor("youtube", "YouTube", "Официальные видеоленты киностудий; просмотр на YouTube"),
     SourceDescriptor("zona", "Zona", "Kotlin: импорт метаданных; сетевой адаптер не подключён"),
@@ -74,9 +74,9 @@ fun sampleVideos(): List<Video> = publicSamples.map {
 
 // Additional services identified in GlavTV 6.5.76; original inventory is retained unchanged.
 val additionalSources = listOf(
-    SourceDescriptor("imdb","IMDb","Архив: метаданные и постеры; адаптер не перенесён"),
+    SourceDescriptor("imdb","IMDb","Kotlin: метаданные и постер по ID; сеть проверяется"),
     SourceDescriptor("kinovod","KinoVod","Архив: адаптер не перенесён"),
-    SourceDescriptor("rutube","RuTube","Архив: адаптер не перенесён"),
+    SourceDescriptor("rutube","RuTube","Kotlin: поиск видео; просмотр на сайте; сеть проверяется"),
     SourceDescriptor("kinogo","KinoGo","Модуль найден в 6.5.76; подключение не подтверждено"),
     SourceDescriptor("chto_gde_kogda","Что? Где? Когда?","Официальная лента YouTube; доступ проверяется при загрузке"),
     SourceDescriptor("peredelka","Переделка","Официальные каталоги Квартирный вопрос и Дачный ответ; загрузка проверяется"),
