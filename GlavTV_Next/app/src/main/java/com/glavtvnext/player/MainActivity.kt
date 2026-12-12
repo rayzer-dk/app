@@ -97,6 +97,7 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
     var legacyOpen by remember { mutableStateOf(false) }
     var epgOpen by remember { mutableStateOf(false) }
     var receiverOpen by remember { mutableStateOf(false) }
+    var tvClubOpen by remember { mutableStateOf(false) }
     var globalSearchOpen by remember { mutableStateOf(false) }
     var playlistsOpen by remember { mutableStateOf(false) }
     var favoriteGroup by remember { mutableStateOf<String?>(null) }
@@ -336,6 +337,8 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
                 PersonalPlaylistScreen(store, displayVideos, {playlistsOpen=false}, {play(it)})
             } else if(globalSearchOpen){
                 GlobalMetadataScreen(displayVideos, {globalSearchOpen=false}, {play(it)})
+            } else if(tvClubOpen){
+                TvClubPersonalScreen(store,{tvClubOpen=false},{play(it)})
             } else if(receiverOpen){
                 Enigma2Screen(store, {receiverOpen=false}, {play(it)})
             } else if(lookupSource != null){
@@ -433,6 +436,7 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
                                                 if(source.id=="playlists") TextButton(onClick={playlistsOpen=true},enabled=!busy){Text("Открыть")}
                                                 if(source.id=="fav") TextButton(onClick={page="Избранное";favoriteGroup=null;openCatalog(null)},enabled=!busy){Text("Открыть")}
                                                 if(source.id=="globalsearch") TextButton(onClick={globalSearchOpen=true},enabled=!busy&&!refreshing){Text("Поиск")}
+                                                if(source.id=="tvclub") TextButton(onClick={tvClubOpen=true},enabled=!busy&&!refreshing){Text("Личный M3U")}
                                                 if(source.id=="enigma2") TextButton(onClick={receiverOpen=true},enabled=!busy&&!refreshing){Text("Настроить")}
                                                 if(source.id=="akado" && connections.isEmpty()) TextButton(onClick={val next=feeds+akadoFeed;feeds=next;store.feeds(next);refresh(next)},enabled=!busy&&!refreshing&&pagingGroup==null){Text("Подключить")}
                                                 if(source.id in lookupSources) TextButton(onClick={lookupSource=source},enabled=!busy&&!refreshing){Text("Поиск")}
@@ -464,7 +468,7 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
                                     Text("Оформление",style=MaterialTheme.typography.titleLarge)
                                     Options(listOf("Системная","Тёмная","Светлая"),theme){theme=it;store.set("theme",it)}
                                     OutlinedButton(onClick={history=emptySet();store.ids("history",history)}){Text("Очистить историю")}
-                                    Text("Версия 0.5.6 • Media3 / Compose")
+                                    Text("Версия 0.5.7 • Media3 / Compose")
                                 }
                                 else -> {
                                     if(page=="Каталог" && activeGroup==null){
@@ -493,7 +497,7 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
                                             }
                                         }
                                         else LazyVerticalGrid(columns=GridCells.Fixed(sourceColumns),modifier=Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(8.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                                            items(matching,key={it.id}) { group -> CatalogTile(group){ val id=group.id.removePrefix("source:"); if(id in externalVideoSources)lookupSource=externalSources.first{it.id==id} else openCatalog(group.id) } }
+                                            items(matching,key={it.id}) { group -> CatalogTile(group){ val id=group.id.removePrefix("source:"); if(id in externalVideoSources)lookupSource=externalSources.first{it.id==id} else if(id=="tvclub" && !group.connected)tvClubOpen=true else openCatalog(group.id) } }
                                         }
                                     }else{
                                         if(showSearch || query.isNotBlank()) OutlinedTextField(query,{query=it},modifier=Modifier.fillMaxWidth(),label={Text(if(page=="Каталог")"Поиск видео в каталоге" else "Поиск по названию")},singleLine=true,trailingIcon={if(query.isNotEmpty())IconButton(onClick={query=""}){Icon(painterResource(R.drawable.p_close),contentDescription="Очистить поиск")}})
