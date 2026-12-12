@@ -121,11 +121,15 @@ internal fun ProviderMetadataScreen(source: SourceDescriptor, onClose: () -> Uni
         Text("Найдено: " + filtered.size, style = MaterialTheme.typography.bodySmall)
         LazyColumn(Modifier.weight(1f)) {
             items(filtered) { movie ->
-                Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+                Row(Modifier.fillMaxWidth().padding(vertical = 8.dp),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+                    val isChannel=source.id in bundledDirectorySources
+                    MediaArtwork(movie.image,movie.title,Modifier.width(if(isChannel)52.dp else 84.dp).height(if(isChannel)52.dp else 110.dp),isChannel)
+                    Column(Modifier.weight(1f)) {
                     Text(movie.title, style = MaterialTheme.typography.titleMedium)
                     Text(listOf(movie.year, movie.genre, movie.quality, movie.rating).filter { it.isNotBlank() }.joinToString(" · "), style = MaterialTheme.typography.bodySmall)
                     if (movie.description.isNotBlank()) Text(movie.description, style = MaterialTheme.typography.bodySmall)
                     TextButton(onClick={toggleFavorite(movie)}){Text(if(metadataMovieId(movie) in favorites)"Убрать из избранного" else "В избранное")}
+                    }
                 }
                 HorizontalDivider()
             }

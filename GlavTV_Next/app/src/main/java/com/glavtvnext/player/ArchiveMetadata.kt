@@ -64,7 +64,7 @@ internal fun parseMultsMetadata(html: String): List<ProviderMovie> {
         val year=cleanYear(detail)
         if(title.isBlank() || year.isBlank()) return@mapNotNull null
         val studio=detail.substringAfterLast('(').substringBefore(')').substringBeforeLast(",").trim().take(250)
-        ProviderMovie(title,joinFacts(studio,year),year,"Мультфильмы")
+        ProviderMovie(title,joinFacts(studio,year),year,"Мультфильмы",image=safeMetadataImage(img.attr("src"),"https://mults.info/"))
     }
     if(rows.isNotEmpty())return rows.distinctBy { it.title to it.year }
     // Some newer list pages use title anchors without poster attributes.
@@ -74,7 +74,7 @@ internal fun parseMultsMetadata(html: String): List<ProviderMovie> {
         val title=a.text().trim().take(250)
         val year=cleanYear(detail)
         if(title.isBlank() || year.isBlank() || parent.select("a[href]").size!=1 || detail.length>500) return@mapNotNull null
-        ProviderMovie(title, detail.take(500),year,"Мультфильмы")
+        ProviderMovie(title, detail.take(500),year,"Мультфильмы",image=parent.posterArtwork("https://mults.info/"))
     }.distinctBy { it.title to it.year }.take(1000)
 }
 
@@ -98,7 +98,7 @@ internal fun parseArchiveMetadata(source: String, body: String): List<ProviderMo
             val title=card.valueOf(".th-title").ifBlank { card.valueOf(".fx-1") }
             val subtitle=card.valueOf(".th-subtitle")
             val year=card.select("a[href]").firstOrNull{"/xfsearch/year/" in it.attr("href")}?.text()?.let(::cleanYear).orEmpty().ifBlank { cleanYear(subtitle) }
-            ProviderMovie(title,joinFacts(subtitle,card.valueOf(".th-lastser")),year,subtitle.substringAfter("•","").trim().take(200),rating=card.valueOf(".th-rating"))
+            ProviderMovie(title,joinFacts(subtitle,card.valueOf(".th-lastser")),year,subtitle.substringAfter("•","").trim().take(200),rating=card.valueOf(".th-rating"),image=card.posterArtwork())
         }
         "animespirit" -> Jsoup.parse(body).select(".content-block").take(1000).mapNotNull { card ->
             val title=joinFacts(card.valueOf("a"),card.valueOf("h3"))
@@ -108,23 +108,23 @@ internal fun parseArchiveMetadata(source: String, body: String): List<ProviderMo
             if(age!=null && age>=18)return@mapNotNull null
             val year=Regex("""Год выпуска\s*:\s*(\d{4})""",RegexOption.IGNORE_CASE).find(text)?.groupValues?.get(1).orEmpty()
             val genre=Regex("""Жанр\s*:\s*(.+?)(?=Возрастн|Год выпуска|$)""",RegexOption.IGNORE_CASE).find(text)?.groupValues?.get(1).orEmpty().trim().take(250)
-            ProviderMovie(title,card.valueOf("tr"),year,genre)
+            ProviderMovie(title,card.valueOf("tr"),year,genre,image=card.posterArtwork())
         }
         "dokonline" -> Jsoup.parse(body).select("#movie_view li").take(1000).map { card ->
-            ProviderMovie(card.valueOf("h5"),joinFacts(card.valueOf("span[title=Длительность]"),card.valueOf(".icn-date")),genre=card.valueOf(".icn-cat"),quality=card.valueOf(".is_hd"))
+            ProviderMovie(card.valueOf("h5"),joinFacts(card.valueOf("span[title=Длительность]"),card.valueOf(".icn-date")),genre=card.valueOf(".icn-cat"),quality=card.valueOf(".is_hd"),image=card.posterArtwork())
         }
         "multlove" -> Jsoup.parse(body).select("tr:has(h2)").take(1000).map { card ->
-            ProviderMovie(card.valueOf("h2"),joinFacts(card.valueOf("font#dateCalendar"),card.valueOf("td[valign=top]")),genre="Мультсериалы")
+            ProviderMovie(card.valueOf("h2"),joinFacts(card.valueOf("font#dateCalendar"),card.valueOf("td[valign=top]")),genre="Мультсериалы",image=card.posterArtwork())
         }
         "joyfilm" -> Jsoup.parse(body).select(".catalog-main-item,.catalog-full-item").take(1000).map { card ->
-            ProviderMovie(card.valueOf("h2"),joinFacts(card.valueOf(".film-item-type"),card.valueOf(".film-item-episode")),genre=card.valueOf(".film-item-genres"),rating=card.valueOf("[title=Рейтинг Кинопоиска]").ifBlank{card.valueOf("[title=Рейтинг IMDB]")})
+            ProviderMovie(card.valueOf("h2"),joinFacts(card.valueOf(".film-item-type"),card.valueOf(".film-item-episode")),genre=card.valueOf(".film-item-genres"),rating=card.valueOf("[title=Рейтинг Кинопоиска]").ifBlank{card.valueOf("[title=Рейтинг IMDB]")},image=card.posterArtwork())
         }
         "hdvb" -> {
             val a=JSONArray(body.trim())
             (0 until minOf(a.length(),1000)).mapNotNull { i ->
                 val o=a.optJSONObject(i) ?: return@mapNotNull null
                 if(o.optBoolean("adult") || o.optInt("age",0)>=18)return@mapNotNull null
-                ProviderMovie(o.textOf("title_ru").ifBlank{o.textOf("title_en")},o.textOf("title_en"),o.textOf("year"),labels(o,"genres"),o.textOf("quality"))
+                ProviderMovie(o.textOf("title_ru").ifBlank{o.textOf("title_en")},o.textOf("title_en"),o.textOf("year"),labels(o,"genres"),o.textOf("quality"),image=safeMetadataImage(o.textOf("poster")))
             }
         }
         in tvRoots.keys -> {
@@ -133,7 +133,7 @@ internal fun parseArchiveMetadata(source: String, body: String): List<ProviderMo
                 val o=channels.optJSONObject(id) ?: return@mapNotNull null
                 val cat=labels(o,"cat")
                 if(explicitlyAdult(cat) || o.optBoolean("adult"))return@mapNotNull null
-                ProviderMovie(o.textOf("title"),o.textOf("alt_name"),genre=cat.ifBlank{"Телеканалы"})
+                ProviderMovie(o.textOf("title"),o.textOf("alt_name"),genre=cat.ifBlank{"Телеканалы"},image=safeMetadataImage(o.textOf("image_url")))
             }.toList()
         }
         else -> emptyList()

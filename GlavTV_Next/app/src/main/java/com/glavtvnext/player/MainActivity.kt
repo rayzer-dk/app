@@ -599,8 +599,7 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
     Card(onClick=play,modifier=Modifier.fillMaxWidth().onFocusChanged{focused=it.isFocused}.border(if(focused)2.dp else 0.dp,if(focused)MaterialTheme.colorScheme.primary else Color.Transparent,RoundedCornerShape(8.dp)),shape=RoundedCornerShape(8.dp)){
         Row(Modifier.fillMaxWidth().heightIn(min=56.dp).padding(horizontal=8.dp,vertical=4.dp),verticalAlignment=Alignment.CenterVertically){
             Box(Modifier.size(44.dp),contentAlignment=Alignment.Center){
-                Icon(painterResource(R.drawable.p_quality),contentDescription=null,modifier=Modifier.size(25.dp),tint=MaterialTheme.colorScheme.onSurfaceVariant)
-                if(videoArtwork(v).isNotBlank()) AsyncImage(model=videoArtwork(v),contentDescription=null,modifier=Modifier.fillMaxSize(),contentScale=ContentScale.Fit)
+                MediaArtwork(videoArtwork(v),v.title,Modifier.fillMaxSize(),true)
             }
             Text(v.title,Modifier.weight(1f).padding(horizontal=8.dp),style=MaterialTheme.typography.bodyLarge,maxLines=2,overflow=TextOverflow.Ellipsis)
             IconButton(onClick=toggle){Icon(painterResource(R.drawable.n_favorite),contentDescription=if(favorite)"Удалить из избранного" else "Добавить в избранное",tint=if(favorite)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)}

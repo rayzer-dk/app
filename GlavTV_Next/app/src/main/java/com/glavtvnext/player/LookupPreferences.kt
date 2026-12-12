@@ -97,13 +97,13 @@ internal fun decodeLookupFavorites(source: String, json: String): List<LookupIte
         val url = item.optString("url")
         val title = item.optString("title").take(250)
         if (!validLookupBookmark(source, url) || title.isBlank()) return@mapNotNull null
-        LookupItem(title, url, "", item.optString("description").take(3000))
+        LookupItem(title, url, safeMetadataImage(item.optString("image")), item.optString("description").take(3000))
     }.distinctBy { it.url }
 }.getOrDefault(emptyList())
 
 internal fun encodeLookupFavorites(source: String, items: List<LookupItem>): String = JSONArray().apply {
     items.filter { validLookupBookmark(source, it.url) }.distinctBy { it.url }.take(300).forEach {
-        put(JSONObject().put("title", it.title.take(250)).put("url", it.url).put("description", it.description.take(3000)))
+        put(JSONObject().put("title", it.title.take(250)).put("url", it.url).put("image",safeMetadataImage(it.image)).put("description", it.description.take(3000)))
     }
 }.toString()
 

@@ -113,7 +113,7 @@ internal fun NativeLookupScreen(source: SourceDescriptor, onPlay: (Video) -> Uni
         LazyColumn(Modifier.weight(1f)) {
             items((if (onlyFavorites) favorites else rows).filter { source.id != "vkt" || it.title.contains(query.trim(), true) || it.description.contains(query.trim(), true) }, key = { it.url }) { row ->
                 Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (row.image.isNotBlank()) AsyncImage(row.image, null, modifier = Modifier.size(65.dp))
+                    MediaArtwork(row.image,row.title,Modifier.width(90.dp).height(66.dp),false)
                     Column(Modifier.weight(1f).padding(start = 8.dp)) {
                         Text(row.title, style = MaterialTheme.typography.titleMedium)
                         if (row.description.isNotBlank()) Text(row.description, style = MaterialTheme.typography.bodySmall, maxLines = 4)
