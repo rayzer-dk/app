@@ -1,5 +1,12 @@
 plugins { id("com.android.application"); id("org.jetbrains.kotlin.android"); id("org.jetbrains.kotlin.plugin.compose") }
+val privatePhpJni = providers.gradleProperty("privatePhpJni").orNull
 android {
+    if (privatePhpJni != null) {
+        val staged = file(privatePhpJni)
+        require(staged.isDirectory) { "Run legacy-runtime/stage-native-probe.py first" }
+        sourceSets.getByName("debug").jniLibs.srcDir(staged)
+        packaging.jniLibs.useLegacyPackaging = true
+    }
     namespace = "com.glavtvnext.player"
     compileSdk = providers.gradleProperty("androidCompileSdk").orNull?.toInt() ?: 36
     defaultConfig { applicationId = "com.glavtvnext.player"; minSdk = 26; targetSdk = providers.gradleProperty("androidTargetSdk").orNull?.toInt() ?: 36; versionCode = 31; versionName = "0.3.8"; testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner" }
