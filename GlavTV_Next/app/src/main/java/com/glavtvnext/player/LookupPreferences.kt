@@ -13,9 +13,10 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URI
 
-internal val credentialSources = setOf("themoviedb", "kpapiunofficial")
+internal val credentialSources = setOf("themoviedb", "kpapiunofficial", "vkt")
 internal fun validLookupCredential(source: String, value: String): Boolean = when (source) {
     "themoviedb" -> value.length in 20..4096 && value.matches(Regex("[A-Za-z0-9._~-]+"))
+    "vkt" -> value.length in 20..4096 && value.matches(Regex("[A-Za-z0-9._~-]+"))
     "kpapiunofficial" -> value.length in 12..256 && value.matches(Regex("[A-Za-z0-9_-]+"))
     else -> false
 }
@@ -81,6 +82,7 @@ internal fun validLookupBookmark(source: String, url: String): Boolean = runCatc
             Regex("id=[0-9]{1,9}").matches(u.rawQuery.orEmpty())
         "themoviedb" -> host == "www.themoviedb.org" && Regex("/movie/[0-9]{1,12}").matches(path) && u.rawQuery == null
         "kinopoisk", "kpapiunofficial" -> host == "www.kinopoisk.ru" && Regex("/film/[0-9]{1,9}/").matches(path) && u.rawQuery == null
+        "vkt" -> host == "vkvideo.ru" && Regex("/video-?[0-9]+_[0-9]+").matches(path) && u.rawQuery == null
         "rutube" -> host == "rutube.ru" && Regex("/video/[a-fA-F0-9]{32}/").matches(path) && u.rawQuery == null
         else -> false
     }

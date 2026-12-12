@@ -48,7 +48,7 @@ val originalSources = listOf(
     SourceDescriptor("tvclub", "TVclub.us", "В оригинальном приложении требуется авторизация"),
     SourceDescriptor("videocdn", "VideoCDN", "Описание найдено; каталог и видео не проверены"),
     SourceDescriptor("vikstv", "Viks.tv", "Экран в старом GlavTV открылся; каталог и видео не подтверждены"),
-    SourceDescriptor("vkt", "VK.com", "Экран в старом GlavTV открылся; каталог и видео не подтверждены"),
+    SourceDescriptor("vkt", "VK.com", "Kotlin: личная видеотека VK через официальный API, собственный токен"),
     SourceDescriptor("voenhronika", "VoenHronika", "Экран в старом GlavTV открылся; каталог и видео не подтверждены"),
     SourceDescriptor("worldart", "WorldArt", "Kotlin: метаданные по ID; сеть проверяется"),
     SourceDescriptor("yohoho", "Yohoho", "Описание найдено; каталог и видео не проверены"),
@@ -83,7 +83,7 @@ val additionalSources = listOf(
     SourceDescriptor("svoyaigra","Своя игра","Адаптер официального каталога НТВ; воспроизведение проверяется")
 )
 fun visibleSources(showRestricted: Boolean): List<SourceDescriptor> = (originalSources+additionalSources).distinctBy{it.id}.filter { showRestricted || !it.ageRestricted }
-fun canAttachCatalog(source: SourceDescriptor): Boolean = !source.ageRestricted && source.id !in setOf("epg","fav","globalsearch","playlists","enigma2","akado","radiopotok","themoviedb","kpapiunofficial")
+fun canAttachCatalog(source: SourceDescriptor): Boolean = !source.ageRestricted && source.id !in setOf("epg","fav","globalsearch","playlists","vkt","enigma2","akado","radiopotok","themoviedb","kpapiunofficial")
 
 // The original registry is authoritative even when an imported row omits its age flag.
 private val restrictedSourceIds by lazy {

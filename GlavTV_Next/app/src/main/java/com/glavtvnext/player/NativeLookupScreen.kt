@@ -45,7 +45,7 @@ internal fun NativeLookupScreen(source: SourceDescriptor, onClose: () -> Unit) {
     var submitted by remember { mutableStateOf("") }
     fun search(append: Boolean) {
         if (busy) return
-        val term = if (append) submitted else query.trim()
+        val term = if (source.id == "vkt") "library" else if (append) submitted else query.trim()
         if (term.isEmpty()) return
         val requested = if (append) page + 1 else 1
         busy = true
@@ -72,7 +72,7 @@ internal fun NativeLookupScreen(source: SourceDescriptor, onClose: () -> Unit) {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                message = catalogError(e)
+                message = if (source.id == "vkt" && e.message.orEmpty().matches(Regex("VK API -?[0-9]+"))) e.message.orEmpty() else catalogError(e)
                 if (source.id in credentialSources && message in setOf("HTTP 401","HTTP 403")) message += " — проверьте API-ключ"
             } finally { busy = false }
         }
@@ -83,9 +83,9 @@ internal fun NativeLookupScreen(source: SourceDescriptor, onClose: () -> Unit) {
             TextButton(onClick = onClose) { Text("Назад") }
             Text(source.title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
         }
-        Text(if (source.id == "rutube") "Поиск видео; просмотр на сайте поставщика." else "Поиск метаданных; фильмы не воспроизводятся этим модулем.", style = MaterialTheme.typography.bodySmall)
+        Text(if (source.id == "vkt") "Мои видео VK через официальный API. Просмотр в VK; закрытые записи не импортируются." else if (source.id == "rutube") "Поиск видео; просмотр на сайте поставщика." else "Поиск метаданных; фильмы не воспроизводятся этим модулем.", style = MaterialTheme.typography.bodySmall)
         if (source.id in credentialSources) {
-            OutlinedTextField(token, { token = it.trim(); next = false }, Modifier.fillMaxWidth(), label = { Text(if (source.id == "themoviedb") "Свой TMDB API Read Access Token" else "Свой API-ключ Kinopoisk Unofficial") }, visualTransformation = PasswordVisualTransformation(), singleLine = true, enabled = !busy)
+            OutlinedTextField(token, { token = it.trim(); next = false }, Modifier.fillMaxWidth(), label = { Text(when(source.id) { "themoviedb" -> "Свой TMDB API Read Access Token"; "vkt" -> "Свой пользовательский VK access token"; else -> "Свой API-ключ Kinopoisk Unofficial" }) }, visualTransformation = PasswordVisualTransformation(), singleLine = true, enabled = !busy)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(checked = rememberToken, onCheckedChange = { rememberToken = it }, enabled = !busy)
                 Text("Сохранить после успешного запроса", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
@@ -104,13 +104,13 @@ internal fun NativeLookupScreen(source: SourceDescriptor, onClose: () -> Unit) {
             if (source.id == "themoviedb") Text("This product uses the TMDB API but is not endorsed or certified by TMDB.", style = MaterialTheme.typography.bodySmall)
         }
         if (source.id == "worldart") FilterChip(selected = animation, onClick = { animation = !animation }, enabled = !busy, label = { Text("Анимация") })
-        OutlinedTextField(query, { query = it; next = false }, Modifier.fillMaxWidth(), label = { Text(when(source.id) { "imdb" -> "IMDb ID (tt...)"; "worldart", "kinopoisk" -> "Числовой ID"; else -> "Название" }) }, singleLine = true, enabled = !busy)
-        Button(onClick = { search(false) }, enabled = !busy && query.isNotBlank() && (source.id !in credentialSources || validLookupCredential(source.id, token))) { Text("Найти") }
+        OutlinedTextField(query, { query = it; if (source.id != "vkt") next = false }, Modifier.fillMaxWidth(), label = { Text(when(source.id) { "vkt" -> "Фильтр загруженных видео"; "imdb" -> "IMDb ID (tt...)"; "worldart", "kinopoisk" -> "Числовой ID"; else -> "Название" }) }, singleLine = true, enabled = !busy)
+        Button(onClick = { search(false) }, enabled = !busy && (source.id == "vkt" || query.isNotBlank()) && (source.id !in credentialSources || validLookupCredential(source.id, token))) { Text(if (source.id == "vkt") "Загрузить мои видео" else "Найти") }
         FilterChip(selected = onlyFavorites, onClick = { onlyFavorites = !onlyFavorites }, label = { Text("Избранное (" + favorites.size + ")") })
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (message.isNotBlank()) Text(message)
         LazyColumn(Modifier.weight(1f)) {
-            items(if (onlyFavorites) favorites else rows, key = { it.url }) { row ->
+            items((if (onlyFavorites) favorites else rows).filter { source.id != "vkt" || it.title.contains(query.trim(), true) || it.description.contains(query.trim(), true) }, key = { it.url }) { row ->
                 Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (row.image.isNotBlank()) AsyncImage(row.image, null, modifier = Modifier.size(65.dp))
                     Column(Modifier.weight(1f).padding(start = 8.dp)) {

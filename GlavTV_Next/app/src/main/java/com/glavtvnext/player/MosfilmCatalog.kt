@@ -31,12 +31,13 @@ fun parseMosfilmCatalog(html:String,base:String=MOSFILM_URL):List<Video>{
         val title=heading.ifBlank{if(year!=null)text.substring(0,year.range.first).trim() else text}.ifBlank{a.attr("title")}.ifBlank{a.selectFirst("img[alt]")?.attr("alt").orEmpty()}.take(180)
         if(title.length<2)continue
         val details=year?.let{text.substring(it.range.first).take(200)}.orEmpty()
+        val genre=year?.let { text.substring(it.range.last+1).trim().take(100) }.orEmpty().ifBlank { "Фильмотека" }
         val image=a.select("img,[data-src],[data-original],[style]").firstNotNullOfOrNull{el->
             listOf("data-src","data-original","src").firstNotNullOfOrNull{attr->officialMosfilmUrl(el.attr(attr),base)}
                 ?:Regex("""url\(\s*['"]?([^'")]+)""",RegexOption.IGNORE_CASE).find(el.attr("style"))?.groupValues?.get(1)?.let{officialMosfilmUrl(it,base)}
         }.orEmpty()
         val old=rows[canonical]
-        if(old==null||old.image.isBlank()&&image.isNotBlank())rows[canonical]=Video(videoId(canonical),title,canonical,image,"Фильмотека",details,MOSFILM_PAGE)
+        if(old==null||old.image.isBlank()&&image.isNotBlank())rows[canonical]=Video(videoId(canonical),title,canonical,image,genre,details,MOSFILM_PAGE)
         if(rows.size>=200)break
     }
     require(rows.isNotEmpty()){"Мосфильм: каталог пуст"}
