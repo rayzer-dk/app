@@ -23,6 +23,13 @@ export AR="$tc/bin/llvm-ar" RANLIB="$tc/bin/llvm-ranlib" STRIP="$tc/bin/llvm-str
 export CFLAGS="-O2 -fPIC" CXXFLAGS="-O2 -fPIC" LDFLAGS="-Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384"
 export PKG_CONFIG_LIBDIR="$tc/sysroot/usr/lib/$triplet/26/pkgconfig"
 export PKG_CONFIG_PATH=""
+# Android provides libz in the NDK sysroot but does not ship zlib.pc.
+# Explicitly use target headers and the target linker, never host zlib.
+export ZLIB_CFLAGS="-I$tc/sysroot/usr/include"
+export ZLIB_LIBS="-lz"
+printf '#include <zlib.h>\nint main(void) { return zlibVersion() == 0; }\n' > "$work/zlib-probe.c"
+"$CC" $ZLIB_CFLAGS "$work/zlib-probe.c" $ZLIB_LIBS -o "$work/zlib-probe"
+
 # Initial offline ABI probe, not a complete provider runtime.
 ./configure --build="$(gcc -dumpmachine)" --host="$triplet" \
   --enable-embed=shared --enable-cli --disable-cgi --disable-phpdbg \
