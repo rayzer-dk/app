@@ -59,6 +59,20 @@ internal fun ProviderMetadataScreen(source: SourceDescriptor, onClose: () -> Uni
             finally{busy=false}
         }
     }
+    fun loadBundled() {
+        if(busy || source.id !in bundledDirectorySources)return
+        busy=true
+        scope.launch {
+            try {
+                rows=loadBundledChannels(context,source.id)
+                year="";genre="";quality="";online=false;hasNext=false
+                message="Архивный справочник: "+rows.size+" записей; доступность каналов не проверена"
+            }catch(e:CancellationException){throw e}
+            catch(e:Exception){message="Не удалось загрузить локальный справочник"}
+            finally{busy=false}
+        }
+    }
+    LaunchedEffect(source.id) { if(source.id in bundledDirectorySources)loadBundled() }
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null && !busy) {
             busy = true
@@ -89,6 +103,7 @@ internal fun ProviderMetadataScreen(source: SourceDescriptor, onClose: () -> Uni
             Text(source.title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
         }
         Text(if(source.id in publicArchiveSources) "Справочный каталог мультфильмов. Только метаданные, без видеопотоков." else "Импорт справочных метаданных из разрешённого HTML/JSON-каталога. Воспроизведение не подключено.", style = MaterialTheme.typography.bodySmall)
+        if(source.id in bundledDirectorySources) OutlinedButton(onClick={loadBundled()},enabled=!busy){Text("Архивный справочник")}
         if(source.id in publicArchiveSources) Button(onClick={loadOnline(false)},enabled=!busy){Text("Загрузить каталог") }
         OutlinedButton(onClick = { importLauncher.launch(arrayOf("text/html", "application/json", "text/plain", "application/octet-stream")) }, enabled = !busy) { Text("Импорт каталога") }
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())

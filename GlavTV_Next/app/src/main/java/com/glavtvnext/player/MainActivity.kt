@@ -436,7 +436,7 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
                                                 if(source.id=="enigma2") TextButton(onClick={receiverOpen=true},enabled=!busy&&!refreshing){Text("Настроить")}
                                                 if(source.id=="akado" && connections.isEmpty()) TextButton(onClick={val next=feeds+akadoFeed;feeds=next;store.feeds(next);refresh(next)},enabled=!busy&&!refreshing&&pagingGroup==null){Text("Подключить")}
                                                 if(source.id in lookupSources) TextButton(onClick={lookupSource=source},enabled=!busy&&!refreshing){Text("Поиск")}
-                                                if(source.id in metadataSources) TextButton(onClick={metadataSource=source},enabled=!busy&&!refreshing){Text(if(source.id in publicArchiveSources)"Каталог" else "Метаданные")}
+                                                if(source.id in metadataSources) TextButton(onClick={metadataSource=source},enabled=!busy&&!refreshing){Text(if(source.id in publicArchiveSources || source.id in bundledDirectorySources)"Каталог" else "Метаданные")}
                                                 val channel=officialChannels.firstOrNull{it.sourceId==source.id}
                                                 if(channel!=null && source.id!="youtube") IconButton(onClick={try{context.startActivity(Intent(Intent.ACTION_VIEW,android.net.Uri.parse("https://www.youtube.com/channel/"+channel.channelId)))}catch(_:android.content.ActivityNotFoundException){notice="Нет приложения для просмотра YouTube"}}){Icon(painterResource(R.drawable.p_play),contentDescription="Официальный канал "+channel.title)}
                                             }}
