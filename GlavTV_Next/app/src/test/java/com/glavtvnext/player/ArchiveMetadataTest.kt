@@ -58,6 +58,6 @@ class ArchiveMetadataTest {
         assertEquals(metadataMovieId(item),metadataMovieId(item.copy(description="Updated")))
         assertNotEquals(metadataMovieId(item),metadataMovieId(item.copy(year="2021")))
         assertEquals(12,archiveMetadataSources.size)
-        assertEquals(24,metadataSources.size)
+        assertEquals(31,metadataSources.size)
     }
 }

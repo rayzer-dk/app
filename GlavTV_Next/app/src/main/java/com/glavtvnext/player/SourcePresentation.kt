@@ -16,6 +16,8 @@ internal fun sourceTileStatus(group: CatalogGroup): String {
     val status = when {
         group.id.removePrefix("source:") in externalVideoSources -> "Открыть каталог"
         group.count > 0 -> group.count.toString()
+        !group.connected && group.id.removePrefix("source:") in bundledDirectorySources -> "Справочник"
+        !group.connected && group.id.removePrefix("source:") in metadataSources -> "Импорт каталога"
         group.connected -> "Нет записей"
         else -> "Не подключён"
     }

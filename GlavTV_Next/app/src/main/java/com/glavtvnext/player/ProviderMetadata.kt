@@ -12,7 +12,7 @@ internal data class ProviderMovie(
     val country: String = "", val serialInfo: String = "", val kind: String = "",
     val imdbRating: String = "", val kpRating: String = ""
 )
-internal val metadataSources = setOf("hdrezka", "filmix", "filmix2", "zona") + archiveMetadataSources + originalFilmMetadataSources
+internal val metadataSources = setOf("hdrezka", "filmix", "filmix2", "zona") + archiveMetadataSources + originalFilmMetadataSources + remainingMetadataSources
 private fun Element.value(selector: String) = selectFirst(selector)?.text().orEmpty().trim().take(500)
 private fun JSONObject.field(key: String) = opt(key)?.takeUnless { it == JSONObject.NULL }?.toString()?.trim().orEmpty().take(500)
 private fun JSONObject.labels(key: String): String {
@@ -29,6 +29,7 @@ private fun combined(vararg values: String) = values.filter { it.isNotBlank() }.
 
 internal fun parseProviderMetadata(source: String, body: String): List<ProviderMovie> {
     require(source in metadataSources && body.length <= CatalogTransport.MAX_BYTES)
+    if (source in remainingMetadataSources) return parseRemainingMetadata(source,body)
     if (source in originalFilmMetadataSources) return parseOriginalFilmMetadata(source,body)
     if (source in archiveMetadataSources) return parseArchiveMetadata(source, body)
     val rows = when (source) {
