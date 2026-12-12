@@ -29,6 +29,7 @@ public sealed class Library
     public int LoudnessRevision {get;set;}
     public bool MainSpectrum {get;set;}=true;
     public bool MiniSpectrum {get;set;}=true;
+    public bool AlwaysShowTrackPreview {get;set;}
     public bool Light {get;set;}
     public bool SystemTheme {get;set;}=true;
     public bool CompactRows {get;set;}=true;
