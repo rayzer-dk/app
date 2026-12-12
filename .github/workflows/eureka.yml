@@ -231,6 +231,9 @@ jobs:
           cat eureka/3.2.2/source/part-*.bin > "$RUNNER_TEMP/eureka-source-322.zip"
           echo '56234f6bd7b7e1b4e92e7165152624ca2428011a97e094f2ab394f713b12a375  '"$RUNNER_TEMP/eureka-source-322.zip" | sha256sum -c -
           unzip -oq "$RUNNER_TEMP/eureka-source-322.zip" -d "$RUNNER_TEMP/eureka-vite"
+          cat eureka/3.2.3/source/part-*.bin > "$RUNNER_TEMP/eureka-source-323.zip"
+          echo 'db4aba46ea25b63d0f450199daec5819d3a3da25410e7917455a639b01a24899  '"$RUNNER_TEMP/eureka-source-323.zip" | sha256sum -c -
+          unzip -oq "$RUNNER_TEMP/eureka-source-323.zip" -d "$RUNNER_TEMP/eureka-vite"
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
@@ -256,14 +259,14 @@ jobs:
           python tests/encyclopedia_guides.py
           python tests/phenomenon_models.py
           python tests/visual_catalog.py
-          EUREKA_CONTENT_REPORT="$RUNNER_TEMP/Eureka_Content_Audit_v3.2.2.txt" python tests/content_quality.py
+          EUREKA_CONTENT_REPORT="$RUNNER_TEMP/Eureka_Content_Audit_v3.2.3.txt" python tests/content_quality.py
       - name: Package current server release
         run: |
           cd "$RUNNER_TEMP/eureka-vite"
           version=$(node -p "require('./package.json').version")
           mkdir -p "$RUNNER_TEMP/eureka-release"
           cp README.txt dist/README.txt
-          cp "$RUNNER_TEMP/Eureka_Content_Audit_v3.2.2.txt" dist/
+          cp "$RUNNER_TEMP/Eureka_Content_Audit_v3.2.3.txt" dist/
           (cd dist && zip -qr "$RUNNER_TEMP/eureka-release/Eureka_Server_v$version.zip" .)
           unzip -tq "$RUNNER_TEMP/eureka-release/Eureka_Server_v$version.zip"
       - uses: actions/upload-artifact@v4
