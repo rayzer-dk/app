@@ -29,8 +29,61 @@ internal object EmbeddedPhpProbe {
         """.trimIndent())
         File(scripts,"probe.php").writeText("""
             <?php
-            $page=(int)($_GET['page'] ?? 0);
+            ${'=(int)(${'['page'] ?? 0);
             echo '<channel><title>PHP ABI probe</title><pager><current>'.$page.'</current><pages>3</pages></pager><items><item><title>'.htmlspecialchars(PHP_VERSION,ENT_XML1,'UTF-8').'</title></item></items></channel>';
+        """.trimIndent())
+        val output=PhpEngine(context.applicationContext).runScript("probe.php","page="+page,scripts.absolutePath+"/",ini.absolutePath+"/",tmp.absolutePath)
+        check(!output.isNullOrBlank() && output.length<=65536){"Invalid PHP probe output"}
+        return output
+    }
+}
+}page=(int)($_GET['page'] ?? 0);
+            echo '<channel><title>PHP ABI probe</title><pager><current>'.${'.'</current><pages>3</pages></pager><items><item><title>'.htmlspecialchars(PHP_VERSION,ENT_XML1,'UTF-8').'</title></item></items></channel>';
+        """.trimIndent())
+        val output=PhpEngine(context.applicationContext).runScript("probe.php","page="+page,scripts.absolutePath+"/",ini.absolutePath+"/",tmp.absolutePath)
+        check(!output.isNullOrBlank() && output.length<=65536){"Invalid PHP probe output"}
+        return output
+    }
+}
+}page.'</current><pages>3</pages></pager><items><item><title>'.htmlspecialchars(PHP_VERSION,ENT_XML1,'UTF-8').'</title></item></items></channel>';
+        """.trimIndent())
+        val output=PhpEngine(context.applicationContext).runScript("probe.php","page="+page,scripts.absolutePath+"/",ini.absolutePath+"/",tmp.absolutePath)
+        check(!output.isNullOrBlank() && output.length<=65536){"Invalid PHP probe output"}
+        return output
+    }
+}
+}_GET['page'] ?? 0);
+            echo '<channel><title>PHP ABI probe</title><pager><current>'.$page.'</current><pages>3</pages></pager><items><item><title>'.htmlspecialchars(PHP_VERSION,ENT_XML1,'UTF-8').'</title></item></items></channel>';
+        """.trimIndent())
+        val output=PhpEngine(context.applicationContext).runScript("probe.php","page="+page,scripts.absolutePath+"/",ini.absolutePath+"/",tmp.absolutePath)
+        check(!output.isNullOrBlank() && output.length<=65536){"Invalid PHP probe output"}
+        return output
+    }
+}
+}page=(int)(${'['page'] ?? 0);
+            echo '<channel><title>PHP ABI probe</title><pager><current>'.${'.'</current><pages>3</pages></pager><items><item><title>'.htmlspecialchars(PHP_VERSION,ENT_XML1,'UTF-8').'</title></item></items></channel>';
+        """.trimIndent())
+        val output=PhpEngine(context.applicationContext).runScript("probe.php","page="+page,scripts.absolutePath+"/",ini.absolutePath+"/",tmp.absolutePath)
+        check(!output.isNullOrBlank() && output.length<=65536){"Invalid PHP probe output"}
+        return output
+    }
+}
+}page.'</current><pages>3</pages></pager><items><item><title>'.htmlspecialchars(PHP_VERSION,ENT_XML1,'UTF-8').'</title></item></items></channel>';
+        """.trimIndent())
+        val output=PhpEngine(context.applicationContext).runScript("probe.php","page="+page,scripts.absolutePath+"/",ini.absolutePath+"/",tmp.absolutePath)
+        check(!output.isNullOrBlank() && output.length<=65536){"Invalid PHP probe output"}
+        return output
+    }
+}
+}_GET['page'] ?? 0);
+            echo '<channel><title>PHP ABI probe</title><pager><current>'.${'.'</current><pages>3</pages></pager><items><item><title>'.htmlspecialchars(PHP_VERSION,ENT_XML1,'UTF-8').'</title></item></items></channel>';
+        """.trimIndent())
+        val output=PhpEngine(context.applicationContext).runScript("probe.php","page="+page,scripts.absolutePath+"/",ini.absolutePath+"/",tmp.absolutePath)
+        check(!output.isNullOrBlank() && output.length<=65536){"Invalid PHP probe output"}
+        return output
+    }
+}
+}page.'</current><pages>3</pages></pager><items><item><title>'.htmlspecialchars(PHP_VERSION,ENT_XML1,'UTF-8').'</title></item></items></channel>';
         """.trimIndent())
         val output=PhpEngine(context.applicationContext).runScript("probe.php","page="+page,scripts.absolutePath+"/",ini.absolutePath+"/",tmp.absolutePath)
         check(!output.isNullOrBlank() && output.length<=65536){"Invalid PHP probe output"}
