@@ -24,7 +24,7 @@ internal fun ProviderMetadataScreen(source: SourceDescriptor, onClose: () -> Uni
     var query by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
-    val import = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null && !busy) {
             busy = true
             scope.launch {
@@ -54,7 +54,7 @@ internal fun ProviderMetadataScreen(source: SourceDescriptor, onClose: () -> Uni
             Text(source.title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
         }
         Text("Импорт метаданных из собственного разрешённого HTML/JSON-каталога. Сетевой адаптер и воспроизведение не подключены.", style = MaterialTheme.typography.bodySmall)
-        OutlinedButton(onClick = { import.launch(arrayOf("text/html", "application/json", "text/plain", "application/octet-stream")) }, enabled = !busy) { Text("Импорт каталога") }
+        OutlinedButton(onClick = { importLauncher.launch(arrayOf("text/html", "application/json", "text/plain", "application/octet-stream")) }, enabled = !busy) { Text("Импорт каталога") }
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (message.isNotBlank()) Text(message)
         OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), label = { Text("Поиск") }, singleLine = true)

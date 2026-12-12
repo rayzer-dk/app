@@ -30,9 +30,10 @@ internal fun parseProviderMetadata(source: String, body: String): List<ProviderM
     val rows = when (source) {
         "hdrezka" -> Jsoup.parse(body).select(".b-content__inline_item").take(1000).map { card ->
             val link = card.selectFirst(".b-content__inline_item-link")
-            val details = link?.value("div").orEmpty().split(",").map { it.trim() }
+            val detailText = link?.children()?.firstOrNull { it.tagName() == "div" }?.text().orEmpty().take(500)
+            val details = detailText.split(",").map { it.trim() }
             ProviderMovie(link?.value("a").orEmpty(),
-                combined(card.value("i.entity"), link?.value("div").orEmpty()),
+                combined(card.value("i.entity"), detailText),
                 details.getOrElse(0) { "" }, details.getOrElse(2) { "" },
                 rating = card.value("span.info"))
         }
