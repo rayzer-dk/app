@@ -1,0 +1,88 @@
+package com.glavtvnext.player
+
+import java.net.URI
+import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.jsoup.Jsoup
+
+const val RADIOPOTOK_CATALOG = "RadioPotok Catalog"
+const val RADIOPOTOK_PAGE = "application/vnd.glavtv.radiopotok-page"
+const val RADIOPOTOK_URL = "https://radiopotok.ru/radiostations/page-1/"
+val radioPotokFeed = Feed("RadioPotok.ru", RADIOPOTOK_URL, RADIOPOTOK_CATALOG, "radiopotok")
+private val root = "https://radiopotok.ru/"
+private fun radioHost(uri: URI): Boolean =
+    httpsUrl(uri.toString()) && uri.port == -1 && uri.host.lowercase(Locale.ROOT) in setOf("radiopotok.ru", "www.radiopotok.ru")
+private fun radioUrl(raw: String, base: String): String? = runCatching {
+    require(raw.isNotBlank())
+    val uri = URI(base).resolve(raw.trim())
+    uri.toString().takeIf { radioHost(uri) && uri.fragment == null }
+}.getOrNull()
+
+fun radioPotokStationUrl(url: String): Boolean = runCatching {
+    val uri = URI(url)
+    radioHost(uri) && uri.rawQuery == null && uri.fragment == null &&
+        uri.path.startsWith("/") && uri.path.trim('/').isNotBlank() &&
+        !uri.path.startsWith("/radiostations") && !uri.path.startsWith("/radio/region") &&
+        !uri.path.substringAfterLast('/').contains(".")
+}.getOrDefault(false)
+
+fun radioPotokPageUrl(page: Int): String {
+    require(page in 1..1000)
+    return root + "radiostations/page-" + page + "/"
+}
+
+fun parseRadioPotokCatalog(html: String, page: Int = 1): List<Video> {
+    require(html.length <= CatalogTransport.MAX_BYTES)
+    val base = radioPotokPageUrl(page)
+    val rows = linkedMapOf<String, Video>()
+    for (card in Jsoup.parse(html, base).select(".radio-collection .radio-list-item")) {
+        val link = card.selectFirst("a[href]") ?: continue
+        val raw = radioUrl(link.attr("href"), base) ?: continue
+        if (!radioPotokStationUrl(raw)) continue
+        val url = root.trimEnd('/') + URI(raw).path
+        val img = card.selectFirst("img")
+        val title = img?.attr("alt").orEmpty().ifBlank { link.text() }.trim().take(250)
+        if (title.isBlank()) continue
+        val image = img?.let { el ->
+            listOf("data-src", "data-original", "src").firstNotNullOfOrNull { radioUrl(el.attr(it), base) }
+        }.orEmpty()
+        val description = card.selectFirst("p.hidden-xs")?.text().orEmpty().take(3000)
+        rows[url] = Video(videoId(url), title, url, image, "Радио", description, RADIOPOTOK_PAGE)
+        if (rows.size >= 100) break
+    }
+    require(rows.isNotEmpty()) { "RadioPotok: каталог пуст" }
+    return rows.values.toList()
+}
+
+/** Only publicly declared native HTML audio sources; no execution of provider scripts. */
+fun radioPotokMedia(html: String, stationUrl: String): Pair<String, String>? {
+    require(html.length <= CatalogTransport.MAX_BYTES && radioPotokStationUrl(stationUrl))
+    for (audio in Jsoup.parse(html, stationUrl).select("audio[src], audio source[src]")) {
+        val raw = audio.attr("src").trim()
+        if (raw.isBlank()) continue
+        val url = runCatching { URI(stationUrl).resolve(raw).toString() }.getOrNull() ?: continue
+        if (!httpsUrl(url)) continue
+        val mime = audio.attr("type").substringBefore(';').trim().lowercase(Locale.ROOT)
+        val path = URI(url).path.lowercase(Locale.ROOT)
+        val type = when {
+            mime in setOf("application/x-mpegurl", "application/vnd.apple.mpegurl") || path.endsWith(".m3u8") -> "application/x-mpegURL"
+            mime in setOf("audio/mpeg", "audio/mp3") || path.endsWith(".mp3") -> "audio/mpeg"
+            mime in setOf("audio/aac", "audio/aacp") || path.endsWith(".aac") -> "audio/aac"
+            mime == "audio/ogg" || path.endsWith(".ogg") -> "audio/ogg"
+            else -> continue
+        }
+        return url to type
+    }
+    return null
+}
+
+suspend fun loadRadioPotok(page: Int = 1): List<Video> = withContext(Dispatchers.IO) {
+    parseRadioPotokCatalog(CatalogTransport.get(radioPotokPageUrl(page), ::radioHost), page)
+}
+suspend fun resolveRadioPotok(video: Video): Video? = withContext(Dispatchers.IO) {
+    require(video.mime == RADIOPOTOK_PAGE && radioPotokStationUrl(video.url))
+    radioPotokMedia(CatalogTransport.get(video.url, ::radioHost), video.url)?.let {
+        video.copy(url = it.first, mime = it.second)
+    }
+}

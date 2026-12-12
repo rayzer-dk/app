@@ -40,7 +40,7 @@ val originalSources = listOf(
     SourceDescriptor("multlove", "MultLove", "Экран в старом GlavTV открылся; каталог и видео не подтверждены"),
     SourceDescriptor("mults", "Mults", "Экран в старом GlavTV открылся; каталог и видео не подтверждены"),
     SourceDescriptor("playlists", "Playlists", "Служебный раздел, не видеопоставщик"),
-    SourceDescriptor("radiopotok", "RadioPotok.ru", "Радио, не видеокаталог; доступ не проверен"),
+    SourceDescriptor("radiopotok", "RadioPotok.ru", "Нативный радиокаталог; поток проверяется при выборе"),
     SourceDescriptor("rufilmtv", "RuFilmTV", "Экран в старом GlavTV открылся; каталог и видео не подтверждены"),
     SourceDescriptor("telego", "TeleGo", "Описание найдено; каталог и видео не проверены"),
     SourceDescriptor("themoviedb", "TheMovieDb", "Метаданные фильмов; API требует ключ"),

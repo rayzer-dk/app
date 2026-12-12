@@ -188,7 +188,7 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
                 }
                 val snapshot=videos.toList()
                 withContext(Dispatchers.IO){store.cache(snapshot)}
-                store.set("initialCatalogLoaded","true");store.set("catalogSchema","0.3.8")
+                store.set("initialCatalogLoaded","true");store.set("catalogSchema","0.4.0")
                 if(!busy)notice="Каталог: "+videos.size+" записей; ошибок источников: "+failures
             }catch(e:CancellationException){throw e}
             catch(e:Exception){if(!busy)notice="Не удалось сохранить обновление: "+catalogError(e)}
@@ -251,10 +251,27 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
             }
         }
     }
-    LaunchedEffect(Unit) { if ((autoRefresh || videos.isEmpty() || store.get("catalogSchema","")!="0.3.8") && feeds.isNotEmpty()) refresh() }
+    LaunchedEffect(Unit) { if ((autoRefresh || videos.isEmpty() || store.get("catalogSchema","")!="0.4.0") && feeds.isNotEmpty()) refresh() }
     fun toggle(id: String) { favorites = if (id in favorites) favorites-id else favorites+id; store.ids("favorites", favorites) }
     fun play(video: Video) {
         if (video.ageRestricted && !showRestricted) return
+        if(video.mime==RADIOPOTOK_PAGE){
+            if(busy || !radioPotokStationUrl(video.url))return
+            busy=true;notice="Загрузка радиостанции…"
+            scope.launch{
+                try{
+                    val resolved=resolveRadioPotok(video)
+                    if(resolved!=null){history=history+video.id;store.ids("history",history);notice="";playing=resolved}
+                    else{
+                        context.startActivity(Intent(Intent.ACTION_VIEW,android.net.Uri.parse(video.url)))
+                        notice="Радиостанция открыта на официальном сайте";history=history+video.id;store.ids("history",history)
+                    }
+                }catch(e:CancellationException){throw e}
+                catch(_:Exception){notice="Радиостанция недоступна"}
+                finally{busy=false}
+            }
+            return
+        }
         if(video.mime==MOSFILM_PAGE || video.mime==PEREDELKA_PAGE){
             if(busy)return
             busy=true;notice="Загрузка фильма…"
