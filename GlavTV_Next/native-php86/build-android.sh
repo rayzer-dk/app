@@ -25,8 +25,8 @@ export PKG_CONFIG_LIBDIR="$tc/sysroot/usr/lib/$triplet/26/pkgconfig"
 export PKG_CONFIG_PATH=""
 # Initial offline ABI probe, not a complete provider runtime.
 ./configure --build="$(gcc -dumpmachine)" --host="$triplet" \
-  --enable-embed=shared --disable-cli --disable-cgi --disable-phpdbg \
-  --disable-all --disable-opcache --without-pear --without-pcre-jit \
+  --enable-embed=shared --enable-cli --disable-cgi --disable-phpdbg \
+  --disable-all --without-pear --without-pcre-jit \
   --enable-ctype --enable-filter --enable-session --enable-tokenizer \
   --with-zlib --without-libxml \
   --with-config-file-path=/nonexistent --with-config-file-scan-dir=/nonexistent \
