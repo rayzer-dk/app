@@ -7,11 +7,13 @@ import org.jsoup.Jsoup
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-internal val externalVideoSources=setOf("nasa_video","loc_video","commons_video")
+internal val externalVideoSources=setOf("nasa_video","loc_video","commons_video")+openFilmSources
 internal fun defaultPublicQuery(source:String)=when(source){
     "nasa_video"->"space"
     "loc_video"->"history"
     "commons_video"->"nature"
+    "prelinger"->"history"
+    in blenderChannels.keys->"library"
     else->""
 }
 private fun encode(value:String)=URLEncoder.encode(value,"UTF-8")
@@ -30,6 +32,7 @@ internal fun validPublicVideoPage(source:String,url:String):Boolean=runCatching{
     val u=URI(url)
     if(u.rawQuery!=null || u.fragment!=null)return@runCatching false
     when(source){
+        in openFilmSources -> validOpenFilmPage(source,url)
         "nasa_video"->publicHost(url,setOf("images.nasa.gov")) && u.path.startsWith("/details/") && nasaId(u.path.removePrefix("/details/"))
         "loc_video"->publicHost(url,setOf("www.loc.gov","loc.gov")) && Regex("/item/[A-Za-z0-9_.-]+/?").matches(u.path)
         "commons_video"->publicHost(url,setOf("commons.wikimedia.org")) && u.path.startsWith("/wiki/File:") &&
@@ -115,6 +118,7 @@ internal fun publicProviderUrl(source:String,query:String,page:Int):String{
 }
 
 internal fun loadPublicVideoProvider(source:String,query:String,page:Int):LookupPage{
+    if(source in openFilmSources)return loadOpenFilms(source,query,page)
     val host=when(source){"nasa_video"->"images-api.nasa.gov";"loc_video"->"www.loc.gov";"commons_video"->"commons.wikimedia.org";else->error("Unknown provider")}
     val body=CatalogTransport.get(publicProviderUrl(source,query,page)){ publicHost(it.toString(),setOf(host)) }
     return when(source){"nasa_video"->parseNasaVideos(body,page);"loc_video"->parseLocVideos(body,page);else->parseCommonsVideos(body,page)}

@@ -5,7 +5,7 @@ import org.junit.Test
 
 class SourcePresentationTest {
     @Test fun allRegistryEntriesHaveVisual() {
-        assertEquals(63,visibleSources(true).map{sourceVisual(it.id)}.size)
+        assertEquals(66,visibleSources(true).map{sourceVisual(it.id)}.size)
         assertEquals(SourceVisual.TV,sourceVisual("domatvnet"))
         assertEquals(SourceVisual.AUDIO,sourceVisual("radiopotok"))
         assertEquals(SourceVisual.SEARCH,sourceVisual("imdb"))

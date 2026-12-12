@@ -23,7 +23,7 @@ internal fun NativeLookupScreen(source: SourceDescriptor, onPlay: (Video) -> Uni
     val scope = rememberCoroutineScope()
     val preferences = remember { Store(context) }
     val credentials = remember { LookupCredentials(context) }
-    var query by remember(source.id) { mutableStateOf(defaultPublicQuery(source.id)) }
+    var query by remember(source.id) { mutableStateOf(if(source.id in blenderChannels.keys)"" else defaultPublicQuery(source.id)) }
     var token by remember(source.id) { mutableStateOf("") }
     var savedToken by remember(source.id) { mutableStateOf(false) }
     var rememberToken by remember(source.id) { mutableStateOf(true) }
@@ -45,7 +45,7 @@ internal fun NativeLookupScreen(source: SourceDescriptor, onPlay: (Video) -> Uni
     var submitted by remember { mutableStateOf("") }
     fun search(append: Boolean) {
         if (busy) return
-        val term = if (source.id == "vkt") "library" else if (append) submitted else query.trim()
+        val term = if (source.id == "vkt" || source.id in blenderChannels.keys) "library" else if (append) submitted else query.trim()
         if (term.isEmpty()) return
         val requested = if (append) page + 1 else 1
         busy = true
@@ -105,13 +105,13 @@ internal fun NativeLookupScreen(source: SourceDescriptor, onPlay: (Video) -> Uni
             if (source.id == "themoviedb") Text("This product uses the TMDB API but is not endorsed or certified by TMDB.", style = MaterialTheme.typography.bodySmall)
         }
         if (source.id == "worldart") FilterChip(selected = animation, onClick = { animation = !animation }, enabled = !busy, label = { Text("Анимация") })
-        OutlinedTextField(query, { query = it; if (source.id != "vkt") next = false }, Modifier.fillMaxWidth(), label = { Text(when(source.id) { "vkt" -> "Фильтр загруженных видео"; "imdb" -> "IMDb ID (tt...)"; "worldart", "kinopoisk" -> "Числовой ID"; else -> "Название" }) }, singleLine = true, enabled = !busy)
-        Button(onClick = { search(false) }, enabled = !busy && (source.id == "vkt" || query.isNotBlank()) && (source.id !in credentialSources || validLookupCredential(source.id, token))) { Text(if (source.id == "vkt") "Загрузить мои видео" else "Найти") }
+        OutlinedTextField(query, { query = it; if (source.id != "vkt" && source.id !in blenderChannels.keys) next = false }, Modifier.fillMaxWidth(), label = { Text(when(source.id) { "vkt", "blender_movies", "blender_studio" -> "Фильтр загруженных видео"; "imdb" -> "IMDb ID (tt...)"; "worldart", "kinopoisk" -> "Числовой ID"; else -> "Название" }) }, singleLine = true, enabled = !busy)
+        Button(onClick = { search(false) }, enabled = !busy && (source.id == "vkt" || source.id in blenderChannels.keys || query.isNotBlank()) && (source.id !in credentialSources || validLookupCredential(source.id, token))) { Text(if (source.id == "vkt") "Загрузить мои видео" else if(source.id in blenderChannels.keys)"Обновить каталог" else "Найти") }
         FilterChip(selected = onlyFavorites, onClick = { onlyFavorites = !onlyFavorites }, label = { Text("Избранное (" + favorites.size + ")") })
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (message.isNotBlank()) Text(message)
         LazyColumn(Modifier.weight(1f)) {
-            items((if (onlyFavorites) favorites else rows).filter { source.id != "vkt" || it.title.contains(query.trim(), true) || it.description.contains(query.trim(), true) }, key = { it.url }) { row ->
+            items((if (onlyFavorites) favorites else rows).filter { (source.id != "vkt" && source.id !in blenderChannels.keys) || it.title.contains(query.trim(), true) || it.description.contains(query.trim(), true) }, key = { it.url }) { row ->
                 Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     MediaArtwork(row.image,row.title,Modifier.width(90.dp).height(66.dp),false)
                     Column(Modifier.weight(1f).padding(start = 8.dp)) {
@@ -121,12 +121,12 @@ internal fun NativeLookupScreen(source: SourceDescriptor, onPlay: (Video) -> Uni
                             favorites = toggleLookupFavorite(favorites, row)
                             preferences.set("lookup_fav_"+source.id, encodeLookupFavorites(source.id, favorites))
                         }) { Text(if (favorites.any { it.url == row.url }) "Убрать из избранного" else "В избранное") }
-                        if(source.id=="nasa_video") TextButton(onClick={
+                        if(source.id=="nasa_video" || source.id in blenderChannels.keys) TextButton(onClick={
                             busy=true
                             scope.launch {
                                 try {
-                                    val video=resolveNasaVideo(row)
-                                    if(video!=null)onPlay(video) else message="Открытый MP4 не найден; доступна страница NASA"
+                                    val video=if(source.id=="nasa_video")resolveNasaVideo(row) else resolveOpenFilm(source.id,row)
+                                    if(video!=null)onPlay(video) else message="Открытый поток не найден; доступна страница поставщика"
                                 } catch(e:CancellationException){throw e}
                                 catch(e:Exception){message=catalogError(e)}
                                 finally{busy=false}
