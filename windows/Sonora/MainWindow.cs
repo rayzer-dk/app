@@ -156,7 +156,7 @@ public sealed class MainWindow:Window
                queue.All(t=>saved.Sources.Contains(t.Source)))
                 queuePages=new QueuePageState(saved.Source,saved.Query??"",saved.Sources.Distinct().ToArray(),saved.Page,saved.Ended);
         }
-        Title="Sonora v0.4.3";Width=mainWidth;Height=mainHeight;MinWidth=440;MaxWidth=650;MinHeight=390;
+        Title="Sonora v0.4.4";Width=mainWidth;Height=mainHeight;MinWidth=440;MaxWidth=650;MinHeight=390;
         WindowStartupLocation=WindowStartupLocation.CenterScreen;WindowStyle=WindowStyle.None;
         WindowChrome.SetWindowChrome(this,new WindowChrome{CaptionHeight=0,ResizeBorderThickness=new Thickness(6),CornerRadius=new CornerRadius(12),GlassFrameThickness=new Thickness(0)});
         UseLayoutRounding=true;SnapsToDevicePixels=true;Topmost=library.MainTopmost;
@@ -333,7 +333,7 @@ public sealed class MainWindow:Window
         g.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star)});g.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});
         var brand=Horizontal();var logo=new Border{Width=22,Height=22,CornerRadius=new CornerRadius(6),Background=B("Accent"),Child=new LucideGlyph{Icon="music",Width=15,Height=15,Foreground=B("AccentInk"),HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center}};
         brand.Children.Add(logo);var text=Label(compact?"Sonora":"Sonora",compact?13:15,false,true);text.Margin=new Thickness(6,0,0,0);brand.Children.Add(text);
-        if(!compact){var version=Label("v0.4.3",11,true);version.Margin=new Thickness(7,1,0,0);brand.Children.Add(version);}
+        if(!compact){var version=Label("v0.4.4",11,true);version.Margin=new Thickness(7,1,0,0);brand.Children.Add(version);}
 
         Add(g,brand,0);
         var buttons=Horizontal();
@@ -498,17 +498,24 @@ public sealed class MainWindow:Window
         card.MouseLeftButtonDown+=(_,e)=>{if(e.ClickCount==2&&Ancestor<ButtonBase>(e.OriginalSource as DependencyObject)==null&&Ancestor<Slider>(e.OriginalSource as DependencyObject)==null){e.Handled=true;ToggleMini();}};
         Content=card;
     }
+    private static MenuItem NewMenuItem(string title,string icon,Action run,bool enabled=true,bool checkable=false,bool isChecked=false)
+    {
+        var glyph=new LucideGlyph{Icon=icon,Width=16,Height=16,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
+        glyph.SetResourceReference(LucideGlyph.ForegroundProperty,"Muted");
+        var item=new MenuItem{Header=title,Icon=glyph,IsEnabled=enabled,IsCheckable=checkable,IsChecked=isChecked};
+        item.Click+=(_,_)=>run();return item;
+    }
     private ContextMenu MiniContextMenu()
     {
         var menu=new ContextMenu();
-        void Item(string title,Action run){var item=new MenuItem{Header=title};item.Click+=(_,_)=>run();menu.Items.Add(item);}
-        Item("Основное окно",ToggleMini);
-        var pin=new MenuItem{Header="Закрепить положение",IsCheckable=true,IsChecked=library.MiniPositionLocked};
+        void Item(string title,string icon,Action run)=>menu.Items.Add(NewMenuItem(title,icon,run));
+        Item("Основное окно","panel-top",ToggleMini);
+        var pin=NewMenuItem("Закрепить положение","pin",()=>{},checkable:true,isChecked:library.MiniPositionLocked);
         pin.Click+=(_,_)=>{library.MiniPositionLocked=pin.IsChecked;RememberMiniPosition();Build();};menu.Items.Add(pin);
-        var top=new MenuItem{Header="Поверх других окон",IsCheckable=true,IsChecked=Topmost};
-        top.Click+=(_,_)=>ToggleTopmost();menu.Items.Add(top);
-        menu.Items.Add(new Separator());Item("Загрузки",ShowDownloads);Item("Открыть папку загрузок",OpenDownloadFolder);Item("Изменить папку загрузок",ChooseFolder);
-        Item("О композиции",()=>{if(current!=null)ShowTrackInfo(current);});Item("Скрыть в трей",()=>{RememberMiniPosition();Hide();});Item("Выход",Exit);
+        var top=NewMenuItem("Поверх других окон","arrow-up-right",ToggleTopmost,checkable:true,isChecked:Topmost);menu.Items.Add(top);
+        var separator=new Separator();separator.SetResourceReference(FrameworkElement.StyleProperty,"SonoraMenuSeparator");menu.Items.Add(separator);
+        Item("Загрузки","download",ShowDownloads);Item("Открыть папку загрузок","folder-open",OpenDownloadFolder);Item("Изменить папку загрузок","settings",ChooseFolder);
+        Item("О композиции","music",()=>{if(current!=null)ShowTrackInfo(current);});Item("Скрыть в трей","minus",()=>{RememberMiniPosition();Hide();});Item("Выход","log-out",Exit);
         menu.Opened+=(_,_)=>{pin.IsChecked=library.MiniPositionLocked;top.IsChecked=Topmost;};return menu;
     }
     private void UpdateMiniInfo()
@@ -643,6 +650,22 @@ public sealed class MainWindow:Window
         Measure(new Size(520,660));Arrange(new Rect(0,0,520,660));UpdateLayout();
         mini=true;Build();Measure(new Size(370,31));Arrange(new Rect(0,0,370,31));UpdateLayout();
         if(nowCover!=null||nowTitle!=null||miniInfo==null||miniInfoCover==null||Content is not Border card||card.ContextMenu?.Items.OfType<MenuItem>().Count(x=>x.IsCheckable)!=2)throw new InvalidOperationException("Compact hover mini player / pin controls");
+        var miniMenu=card.ContextMenu!;
+        miniMenu.ApplyTemplate();
+        if(!miniMenu.OverridesDefaultStyle||miniMenu.Template==null)throw new InvalidOperationException("Custom context menu template");
+        foreach(var entry in miniMenu.Items.OfType<MenuItem>())
+        {
+            entry.ApplyTemplate();entry.Measure(new Size(260,40));entry.Arrange(new Rect(0,0,260,entry.DesiredSize.Height));
+            if(!entry.OverridesDefaultStyle||entry.Icon is not LucideGlyph||entry.Template?.FindName("MenuIcon",entry) is not ContentPresenter iconPresenter||iconPresenter.Width!=16||entry.Template.FindName("MenuRow",entry) is not Border)
+                throw new InvalidOperationException("Custom context menu row / glyph");
+            if(entry.IsCheckable)
+            {
+                var oldChecked=entry.IsChecked;entry.IsChecked=true;
+                if(entry.Template.FindName("CheckMark",entry) is not System.Windows.Shapes.Path checkMark||checkMark.Visibility!=Visibility.Visible)throw new InvalidOperationException("Context menu check indicator");
+                entry.IsChecked=false;if(checkMark.Visibility!=Visibility.Collapsed)throw new InvalidOperationException("Unchecked menu indicator");
+                entry.IsChecked=oldChecked;
+            }
+        }
         if(miniInfo.Content is not Border {Child:Grid previewGrid}||previewGrid.ColumnDefinitions.Count!=3||library.MiniSpectrum&&(miniSpectrum==null||Grid.GetColumn(miniSpectrum)!=2||miniSpectrum.Height!=26))throw new InvalidOperationException("Mini hover preview right-side spectrum layout");
         var save=Btn("Сохранить",()=>{},true);if(save.Content is not TextBlock saveText||saveText.GetBindingExpression(TextBlock.ForegroundProperty)==null)throw new InvalidOperationException("Accent text must inherit button foreground");
         mini=false;section="Загрузки";Build();var fixture=catalog[0];var job=new DownloadJob{Track=fixture,Percent=25};activeDownloads[fixture.Id]=job;RefreshDownloadProgress();
@@ -754,13 +777,13 @@ public sealed class MainWindow:Window
     private ContextMenu TrackMenu(Track t)
     {
         var menu=new ContextMenu();
-        void Item(string title,Action run,bool enabled=true){var item=new MenuItem{Header=title,IsEnabled=enabled};item.Click+=(_,_)=>run();menu.Items.Add(item);}
-        Item("Воспроизвести",()=>Play(t));Item("Найти исполнителя",()=>SearchArtist(t),!string.IsNullOrWhiteSpace(t.Artist)&&t.Source!=Radio.Source);Item("О композиции",()=>ShowTrackInfo(t));
-        Item(library.IsFavorite(t)?"Убрать из избранного":"В избранное",()=>Favorite(t));
-        Item("Скачать",()=>Download(t),!t.Local&&Providers.SupportsDownload(t.Source));
-        Item("Играть следующей",()=>{queue.RemoveAll(x=>x.Id==t.Id);var index=queue.FindIndex(x=>x.Id==current?.Id);queue.Insert(Math.Min(queue.Count,index+1),t);if(section=="Очередь")RefreshRows();SetStatus("Добавлено в очередь");},t.Id!=current?.Id);
-        Item("Добавить в плейлист",()=>{if(list!=null)list.SelectedItem=t;AddPlaylist();});
-        if(t.Local&&File.Exists(t.LocalFile))Item("Показать в папке",()=>{try{System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe"){UseShellExecute=true,Arguments="/select,\""+t.LocalFile+"\""});}catch(Exception e){SetStatus(SafeError(e));}});
+        void Item(string title,string icon,Action run,bool enabled=true)=>menu.Items.Add(NewMenuItem(title,icon,run,enabled));
+        Item("Воспроизвести","play",()=>Play(t));Item("Найти исполнителя","search",()=>SearchArtist(t),!string.IsNullOrWhiteSpace(t.Artist)&&t.Source!=Radio.Source);Item("О композиции","music",()=>ShowTrackInfo(t));
+        Item(library.IsFavorite(t)?"Убрать из избранного":"В избранное","heart",()=>Favorite(t));
+        Item("Скачать","download",()=>Download(t),!t.Local&&Providers.SupportsDownload(t.Source));
+        Item("Играть следующей","skip-forward",()=>{queue.RemoveAll(x=>x.Id==t.Id);var index=queue.FindIndex(x=>x.Id==current?.Id);queue.Insert(Math.Min(queue.Count,index+1),t);if(section=="Очередь")RefreshRows();SetStatus("Добавлено в очередь");},t.Id!=current?.Id);
+        Item("Добавить в плейлист","list-music",()=>{if(list!=null)list.SelectedItem=t;AddPlaylist();});
+        if(t.Local&&File.Exists(t.LocalFile))Item("Показать в папке","folder-open",()=>{try{System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe"){UseShellExecute=true,Arguments="/select,\""+t.LocalFile+"\""});}catch(Exception e){SetStatus(SafeError(e));}});
         return menu;
     }
     private string ScrollKey()=>section+"|"+(section is "Каталог" or "Радио"?source+"|"+query+(section=="Радио"?"|"+library.RadioCountry+"|"+library.RadioLanguage+"|"+library.RadioGenre:""):section=="Плейлисты"?playlistName:"");
