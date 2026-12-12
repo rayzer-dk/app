@@ -61,7 +61,7 @@ jobs:
             GlavTV_Next/app/src/main/assets/catalog-snapshots/report.json
       - uses: actions/upload-artifact@v4
         with:
-          name: GlavTV-Next-0.6.2-debug
+          name: GlavTV-Next-0.6.3-debug
           path: GlavTV_Next/app/build/outputs/apk/debug/*.apk
   playback:
     needs: build
@@ -115,7 +115,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: GlavTV-Next-playback-results-0.6.2
+          name: GlavTV-Next-playback-results-0.6.3
           path: |
             GlavTV_Next/app/build/reports/androidTests/
             GlavTV_Next/app/build/outputs/androidTest-results/
@@ -179,7 +179,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: GlavTV-Next-TV-results-0.6.2
+          name: GlavTV-Next-TV-results-0.6.3
           path: |
             GlavTV_Next/app/build/reports/androidTests/
             GlavTV_Next/app/build/outputs/androidTest-results/
@@ -333,7 +333,15 @@ jobs:
           assert len(data)<=8*1024*1024
           ids=set(re.findall(rb'/radio/([0-9]{1,12})(?=[/"?])',data))
           assert ids,"No current station links"
-          print("RADIOPOTOK_CATALOG_OK",len(ids),"stations; server pagination and playback unverified")
+          print("RADIOPOTOK_CATALOG_OK",len(ids),"stations; playback unverified")
+          for genre in ("pop","news","chillout","rock","russian","foreign","retro","jazz","classical","kids"):
+              with urllib.request.urlopen("https://radiopotok.ru/"+genre,timeout=15) as response:
+                  assert urllib.parse.urlsplit(response.geturl()).hostname in ("radiopotok.ru","www.radiopotok.ru")
+                  body=response.read(8*1024*1024+1)
+              assert len(body)<=8*1024*1024
+              station_ids=set(re.findall(rb'(?:href|data-href|data-url)\s*=\s*["\'](?:https://(?:www\.)?radiopotok\.ru)?/radio/([0-9]{1,12})(?=[/"\'?])',body,re.I))
+              assert station_ids, "No explicit station links in genre "+genre
+              print("RADIOPOTOK_GENRE_OK",genre,len(station_ids))
           PY
 
   epg-catalog:
@@ -441,7 +449,7 @@ jobs:
             "loc":"https://www.loc.gov/film-and-videos/?q=history&fo=json&fa=online-format%3Avideo&c=25",
             "commons":"https://commons.wikimedia.org/w/api.php?action=query&format=json&formatversion=2&generator=search&gsrnamespace=6&gsrsearch=nature%20filetype%3Avideo&gsrlimit=25&prop=imageinfo&iiprop=url%7Cmime%7Cextmetadata&iiurlwidth=320"
           }
-          req=urllib.request.Request(urls[provider],headers={"User-Agent":"GlavTV-Next/0.6.2 (https://github.com/rayzer-dk/app)"})
+          req=urllib.request.Request(urls[provider],headers={"User-Agent":"GlavTV-Next/0.6.3 (https://github.com/rayzer-dk/app)"})
           with urllib.request.urlopen(req,timeout=30) as resp:
               data=resp.read(8*1024*1024+1)
           assert len(data)<=8*1024*1024
@@ -475,7 +483,7 @@ jobs:
               url="https://archive.org/advancedsearch.php?"+urllib.parse.urlencode({"q":q,"fl[]":["identifier","licenseurl"],"rows":25,"output":"json"},doseq=True)
           else:
               url="https://video.blender.org/api/v1/video-channels/"+provider+"/videos?start=0&count=25&nsfw=false"
-          req=urllib.request.Request(url,headers={"User-Agent":"GlavTV-Next/0.6.2 (https://github.com/rayzer-dk/app)"})
+          req=urllib.request.Request(url,headers={"User-Agent":"GlavTV-Next/0.6.3 (https://github.com/rayzer-dk/app)"})
           with urllib.request.urlopen(req,timeout=35) as response:
               data=response.read(8388609)
           assert len(data)<=8388608
@@ -505,7 +513,7 @@ jobs:
           c=os.environ["COLLECTION"]
           q='collection:'+c+' AND mediatype:movies AND (licenseurl:"http://creativecommons.org/licenses/publicdomain/" OR licenseurl:"https://creativecommons.org/publicdomain/mark/1.0/" OR licenseurl:"https://creativecommons.org/publicdomain/zero/1.0/")'
           url="https://archive.org/advancedsearch.php?"+urllib.parse.urlencode({"q":q,"fl[]":["identifier","licenseurl","collection","mediatype"],"rows":25,"output":"json"},doseq=True)
-          req=urllib.request.Request(url,headers={"User-Agent":"GlavTV-Next/0.6.2 (https://github.com/rayzer-dk/app)"})
+          req=urllib.request.Request(url,headers={"User-Agent":"GlavTV-Next/0.6.3 (https://github.com/rayzer-dk/app)"})
           with urllib.request.urlopen(req,timeout=40) as response:
               data=response.read(8388609)
           assert len(data)<=8388608

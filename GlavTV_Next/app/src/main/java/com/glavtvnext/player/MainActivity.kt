@@ -119,6 +119,7 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
     var mediaFilter by remember { mutableStateOf<MediaKind?>(null) }
     var playing by remember { mutableStateOf<Video?>(null) }
     var officialPlaying by remember { mutableStateOf<Video?>(null) }
+    var nativeOrigin by remember { mutableStateOf<Video?>(null) }
     var busy by remember { mutableStateOf(false) }
     var refreshing by remember { mutableStateOf(false) }
     var completedFeeds by remember { mutableIntStateOf(0) }
@@ -218,17 +219,18 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
             try{
                 for(feed in candidates){
                     val next=nextPages[feed.id]?:store.get("nextPage_"+feed.id,"2").toIntOrNull()?.coerceIn(2,1001)?:2
-                    if(next>1000){exhaustedPages[feed.id]=true;continue}
+                    if(next>catalogueLastPage(feed)){exhaustedPages[feed.id]=true;continue}
                     try{
                         val entries=loadCataloguePage(feed,next)
                         val before=videos.count{it.feedId==feed.id}
                         val updated=appendCataloguePage(videos,feed,entries)
-                        if(updated.count{it.feedId==feed.id}==before)exhaustedPages[feed.id]=true
+                        if(updated.count{it.feedId==feed.id}==before && feed!=radioPotokFeed)exhaustedPages[feed.id]=true
                         else{
                             videos=updated;nextPages[feed.id]=next+1
                             val saved=videos.toList()
                             withContext(Dispatchers.IO){store.cache(saved)}
                             store.set("nextPage_"+feed.id,(next+1).toString())
+                            if(next>=catalogueLastPage(feed))exhaustedPages[feed.id]=true
                         }
                     }catch(e:CancellationException){throw e}
                     catch(e:Exception){if(openedCatalog==group)pagingError=catalogError(e)}
@@ -276,13 +278,15 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
     }
     fun play(video: Video) {
         if (video.isRestricted() && !showRestricted) return
+        if(busy)return
+        nativeOrigin=null
         if(video.mime==RADIOPOTOK_PAGE){
             if(busy || !radioPotokStationUrl(video.url))return
             busy=true;notice="Загрузка радиостанции…"
             scope.launch{
                 try{
                     val resolved=resolveRadioPotok(video)
-                    if(resolved!=null){history=history+video.id;store.ids("history",history);notice="";playing=resolved}
+                    if(resolved!=null){history=history+video.id;store.ids("history",history);notice="";nativeOrigin=video.takeIf(::officialPagePlayback);playing=resolved}
                     else playOfficialPage(video)
                 }catch(e:CancellationException){throw e}
                 catch(_:Exception){playOfficialPage(video)}
@@ -296,7 +300,7 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
             scope.launch{
                 try{
                     val resolved=if(video.mime==PEREDELKA_PAGE)resolvePeredelka(video) else resolveMosfilm(video)
-                    if(resolved!=null){history=history+video.id;store.ids("history",history);notice="";playing=resolved}
+                    if(resolved!=null){history=history+video.id;store.ids("history",history);notice="";nativeOrigin=video.takeIf(::officialPagePlayback);playing=resolved}
                     else playOfficialPage(video)
                 }catch(e:CancellationException){throw e}
                 catch(_:Exception){playOfficialPage(video)}
@@ -310,7 +314,7 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
             scope.launch {
                 try{
                     val resolved=if(video.mime==NTV_PAGE)resolveNtv(video) else resolveFirstChannel(video)
-                    history=history+video.id;store.ids("history",history);notice="";playing=resolved
+                    history=history+video.id;store.ids("history",history);notice="";nativeOrigin=video.takeIf(::officialPagePlayback);playing=resolved
                 }catch(e:CancellationException){throw e}
                 catch(_:Exception){playOfficialPage(video)}
                 finally{busy=false}
@@ -338,9 +342,9 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
             if(officialPlaying!=null){
                 OfficialSitePlayer(requireNotNull(officialPlaying)){officialPlaying=null}
             } else if (current != null) {
-                BackHandler { playing = null }
+                BackHandler { playing = null;nativeOrigin=null }
                 if(current.mediaKind()==MediaKind.IMAGE)PhotoViewer(current){playing=null}
-                else Playback(current, quality, store, { quality = it; store.set("quality", it) }, { playing = null }, playerChanged)
+                else Playback(current, quality, store, { quality = it; store.set("quality", it) }, { playing = null;nativeOrigin=null }, playerChanged, onOfficialFallback=nativeOrigin?.let{original->{playing=null;nativeOrigin=null;playOfficialPage(original)}})
             } else if(playlistsOpen){
                 PersonalPlaylistScreen(store, displayVideos, {playlistsOpen=false}, {play(it)})
             } else if(globalSearchOpen){
@@ -477,7 +481,7 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
                                     Text("Оформление",style=MaterialTheme.typography.titleLarge)
                                     Options(listOf("Системная","Тёмная","Светлая"),theme){theme=it;store.set("theme",it)}
                                     OutlinedButton(onClick={history=emptySet();store.ids("history",history)}){Text("Очистить историю")}
-                                    Text("Версия 0.6.2 • Media3 / Compose")
+                                    Text("Версия 0.6.3 • Media3 / Compose")
                                 }
                                 else -> {
                                     if(page=="Каталог" && activeGroup==null){

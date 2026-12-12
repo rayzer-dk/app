@@ -11,6 +11,11 @@ const val RADIOPOTOK_PAGE = "application/vnd.glavtv.radiopotok-page"
 const val RADIOPOTOK_URL = "https://radiopotok.ru/radiostations/page-1/"
 val radioPotokFeed = Feed("RadioPotok.ru", RADIOPOTOK_URL, RADIOPOTOK_CATALOG, "radiopotok")
 private val root = "https://radiopotok.ru/"
+// Genre URLs are the public navigation links of the current RadioPotok website.
+internal val radioGenrePages=linkedMapOf("pop" to "Поп", "news" to "Новости", "chillout" to "Чилаут", "rock" to "Рок", "russian" to "Русская музыка", "foreign" to "Зарубежная музыка", "retro" to "Ретро", "jazz" to "Джаз", "classical" to "Классика", "kids" to "Детское")
+internal val radioLastPage=radioGenrePages.size+1
+internal fun radioPageCategory(page:Int)=if(page==1)"Радио" else radioGenrePages.values.elementAt(page-2)
+private fun radioAdultTitle(title:String)=Regex("""(?:^|\D)(?:18|21)\s*\+""").containsMatchIn(title)
 private fun radioHost(uri: URI): Boolean =
     httpsUrl(uri.toString()) && uri.port == -1 && uri.host.lowercase(Locale.ROOT) in setOf("radiopotok.ru", "www.radiopotok.ru")
 private fun radioUrl(raw: String, base: String): String? = runCatching {
@@ -24,17 +29,19 @@ fun radioPotokStationUrl(url: String): Boolean = runCatching {
     radioHost(uri) && uri.rawQuery == null && uri.fragment == null &&
         uri.path.startsWith("/") && uri.path.trim('/').isNotBlank() &&
         !uri.path.startsWith("/radiostations") && !uri.path.startsWith("/radio/region") &&
-        !uri.path.substringAfterLast('/').contains(".")
+        !uri.path.trimEnd('/').substringAfterLast('/').contains(".") &&
+        uri.path.trim('/') !in radioGenrePages.keys
 }.getOrDefault(false)
 
 fun radioPotokPageUrl(page: Int): String {
-    require(page in 1..1000)
-    return if (page == 1) root + "radiostations" else root + "radiostations/page-" + page + "/"
+    require(page in 1..radioLastPage)
+    return if (page == 1) root + "radiostations" else root + radioGenrePages.keys.elementAt(page-2)
 }
 
 fun parseRadioPotokCatalog(html: String, page: Int = 1): List<Video> {
     require(html.length <= CatalogTransport.MAX_BYTES)
     val base = radioPotokPageUrl(page)
+    val category=radioPageCategory(page)
     val rows = linkedMapOf<String, Video>()
     val doc = Jsoup.parse(html, base)
     for (card in doc.select(".radio-collection .radio-list-item")) {
@@ -49,16 +56,17 @@ fun parseRadioPotokCatalog(html: String, page: Int = 1): List<Video> {
             listOf("data-src", "data-original", "src").firstNotNullOfOrNull { radioUrl(el.attr(it), base) }
         }.orEmpty()
         val description = card.selectFirst("p.hidden-xs")?.text().orEmpty().take(3000)
-        rows[url] = Video(videoId(url), title, url, image, "Радио", description, RADIOPOTOK_PAGE)
-        if (rows.size >= 100) break
+        rows[url] = Video(videoId(url), title, url, image, category, description, RADIOPOTOK_PAGE, ageRestricted=radioAdultTitle(title))
+        if (rows.size >= 5000) break
     }
     // Current public catalogue uses /radio/<numeric-id> station URLs.
-    for (link in doc.select("a[href]")) {
-        val raw = radioUrl(link.attr("href"), base) ?: continue
+    for (link in doc.select("a[href], [data-href], [data-url]")) {
+        val target=listOf(link.attr("href"),link.attr("data-href"),link.attr("data-url")).firstOrNull{it.isNotBlank()}.orEmpty()
+        val raw = radioUrl(target, base) ?: continue
         val path = URI(raw).path.trimEnd('/')
         if (!Regex("/radio/[0-9]{1,12}").matches(path)) continue
         val url = root.trimEnd('/') + path
-        val title = link.text().trim().ifBlank { link.selectFirst("img[alt]")?.attr("alt").orEmpty().trim() }.take(250)
+        val title = link.selectFirst("img[alt]")?.attr("alt").orEmpty().removePrefix("Логотип ").trim().ifBlank { link.text().trim() }.take(250)
         if (title.isBlank()) continue
         val img = link.selectFirst("img") ?: link.parent()?.selectFirst("img")
         val image = img?.let { el ->
@@ -66,10 +74,10 @@ fun parseRadioPotokCatalog(html: String, page: Int = 1): List<Video> {
         }.orEmpty()
         val previous = rows[url]
         val description=link.parents().take(3).firstNotNullOfOrNull{p->p.selectFirst("p")?.text()?.takeIf{it.isNotBlank()}}.orEmpty().take(3000)
-        rows[url] = Video(videoId(url), title, url, image.ifBlank { previous?.image.orEmpty() }, "Радио", description.ifBlank{previous?.description.orEmpty()}, RADIOPOTOK_PAGE)
-        if (rows.size >= 100) break
+        rows[url] = Video(videoId(url), title, url, image.ifBlank { previous?.image.orEmpty() }, category, description.ifBlank{previous?.description.orEmpty()}, RADIOPOTOK_PAGE, ageRestricted=radioAdultTitle(title)||previous?.ageRestricted==true)
+        if (rows.size >= 5000) break
     }
-    require(rows.isNotEmpty() || page>1) { "RadioPotok: каталог пуст" }
+    require(rows.isNotEmpty()) { "RadioPotok: каталог пуст" }
     return rows.values.toList()
 }
 

@@ -66,6 +66,10 @@ internal fun officialPageNavigation(initial:String,next:String):Boolean=runCatch
             domStorageEnabled=true
             allowFileAccess=false
             allowContentAccess=false
+            @Suppress("DEPRECATION")
+            allowFileAccessFromFileURLs=false
+            @Suppress("DEPRECATION")
+            allowUniversalAccessFromFileURLs=false
             mixedContentMode=WebSettings.MIXED_CONTENT_NEVER_ALLOW
             javaScriptCanOpenWindowsAutomatically=false
             setSupportMultipleWindows(false)

@@ -53,7 +53,7 @@ private fun PlayerIcon(icon: Int, label: String, onClick: ()->Unit, modifier: Mo
 }
 @androidx.annotation.OptIn(UnstableApi::class)
 @kotlin.OptIn(ExperimentalMaterial3Api::class)
-@Composable internal fun Playback(video:Video, preferred:String, store:Store,onQuality:(String)->Unit,close:()->Unit,playerChanged:(ExoPlayer?)->Unit){
+@Composable internal fun Playback(video:Video, preferred:String, store:Store,onQuality:(String)->Unit,close:()->Unit,playerChanged:(ExoPlayer?)->Unit,onOfficialFallback:(()->Unit)?=null){
     val context=LocalContext.current
     val player=remember(video.id){ExoPlayer.Builder(context).build()}
     var seekSeconds by remember { mutableIntStateOf(store.get("seekSeconds","10").toIntOrNull()?.coerceIn(5,60) ?: 10) }
@@ -216,7 +216,7 @@ private fun PlayerIcon(icon: Int, label: String, onClick: ()->Unit, modifier: Mo
                     }
                 }
                 if(error.isNotBlank())Surface(Modifier.align(Alignment.Center).padding(12.dp),shape=RoundedCornerShape(12.dp)){
-                    Column(Modifier.padding(12.dp),horizontalAlignment=Alignment.CenterHorizontally){Text("Не удалось воспроизвести медиа");Text(error,style=MaterialTheme.typography.bodySmall);PlayerIcon(R.drawable.p_retry,"Повторить",{error="";player.prepare();player.play();touch()})}
+                    Column(Modifier.padding(12.dp),horizontalAlignment=Alignment.CenterHorizontally){Text("Не удалось воспроизвести медиа");Text(error,style=MaterialTheme.typography.bodySmall);PlayerIcon(R.drawable.p_retry,"Повторить",{error="";player.prepare();player.play();touch()});if(onOfficialFallback!=null)TextButton(onClick=onOfficialFallback){Text("Официальный плеер")}}
                 }
             }
             if(!full)Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){

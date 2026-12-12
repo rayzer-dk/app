@@ -25,7 +25,7 @@ class OfficialPagePlayerTest{
     }
     @Test fun radioPagingAndDeclaredAudio(){
         assertTrue(supportsCataloguePaging(radioPotokFeed))
-        assertEquals(emptyList<Video>(),parseRadioPotokCatalog("<html></html>",2))
+        assertTrue(runCatching{parseRadioPotokCatalog("<html></html>",2)}.isFailure)
         val media=radioPotokMedia("""<audio><source src="https://example.test/live" type="audio/flac"></audio>""","https://radiopotok.ru/radio/1323")
         assertEquals("audio/flac",media?.second)
     }

@@ -15,8 +15,9 @@ class RadioPotokCatalogTest {
         assertEquals("https://radiopotok.ru/logo.png", row.image)
         assertEquals("Музыка", row.description)
         assertEquals(RADIOPOTOK_PAGE, row.mime)
-        assertFalse(supportsCataloguePaging(radioPotokFeed))
-        assertEquals("https://radiopotok.ru/radiostations/page-2/", radioPotokPageUrl(2))
+        assertTrue(supportsCataloguePaging(radioPotokFeed))
+        assertEquals("https://radiopotok.ru/pop", radioPotokPageUrl(2))
+        assertEquals("https://radiopotok.ru/kids", radioPotokPageUrl(radioLastPage))
     }
 
     @Test fun currentNumericStationLinks() {
@@ -26,6 +27,17 @@ class RadioPotokCatalogTest {
         assertEquals("Example FM", rows.first().title)
         assertEquals("https://radiopotok.ru/logo.png", rows.first().image)
         assertEquals("https://radiopotok.ru/radiostations", radioPotokPageUrl(1))
+    }
+
+    @Test fun genreRowsKeepTheirLabelsAndRestrictions(){
+        val rows=parseRadioPotokCatalog("""<a href="/radio/1"><img alt="Логотип Radio One" src="/logo.png"></a><div data-href="/radio/2"><img alt="Station 18+" src="/logo2.png"></div><a href="/pop">Genre</a>""",2)
+        assertEquals(2,rows.size)
+        assertEquals("Поп",rows.first().category)
+        assertEquals("Radio One",rows.first().title)
+        assertTrue(rows.last().ageRestricted)
+        assertFalse(radioPotokStationUrl("https://radiopotok.ru/pop"))
+        assertEquals(radioLastPage,catalogueLastPage(radioPotokFeed))
+        assertTrue(runCatching{parseRadioPotokCatalog("<html></html>",2)}.isFailure)
     }
 
     @Test fun onlyExplicitHttpsAudioIsPlayable() {
