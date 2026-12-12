@@ -61,7 +61,7 @@ jobs:
             GlavTV_Next/app/src/main/assets/catalog-snapshots/report.json
       - uses: actions/upload-artifact@v4
         with:
-          name: GlavTV-Next-0.5.2-debug
+          name: GlavTV-Next-0.5.3-debug
           path: GlavTV_Next/app/build/outputs/apk/debug/*.apk
   playback:
     needs: build
@@ -115,7 +115,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: GlavTV-Next-playback-results-0.5.2
+          name: GlavTV-Next-playback-results-0.5.3
           path: |
             GlavTV_Next/app/build/reports/androidTests/
             GlavTV_Next/app/build/outputs/androidTest-results/
@@ -179,7 +179,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: GlavTV-Next-TV-results-0.5.2
+          name: GlavTV-Next-TV-results-0.5.3
           path: |
             GlavTV_Next/app/build/reports/androidTests/
             GlavTV_Next/app/build/outputs/androidTest-results/
@@ -395,4 +395,28 @@ jobs:
               seen.append(links)
           assert seen[1]-seen[0],"No new films on next page"
           print("MOSFILM_PAGES_OK")
+          PY
+
+  mults-metadata:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check public animation metadata catalogue pages
+        run: |
+          python3 - <<'PY'
+          import urllib.request, urllib.parse, re
+          seen=[]
+          for page in (1,2):
+              req=urllib.request.Request("https://mults.info/mults/?p="+str(page),headers={"Accept":"text/html"})
+              with urllib.request.urlopen(req,timeout=25) as response:
+                  assert urllib.parse.urlsplit(response.geturl()).hostname in ("mults.info","www.mults.info")
+                  charset=response.headers.get_content_charset() or "windows-1251"
+                  data=response.read(8*1024*1024+1)
+              assert len(data)<=8*1024*1024
+              text=data.decode(charset,errors="replace")
+              titles=set(re.findall(r'(?:alt|title)\s*=\s*["\x27]([^"\x27]{3,250})["\x27]',text,re.I))
+              assert re.search(r'(?:19|20)\d{2}',text) and len(titles)>5
+              seen.append(titles)
+          assert seen[1]-seen[0],"No different metadata on page 2"
+          print("MULTS_METADATA_PAGES_OK")
           PY

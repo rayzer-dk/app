@@ -10,7 +10,7 @@ internal data class ProviderMovie(
     val title: String, val description: String = "", val year: String = "",
     val genre: String = "", val quality: String = "", val rating: String = ""
 )
-internal val metadataSources = setOf("hdrezka", "filmix", "filmix2", "zona")
+internal val metadataSources = setOf("hdrezka", "filmix", "filmix2", "zona") + archiveMetadataSources
 private fun Element.value(selector: String) = selectFirst(selector)?.text().orEmpty().trim().take(500)
 private fun JSONObject.field(key: String) = opt(key)?.takeUnless { it == JSONObject.NULL }?.toString()?.trim().orEmpty().take(500)
 private fun JSONObject.labels(key: String): String {
@@ -27,6 +27,7 @@ private fun combined(vararg values: String) = values.filter { it.isNotBlank() }.
 
 internal fun parseProviderMetadata(source: String, body: String): List<ProviderMovie> {
     require(source in metadataSources && body.length <= CatalogTransport.MAX_BYTES)
+    if (source in archiveMetadataSources) return parseArchiveMetadata(source, body)
     val rows = when (source) {
         "hdrezka" -> Jsoup.parse(body).select(".b-content__inline_item").take(1000).map { card ->
             val link = card.selectFirst(".b-content__inline_item-link")

@@ -9,3 +9,5 @@ internal fun filterProviderMovies(rows: List<ProviderMovie>, query: String, year
         (quality.isEmpty() || it.quality.equals(quality, true))
     }
 }
+
+internal fun metadataMovieId(row:ProviderMovie):String = videoId(listOf(row.title.trim().lowercase(java.util.Locale.ROOT),row.year,row.genre).joinToString("\u001f"))
