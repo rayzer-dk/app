@@ -37,6 +37,7 @@ public sealed class Providers : IDisposable
         new("VK Музыка",VkWebAddress,"Воспроизведение в официальном веб-плеере; вход при необходимости","Открыть веб-плеер")
     };
 
+    internal readonly WebDavClient WebDav=new();
     private const int MaxText=2_000_000;
     private const long MaxFile=64L*1024*1024;
     private readonly HttpClient http=new(new SocketsHttpHandler{AllowAutoRedirect=false,ConnectTimeout=TimeSpan.FromSeconds(10),AutomaticDecompression=DecompressionMethods.GZip|DecompressionMethods.Deflate|DecompressionMethods.Brotli,UseCookies=false}){Timeout=Timeout.InfiniteTimeSpan};
@@ -823,7 +824,7 @@ Rnnyp58XRStJ
         var media=Link(page,Attr(hero,"data-audio-320"),t.Source,true);
         return media!=null&&MediaRoute(t.Source,media)?media:null;
     }
-    internal static bool SupportsDownload(string source)=>source!=Radio.Source&&source!="Музпортал"&&source!="Audius";
+    internal static bool SupportsDownload(string source)=>source!=Radio.Source&&source!="Музпортал"&&source!="Audius"&&source!=WebDavClient.Source;
     public static string? OperationKey(string json,string id,bool download)
     {
         using var doc=JsonDocument.Parse(json);
@@ -855,6 +856,7 @@ Rnnyp58XRStJ
     }
     public async Task<HttpResponseMessage> OpenAudio(Track t,CancellationToken ct,long offset=0)
     {
+        if(t.Source==WebDavClient.Source)return await WebDav.Open(t,ct,offset).ConfigureAwait(false);
         using var limit=CancellationTokenSource.CreateLinkedTokenSource(ct);limit.CancelAfter(TimeSpan.FromSeconds(60));
         if(t.Source==Radio.Source){if(offset!=0)throw new IOException("Радио не поддерживает перемотку");return await Radio.Open(t,limit.Token);}
         var uri=t.Source=="Z3.FM"?await Z3VerifiedPlayback(t,limit.Token).ConfigureAwait(false):await Resolve(t,false,limit.Token).ConfigureAwait(false);
@@ -940,7 +942,7 @@ Rnnyp58XRStJ
         }
         finally{if(File.Exists(tmp))File.Delete(tmp);}
     }
-    public void Dispose(){http.Dispose();mediaHttp.Dispose();}
+    public void Dispose(){WebDav.Dispose();http.Dispose();mediaHttp.Dispose();}
 }
 internal sealed class ProviderStageTimeout(string message):TimeoutException(message);
 internal static class EnumerableHelpers

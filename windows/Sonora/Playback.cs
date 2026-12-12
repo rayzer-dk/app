@@ -174,7 +174,7 @@ public sealed class Playback : IDisposable
             slot.Input=await RangeMediaStream.Create(slot.Response,(offset,c)=>providers.OpenAudio(track,c,offset),token,track.Source!=Radio.Source).ConfigureAwait(false);
             slot.Response=null;
             slot.StreamInput=new StreamMediaInput(slot.Input);
-            slot.Media=new Media(vlc,slot.StreamInput,":demux=mpga",":network-caching=2500",":live-caching=2500",":file-caching=2500");
+            slot.Media=track.Source==WebDavClient.Source?new Media(vlc,slot.StreamInput,":network-caching=2500",":file-caching=2500"):new Media(vlc,slot.StreamInput,":demux=mpga",":network-caching=2500",":live-caching=2500",":file-caching=2500");
         }
         ct.ThrowIfCancellationRequested();
         if(!slot.Player.Play(slot.Media))throw new IOException("Не удалось запустить аудиодвижок");

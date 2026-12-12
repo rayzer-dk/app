@@ -253,6 +253,11 @@ internal static class SelfTest
                 Directory.CreateDirectory(Path.Combine(folder,"album"));
                 var nested=Path.Combine(folder,"album","nested.wav");
                 File.Copy(wave,nested);File.WriteAllText(Path.Combine(folder,"ignore.txt"),"not audio");
+                var davRoot=WebDavClient.Root("https://nas.example/music")!;
+                Check(davRoot.AbsoluteUri=="https://nas.example/music/"&&WebDavClient.Root("http://nas.example/music")==null&&WebDavClient.Root("https://user:pw@nas.example/music")==null,"WebDAV HTTPS root and credential separation");
+                Check(!WebDavClient.Within(davRoot,new Uri("https://other.example/music/a.mp3"))&&!WebDavClient.Within(davRoot,new Uri("https://nas.example/music-other/a.mp3")),"WebDAV scope boundary");
+                var listing=WebDavClient.Parse(davRoot,davRoot,"<multistatus xmlns=\"DAV:\"><response><href>/music/song.mp3</href><propstat><prop><resourcetype/></prop><status>HTTP/1.1 200 OK</status></propstat></response><response><href>/other/secret.mp3</href><propstat><prop><resourcetype/></prop><status>HTTP/1.1 200 OK</status></propstat></response></multistatus>");
+                Check(listing.Length==1&&listing[0].Uri.AbsolutePath=="/music/song.mp3"&&!listing[0].Directory,"WebDAV directory listing");
                 var selected=LocalMusic.Collect(new[]{folder,nested,folder},CancellationToken.None);
                 Check(selected.Count==1&&selected[0]==nested,"Folder scan, nested audio and duplicate handling");
                 var fixtureLibrary=new Library();

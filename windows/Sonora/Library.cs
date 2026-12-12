@@ -43,6 +43,9 @@ public sealed class Library
     public int BassBoostDb {get;set;}
     public bool ProtectAudioPeaks {get;set;}=true;
     public string NetworkFolder {get;set;}="";
+    public string WebDavUrl {get;set;}="";
+    public string WebDavUser {get;set;}="";
+    public List<Track> WebDavTracks {get;set;}=new();
     public string OutputDevice {get;set;}="";
     public bool AutoHeadphones {get;set;}=true;
     public bool ResumeAfterDeviceLoss {get;set;}=true;
@@ -96,7 +99,7 @@ public sealed class Library
         // the owner thread, then serialize and write on the background worker.
         var snapshot=(Library)MemberwiseClone();
         snapshot.Favorites=Favorites.ToList();snapshot.Downloads=Downloads.ToList();
-        snapshot.LocalTracks=LocalTracks.ToList();snapshot.History=History.ToList();
+        snapshot.LocalTracks=LocalTracks.ToList();snapshot.History=History.ToList();snapshot.WebDavTracks=WebDavTracks.ToList();
         snapshot.LastQueue=LastQueue.ToList();snapshot.SearchSources=SearchSources.ToList();
         snapshot.Playlists=Playlists.ToDictionary(x=>x.Key,x=>x.Value.ToList(),Playlists.Comparer);
         snapshot.EqualizerBands=EqualizerBands.ToArray();

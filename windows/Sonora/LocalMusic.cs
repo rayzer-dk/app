@@ -11,7 +11,7 @@ internal static class LocalMusic
     private static readonly HashSet<string> Extensions=new(AudioExtensions,StringComparer.OrdinalIgnoreCase);
     internal static string FileFilter=>"Аудиофайлы|"+string.Join(";",AudioExtensions.Select(x=>"*"+x))+"|Все файлы|*.*";
     internal static bool Supported(string path)=>Extensions.Contains(Path.GetExtension(path));
-    internal static List<string> Collect(IEnumerable<string> inputs,CancellationToken ct)
+    internal static List<string> Collect(IEnumerable<string> inputs,CancellationToken ct,bool allowNetwork=false)
     {
         var result=new List<string>();var seen=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var directories=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -21,7 +21,7 @@ internal static class LocalMusic
         {
             ct.ThrowIfCancellationRequested();
             try{
-                if(string.IsNullOrWhiteSpace(raw)||raw.StartsWith(@"\\")||raw.Contains("://"))continue;
+                if(string.IsNullOrWhiteSpace(raw)||(!allowNetwork&&raw.StartsWith(@"\\"))||raw.StartsWith(@"\\?\")||raw.StartsWith(@"\\.\")||raw.Contains("://"))continue;
                 var path=Path.GetFullPath(raw);
                 if(File.Exists(path)){if((File.GetAttributes(path)&FileAttributes.ReparsePoint)==0&&Supported(path)&&seen.Add(path))result.Add(path);continue;}
                 if(!Directory.Exists(path)||!directories.Add(path)||(File.GetAttributes(path)&FileAttributes.ReparsePoint)!=0)continue;

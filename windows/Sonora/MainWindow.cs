@@ -178,7 +178,7 @@ public sealed class MainWindow:Window
                queue.All(t=>saved.Sources.Contains(t.Source)))
                 queuePages=new QueuePageState(saved.Source,saved.Query??"",saved.Sources.Distinct().ToArray(),saved.Page,saved.Ended);
         }
-        Title="Sonora v0.5.1";
+        Title="Sonora v0.5.2";
         var initialScale=Math.Clamp(library.UiScale,90,125)/100.0;
         var initialSize=ResolveMainSize(library.MainWidth,library.MainHeight,initialScale,SystemParameters.WorkArea.Height);
         MinWidth=440*initialScale;MaxWidth=650*initialScale;MinHeight=390*initialScale;
@@ -414,7 +414,7 @@ public sealed class MainWindow:Window
         g.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star)});g.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});
         var brand=Horizontal();var logo=new Border{Width=22,Height=22,CornerRadius=new CornerRadius(6),Background=B("Accent"),Child=new LucideGlyph{Icon="music",Width=15,Height=15,Foreground=B("AccentInk"),HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center}};
         brand.Children.Add(logo);var text=Label(compact?"Sonora":"Sonora",compact?13:15,false,true);text.Margin=new Thickness(6,0,0,0);brand.Children.Add(text);
-        if(!compact){var version=Label("v0.5.1",11,true);version.Margin=new Thickness(7,1,0,0);brand.Children.Add(version);}
+        if(!compact){var version=Label("v0.5.2",11,true);version.Margin=new Thickness(7,1,0,0);brand.Children.Add(version);}
 
         Add(g,brand,0);
         var buttons=Horizontal();
@@ -975,7 +975,7 @@ public sealed class MainWindow:Window
             Clipboard.SetFileDropList(files);SetStatus("Скопировано файлов: "+paths.Length+" · вставьте в папку");
         }catch(Exception e)when(e is System.Runtime.InteropServices.ExternalException or IOException or UnauthorizedAccessException or ArgumentException){SetStatus("Не удалось скопировать файлы: "+SafeError(e));}
     }
-    private List<Track> Rows()=>section switch{"Избранное"=>library.Favorites.Where(t=>t.Source!=Radio.Source).ToList(),"Избранное радио"=>library.Favorites.Where(t=>t.Source==Radio.Source).ToList(),"Моя музыка"=>library.LocalTracks.Concat(library.Downloads.Where(t=>t.Id.StartsWith("local:",StringComparison.Ordinal))).DistinctBy(t=>t.LocalFile,StringComparer.OrdinalIgnoreCase).ToList(),"Загрузки"=>library.Downloads.Where(t=>!t.Id.StartsWith("local:",StringComparison.Ordinal)).ToList(),"История"=>library.History,"Очередь"=>queue,"Плейлисты"=>playlistName.Length>0&&library.Playlists.TryGetValue(playlistName,out var playlist)?playlist:library.Playlists.Values.SelectMany(x=>x).DistinctBy(x=>x.Id).ToList(),_=>catalog};
+    private List<Track> Rows()=>section switch{"Избранное"=>library.Favorites.Where(t=>t.Source!=Radio.Source).ToList(),"Избранное радио"=>library.Favorites.Where(t=>t.Source==Radio.Source).ToList(),"Моя музыка"=>library.LocalTracks.Concat(library.Downloads.Where(t=>t.Id.StartsWith("local:",StringComparison.Ordinal))).DistinctBy(t=>t.LocalFile,StringComparer.OrdinalIgnoreCase).ToList(),"WebDAV"=>library.WebDavTracks,"Загрузки"=>library.Downloads.Where(t=>!t.Id.StartsWith("local:",StringComparison.Ordinal)).ToList(),"История"=>library.History,"Очередь"=>queue,"Плейлисты"=>playlistName.Length>0&&library.Playlists.TryGetValue(playlistName,out var playlist)?playlist:library.Playlists.Values.SelectMany(x=>x).DistinctBy(x=>x.Id).ToList(),_=>catalog};
     private static T? Ancestor<T>(DependencyObject? node) where T:DependencyObject
     {
         while(node!=null){if(node is T match)return match;node=node is System.Windows.Media.Visual or System.Windows.Media.Media3D.Visual3D?VisualTreeHelper.GetParent(node):LogicalTreeHelper.GetParent(node);}return null;
@@ -1010,7 +1010,7 @@ public sealed class MainWindow:Window
             }
         }
     }
-    private bool CanRemoveTrack(Track t)=>section is "Очередь" or "Плейлисты" or "Избранное" or "Избранное радио" or "История"||t.Local&&(section is "Моя музыка" or "Загрузки");
+    private bool CanRemoveTrack(Track t)=>section is "Очередь" or "Плейлисты" or "Избранное" or "Избранное радио" or "История" or "WebDAV"||t.Local&&(section is "Моя музыка" or "Загрузки");
     private bool HasRemoveRowAction(Track t)=>t.Local&&CanRemoveTrack(t);
     private string RemoveTrackLabel()=>section switch{"Очередь"=>"Убрать из очереди","Плейлисты"=>"Убрать из плейлиста",_=>"Убрать из списка (файл сохранится)"};
     private void RemoveTrackFromList(Track t)=>RemoveTracksFromList(new[]{t});
@@ -1035,6 +1035,7 @@ public sealed class MainWindow:Window
             else foreach(var entriesInList in library.Playlists.Values)entriesInList.RemoveAll(x=>x.Id==t.Id);
         }else if(section is "Избранное" or "Избранное радио")library.Favorites.RemoveAll(x=>x.Id==t.Id);
         else if(section=="История")library.History.RemoveAll(x=>x.Id==t.Id);
+        else if(section=="WebDAV")library.WebDavTracks.RemoveAll(x=>x.Id==t.Id);
         }
         SaveQueueState();Persist();RefreshRows();SetStatus("Убрано из списка: "+selected.Length+" · файлы сохранены");
     }
@@ -1894,13 +1895,13 @@ public sealed class MainWindow:Window
     {
         if(exiting)return;if(paths.Length==0){ShowFromTray();return;}Show();Activate();_=ImportLocal(paths,true);
     }
-    internal async Task ImportLocal(string[] paths,bool play)
+    internal async Task ImportLocal(string[] paths,bool play,bool allowNetwork=false)
     {
         if(exiting||paths.Length==0)return;
         importCancel?.Cancel();var cts=new CancellationTokenSource();importCancel=cts;
         SetStatus("Поиск музыкальных файлов…");
         try{
-            var files=await Task.Run(()=>LocalMusic.Collect(paths,cts.Token),cts.Token);
+            var files=await Task.Run(()=>LocalMusic.Collect(paths,cts.Token,allowNetwork),cts.Token);
             if(exiting||cts.IsCancellationRequested||importCancel!=cts)return;
             if(files.Count==0){SetStatus("Поддерживаемые музыкальные файлы не найдены");return;}
             var rows=library.AddLocalBatch(files);Persist();
@@ -1920,6 +1921,29 @@ public sealed class MainWindow:Window
         using var d=new Forms.FolderBrowserDialog{Description="Выберите папку с музыкой"};
         if(d.ShowDialog()==Forms.DialogResult.OK)_=ImportLocal(new[]{d.SelectedPath},false);
     }
+    private void OpenWebDav()
+    {
+        var w=new Window{Title="Подключение WebDAV",Owner=this,Width=420,SizeToContent=SizeToContent.Height,WindowStartupLocation=WindowStartupLocation.CenterOwner,Background=B("Panel"),Foreground=B("Fg"),ResizeMode=ResizeMode.NoResize};
+        var stack=new StackPanel{Margin=new Thickness(12)};
+        var note=Label("HTTPS-адрес папки с музыкой. Пароль используется только в текущем сеансе. Для защищённого сервера после перезапуска подключитесь заново.",12,true);note.TextWrapping=TextWrapping.Wrap;stack.Children.Add(note);
+        stack.Children.Add(Label("Адрес папки",12));var url=new TextBox{Text=library.WebDavUrl,Margin=new Thickness(0,4,0,8)};stack.Children.Add(url);
+        stack.Children.Add(Label("Имя пользователя",12));var user=new TextBox{Text=library.WebDavUser,Margin=new Thickness(0,4,0,8)};stack.Children.Add(user);
+        stack.Children.Add(Label("Пароль",12));var password=new PasswordBox{Margin=new Thickness(0,4,0,8)};stack.Children.Add(password);
+        stack.Children.Add(Btn("Подключить",()=>{var address=WebDavClient.Root(url.Text.Trim());if(address==null){SetStatus("WebDAV: укажите HTTPS-адрес папки");return;}var login=user.Text.Trim();var secret=password.Password;password.Clear();w.Close();_=ImportWebDav(address,login,secret);},true));
+        w.Content=stack;ShowThemedDialog(w);
+    }
+    private async Task ImportWebDav(Uri root,string user,string password)
+    {
+        importCancel?.Cancel();var cts=new CancellationTokenSource();importCancel=cts;SetStatus("WebDAV: загрузка каталога…");
+        try{
+            var rows=await providers.WebDav.Connect(root.AbsoluteUri,user,password,cts.Token);
+            if(exiting||importCancel!=cts||cts.IsCancellationRequested)return;
+            library.WebDavUrl=root.AbsoluteUri;library.WebDavUser=user;library.WebDavTracks=rows;Persist();
+            if(!mini)SelectSection("WebDAV");SetStatus("WebDAV: композиций "+rows.Count);
+        }catch(OperationCanceledException){if(!exiting&&importCancel==cts)SetStatus("WebDAV: время ожидания истекло");}
+        catch(Exception e){if(!exiting&&importCancel==cts)SetStatus(SafeError(e));}
+        finally{if(importCancel==cts)importCancel=null;cts.Dispose();}
+    }
     private void OpenNetworkFolder()
     {
         var w=new Window{Title="Сетевая папка NAS / WebDAV",Owner=this,Width=420,SizeToContent=SizeToContent.Height,WindowStartupLocation=WindowStartupLocation.CenterOwner,Background=B("Panel"),Foreground=B("Fg"),ResizeMode=ResizeMode.NoResize};
@@ -1928,7 +1952,7 @@ public sealed class MainWindow:Window
         var path=new TextBox{Margin=new Thickness(0,8,0,8),Text=library.NetworkFolder};stack.Children.Add(path);
         stack.Children.Add(Btn("Добавить музыку",()=>{
             var value=path.Text.Trim();if(!Path.IsPathFullyQualified(value)||Uri.TryCreate(value,UriKind.Absolute,out var address)&&!address.IsFile){SetStatus("Укажите сетевой путь Windows, а не HTTP URL");return;}
-            library.NetworkFolder=value;Persist();w.Close();_=ImportLocal(new[]{value},false);
+            library.NetworkFolder=value;Persist();w.Close();_=ImportLocal(new[]{value},false,allowNetwork:true);
         },true));w.Content=stack;ShowThemedDialog(w);
     }
     private void ChooseFolder()
@@ -2050,12 +2074,13 @@ public sealed class MainWindow:Window
             b.Height=30;b.MinHeight=0;b.Padding=new Thickness(9,4,9,4);
             b.Margin=new Thickness(0,0,0,4);nav.Children.Add(b);
         }
-        foreach(var item in new[]{("music","Каталог"),("radio","Радио"),("heart","Избранное"),("radio","Избранное радио"),("folder-open","Моя музыка"),("download","Загрузки"),("clock","История"),("list","Очередь"),("list-music","Плейлисты")}){
+        foreach(var item in new[]{("music","Каталог"),("radio","Радио"),("heart","Избранное"),("radio","Избранное радио"),("folder-open","Моя музыка"),("folder-open","WebDAV"),("download","Загрузки"),("clock","История"),("list","Очередь"),("list-music","Плейлисты")}){
             var name=item.Item2;Entry(item.Item1,name,()=>SelectSection(name),name==section);
         }
         nav.Children.Add(new Separator{Margin=new Thickness(0,6,0,10)});
         Entry("file-plus","Добавить файлы",ImportFiles);
         Entry("folder-open","Добавить папку",ImportFolder);
+        Entry("folder-open","Подключить WebDAV",OpenWebDav);
         Entry("folder-open","Папка загрузок",ChooseFolder);
         Entry("arrow-up-right","VK Музыка · браузер",OpenVkMusic);
         Entry("settings","Настройки",SettingsDialog);
@@ -2151,6 +2176,7 @@ public sealed class MainWindow:Window
         formatInfo.TextWrapping=TextWrapping.Wrap;s.Children.Add(formatInfo);
 
         s.Children.Add(Btn("Сетевая папка NAS / WebDAV",OpenNetworkFolder));
+        s.Children.Add(Btn("Подключить WebDAV по HTTPS",OpenWebDav));
         s.Children.Add(Label("Устройство вывода",15,false,true));
         var devices=new List<(string Id,string Name)>{("","По умолчанию Windows")};devices.AddRange(audio.Devices());
         var output=new ComboBox{ItemsSource=devices.Select(x=>x.Name).ToList(),SelectedIndex=Math.Max(0,devices.FindIndex(x=>x.Id==library.OutputDevice)),Margin=new Thickness(0,6,0,12)};s.Children.Add(output);
