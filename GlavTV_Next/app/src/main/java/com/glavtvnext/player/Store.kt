@@ -25,18 +25,19 @@ class Store(context: Context) {
         saveFeeds(items.map { it.withRestriction() })
     }
     private fun saveFeeds(items: List<Feed>) = set("feeds", JSONArray().apply { items.forEach { put(JSONObject().put("name", it.name).put("url", it.url).put("type", it.type).put("sourceId", it.sourceId).put("ageRestricted",it.isRestricted()).put("logo",it.logo)) } }.toString())
-    fun cache(): List<Video> = runCatching { parseJson(get("cache", "[]")) }.getOrDefault(emptyList())
+    fun cache(): List<Video> = runCatching { parseJson(get("cache", "[]"),cached=true) }.getOrDefault(emptyList())
     fun cache(items: List<Video>) = set("cache", JSONArray().apply { items.forEach { put(JSONObject().put("title",it.title).put("url",it.url).put("image",it.image).put("category",it.category).put("description",it.description).put("mime",it.mime).put("ageRestricted",it.ageRestricted).put("sourceId",it.sourceId).put("feedId",it.feedId)) } }.toString())
 }
-fun parseJson(text: String, base:String=""): List<Video> {
-    require(text.length<=CatalogTransport.MAX_BYTES)
+fun parseJson(text: String, base:String="",cached:Boolean=false): List<Video> {
+    require(cached || text.length<=CatalogTransport.MAX_BYTES)
     val a = JSONArray(text)
-    return (0 until minOf(a.length(),10000)).mapNotNull { i ->
+    return (0 until if(cached)a.length() else minOf(a.length(),10000)).mapNotNull { i ->
         val o = a.optJSONObject(i) ?: return@mapNotNull null
         fun field(vararg keys:String)=keys.asSequence().map{o.optString(it).trim()}.firstOrNull{it.isNotBlank() && it!="null"}.orEmpty()
         val url=mediaUrl(field("url","media_url","mediaUrl","src","video_url","audio_url"),base)
         if (!playableUrl(url)) return@mapNotNull null
         val rawType=field("mime","mimeType","mime_type","contentType","content_type","type")
+        if(!cached && rawType.substringBefore(";").trim().lowercase(java.util.Locale.ROOT) in setOf("text/html","application/json","input","command"))return@mapNotNull null
         val mime=resolveMediaMime(rawType,url)
         val image=listOf("image","logo","poster","thumbnail","thumbnail_url","cover","coverUrl","image_url","preview").asSequence()
             .map{artworkUrl(o.optString(it),base)}.firstOrNull{it.isNotBlank()}.orEmpty()
