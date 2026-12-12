@@ -20,6 +20,8 @@ public sealed class Playback : IDisposable
     private float[] bands=new float[10];
     private float preamp;
     private bool equalizerEnabled=true;
+    private int bassBoostDb;
+    private bool protectAudioPeaks=true;
     private Track? selectedTrack;
     private string device="";
     internal int CrossfadeMilliseconds {get;set;}=0;
@@ -56,11 +58,12 @@ public sealed class Playback : IDisposable
     }
     internal static string[] LoudnessOptions(string replayGain)
     {
-        var mode=replayGain is "album" or "none"?replayGain:"track";
+        var automatic=replayGain=="auto";
+        var mode=replayGain is "album" or "none"?replayGain:automatic?"none":"track";
         // ReplayGain is a constant gain from the recording's tags. Do not
         // inherit VLC's global compressor, normvol or other dynamic effects.
         // Untagged tracks use unity gain, not a guessed correction.
-        return new[]{"--ignore-config","--audio-filter=","--audio-replay-gain-mode="+mode,
+        return new[]{"--ignore-config",automatic?"--audio-filter=normvol":"--audio-filter=","--audio-replay-gain-mode="+mode,
             "--audio-replay-gain-preamp=0","--audio-replay-gain-default=0","--audio-replay-gain-peak-protection"};
     }
     public Playback(bool test=false,string replayGain="track")
@@ -105,12 +108,28 @@ public sealed class Playback : IDisposable
     }
     public (string Id,string Name)[] Devices()=>Player.AudioOutputDeviceEnum.Where(d=>!string.IsNullOrEmpty(d.DeviceIdentifier)).Select(d=>(d.DeviceIdentifier,d.Description??d.DeviceIdentifier)).ToArray();
     public void SetDevice(string id){lock(mixLock){device=id;first.Player.SetOutputDevice(id);if(second!=null)second.Player.SetOutputDevice(id);}}
+    internal static (float[] Bands,float Preamp) EffectiveEq(float[] values,float level,bool enabled,int bass,bool protect)
+    {
+        var result=Enumerable.Range(0,10).Select(i=>enabled&&i<values.Length&&float.IsFinite(values[i])?Math.Clamp(values[i],-20,20):0f).ToArray();
+        var boost=Math.Clamp(bass,0,9);
+        result[0]=Math.Clamp(result[0]+boost,-20,20);result[1]=Math.Clamp(result[1]+boost*.6f,-20,20);result[2]=Math.Clamp(result[2]+boost*.2f,-20,20);
+        var gain=enabled&&float.IsFinite(level)?Math.Clamp(level,-20,20):0;
+        // Conservative digital headroom, not a measured true-peak brickwall limiter.
+        if(protect&&result.Any(x=>x>0))gain=Math.Min(gain,-Math.Min(20,result.Where(x=>x>0).Sum()+1));
+        else if(protect)gain=Math.Min(gain,0);
+        return(result,gain);
+    }
+    public bool SetSoundEnhancements(int bass,bool protect)
+    {
+        lock(mixLock){bassBoostDb=Math.Clamp(bass,0,9);protectAudioPeaks=protect;var ok=ApplyEq(first);if(second!=null)ok=ApplyEq(second)&&ok;return ok;}
+    }
     private bool ApplyEq(Slot slot)
     {
-        if(!equalizerEnabled)return slot.Player.UnsetEqualizer();
+        if(!equalizerEnabled&&bassBoostDb==0)return slot.Player.UnsetEqualizer();
+        var settings=EffectiveEq(bands,preamp,equalizerEnabled,bassBoostDb,protectAudioPeaks);
         using var equalizer=new Equalizer();
-        equalizer.SetPreamp(Math.Clamp(preamp,-20,20));
-        for(uint i=0;i<equalizer.BandCount&&i<bands.Length;i++)equalizer.SetAmp(Math.Clamp(bands[i],-20,20),i);
+        equalizer.SetPreamp(settings.Preamp);
+        for(uint i=0;i<equalizer.BandCount&&i<settings.Bands.Length;i++)equalizer.SetAmp(settings.Bands[i],i);
         return slot.Player.SetEqualizer(equalizer);
     }
     public bool ApplyEqualizer(float[] values,float level,bool enabled=true)

@@ -40,6 +40,9 @@ public sealed class Library
     public string RadioLanguage {get;set;}="";
     public string RadioGenre {get;set;}="";
     public string ReplayGain {get;set;}="track";
+    public int BassBoostDb {get;set;}
+    public bool ProtectAudioPeaks {get;set;}=true;
+    public string NetworkFolder {get;set;}="";
     public string OutputDevice {get;set;}="";
     public Dictionary<string,EqualizerProfile> EqualizerProfiles {get;set;}=new();
     public Track? LastTrack {get;set;}

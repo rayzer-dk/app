@@ -293,6 +293,9 @@ internal static class SelfTest
                 Check(Playback.Ease(.5)==.5&&Playback.OutputVolume(75,1)==75&&Playback.OutputVolume(75,0)==0,"Independent manual fade and master level");
                 Check(Playback.LoudnessOptions("track").Contains("--audio-replay-gain-mode=track")&&Playback.LoudnessOptions("track").Contains("--audio-filter=")&&Playback.LoudnessOptions("track").Contains("--audio-replay-gain-default=0"),"Static tagged ReplayGain without compressor");
                 Check(Playback.LoudnessOptions("none").Contains("--audio-replay-gain-mode=none"),"Normalization disabled");
+                Check(Playback.LoudnessOptions("auto").Contains("--audio-filter=normvol")&&Playback.LoudnessOptions("auto").Contains("--audio-replay-gain-mode=none"),"Opt-in dynamic level control");
+                var boosted=Playback.EffectiveEq(new float[10],0,false,6,true);Check(boosted.Bands[0]==6&&boosted.Preamp< -6,"Bass boost with conservative EQ headroom");
+                var unprotected=Playback.EffectiveEq(new float[10],0,false,6,false);Check(unprotected.Preamp==0,"Optional headroom");
                 var originalDefaults=new Library{CrossfadeMs=1800,FadeInMs=350,FadeOutMs=500};
                 originalDefaults.MigrateLoudness();
                 Check(originalDefaults.CrossfadeMs==0&&originalDefaults.FadeInMs==0&&originalDefaults.FadeOutMs==0,"Migrate old default fade effects");

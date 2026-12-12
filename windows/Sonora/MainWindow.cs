@@ -160,7 +160,7 @@ public sealed class MainWindow:Window
     {
         testMode=smokeTest;
         library.MiniLayoutRevision=1;
-        if(smokeTest&&!deferAudio){audioEngine=CreatePlayback(smokeTest,library.ReplayGain,library.Volume,library.EqualizerBands.ToArray(),library.EqualizerPreamp,library.EqualizerEnabled,library.OutputDevice,library.CrossfadeMs,library.FadeInMs,library.FadeOutMs);BindAudio(audioEngine);}
+        if(smokeTest&&!deferAudio){audioEngine=CreatePlayback(smokeTest,library.ReplayGain,library.Volume,library.EqualizerBands.ToArray(),library.EqualizerPreamp,library.EqualizerEnabled,library.OutputDevice,library.CrossfadeMs,library.FadeInMs,library.FadeOutMs);audioEngine.SetSoundEnhancements(library.BassBoostDb,library.ProtectAudioPeaks);BindAudio(audioEngine);}
         current=library.LastTrack;resumePosition=Math.Max(0,library.LastPosition);if(current!=null){
             queue=library.LastQueue.ToList();
             var restored=queue.Any(t=>t.Id==current.Id);
@@ -170,7 +170,7 @@ public sealed class MainWindow:Window
                queue.All(t=>saved.Sources.Contains(t.Source)))
                 queuePages=new QueuePageState(saved.Source,saved.Query??"",saved.Sources.Distinct().ToArray(),saved.Page,saved.Ended);
         }
-        Title="Sonora v0.4.9";
+        Title="Sonora v0.5.0";
         var initialScale=Math.Clamp(library.UiScale,90,125)/100.0;
         var initialSize=ResolveMainSize(library.MainWidth,library.MainHeight,initialScale,SystemParameters.WorkArea.Height);
         MinWidth=440*initialScale;MaxWidth=650*initialScale;MinHeight=390*initialScale;
@@ -256,7 +256,7 @@ public sealed class MainWindow:Window
         var engine=await Task.Run(()=>CreatePlayback(testMode,gain,volume,bands,preamp,eqEnabled,output,crossfade,fadeIn,fadeOut));
         if(exiting){await Task.Run(engine.Dispose);throw new OperationCanceledException();}
         // Volume may have been changed while the native engine was starting.
-        try{engine.SetVolume(library.Volume);engine.ApplyEqualizer(library.EqualizerBands,library.EqualizerPreamp,library.EqualizerEnabled);audioEngine=engine;BindAudio(engine);}
+        try{engine.SetVolume(library.Volume);engine.ApplyEqualizer(library.EqualizerBands,library.EqualizerPreamp,library.EqualizerEnabled);engine.SetSoundEnhancements(library.BassBoostDb,library.ProtectAudioPeaks);audioEngine=engine;BindAudio(engine);}
         catch{await Task.Run(engine.Dispose);audioEngine=null;throw;}
     }
     internal async Task CloseStartupProbeAsync()
@@ -352,7 +352,7 @@ public sealed class MainWindow:Window
         g.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star)});g.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});
         var brand=Horizontal();var logo=new Border{Width=22,Height=22,CornerRadius=new CornerRadius(6),Background=B("Accent"),Child=new LucideGlyph{Icon="music",Width=15,Height=15,Foreground=B("AccentInk"),HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center}};
         brand.Children.Add(logo);var text=Label(compact?"Sonora":"Sonora",compact?13:15,false,true);text.Margin=new Thickness(6,0,0,0);brand.Children.Add(text);
-        if(!compact){var version=Label("v0.4.9",11,true);version.Margin=new Thickness(7,1,0,0);brand.Children.Add(version);}
+        if(!compact){var version=Label("v0.5.0",11,true);version.Margin=new Thickness(7,1,0,0);brand.Children.Add(version);}
 
         Add(g,brand,0);
         var buttons=Horizontal();
@@ -409,7 +409,7 @@ public sealed class MainWindow:Window
             chooser.SelectionChanged+=(_,_)=>{playlistName=chooser.SelectedIndex<=0?"":chooser.SelectedItem as string??"";RefreshRows();};
             bar.Children.Add(chooser);bar.Children.Add(Btn("Импорт M3U",ImportPlaylist));bar.Children.Add(Btn("Экспорт M3U",ExportPlaylist));Add(content,bar,1);
         }
-        list=new ListBox{Background=B("Panel"),Foreground=B("Fg"),BorderThickness=new Thickness(0),Padding=new Thickness(3),HorizontalContentAlignment=HorizontalAlignment.Stretch,SelectionMode=SelectionMode.Single};
+        list=new ListBox{Background=B("Panel"),Foreground=B("Fg"),BorderThickness=new Thickness(0),Padding=new Thickness(3),HorizontalContentAlignment=HorizontalAlignment.Stretch,SelectionMode=SelectionMode.Extended};
         list.SetValue(ScrollViewer.HorizontalScrollBarVisibilityProperty,ScrollBarVisibility.Disabled);
         list.SetValue(VirtualizingPanel.IsVirtualizingProperty,true);list.SetValue(VirtualizingPanel.VirtualizationModeProperty,VirtualizationMode.Recycling);list.SetValue(ScrollViewer.CanContentScrollProperty,true);list.SetValue(VirtualizingPanel.CacheLengthProperty,new VirtualizationCacheLength(0.5));
         if(!library.CompactRows)list.ItemTemplate=normalRowTemplate??=(DataTemplate)XamlReader.Parse(@"<DataTemplate xmlns=""http://schemas.microsoft.com/winfx/2006/xaml/presentation"" xmlns:local=""clr-namespace:Sonora;assembly=Sonora""><Grid Margin=""3,1"" Height=""43""><Grid.ColumnDefinitions><ColumnDefinition Width=""40""/><ColumnDefinition Width=""*""/><ColumnDefinition Width=""Auto""/><ColumnDefinition Width=""Auto""/></Grid.ColumnDefinitions><Border Background=""{DynamicResource Surface}"" CornerRadius=""9"" Width=""32"" Height=""32"" HorizontalAlignment=""Left""><local:CoverView Cursor=""Hand"" ToolTip=""Информация о композиции"" LocalFile=""{Binding LocalFile}"" Address=""{Binding ArtworkUrl}""/></Border><StackPanel Grid.Column=""1"" VerticalAlignment=""Center""><TextBlock Text=""{Binding Title}"" FontSize=""13"" FontWeight=""SemiBold"" TextTrimming=""CharacterEllipsis""/><TextBlock Text=""{Binding Artist}"" HorizontalAlignment=""Left"" Tag=""artist-search"" Cursor=""Hand"" ToolTip=""Найти композиции исполнителя"" Foreground=""{DynamicResource Muted}"" FontSize=""12"" TextTrimming=""CharacterEllipsis""/></StackPanel><Button Grid.Column=""2"" Tag=""favorite"" CommandParameter=""{Binding}"" Margin=""2"" ToolTip=""Избранное""><local:LucideGlyph Icon=""heart"" Width=""17"" Height=""17""/></Button><Button Grid.Column=""3"" Tag=""download"" CommandParameter=""{Binding}"" Margin=""2"" ToolTip=""Скачать""><local:LucideGlyph Icon=""download"" Width=""17"" Height=""17""/></Button></Grid></DataTemplate>");
@@ -420,10 +420,13 @@ public sealed class MainWindow:Window
         var owner=list;
         owner.ItemContainerGenerator.StatusChanged+=(_,_)=>QueueVisibleRows(owner);
         owner.AddHandler(ScrollViewer.ScrollChangedEvent,new ScrollChangedEventHandler((_,e)=>{if(list!=owner||exiting)return;QueueVisibleRows(owner);if(e.VerticalChange>0&&e.ExtentHeight>e.ViewportHeight&&e.VerticalOffset+e.ViewportHeight>=e.ExtentHeight-2&&(section is "Каталог" or "Радио")&&catalogCancel==null&&!endOfCatalog&&page<(section=="Радио"?Radio.MaxPages:100))_=LoadCatalog(true);}));
-        owner.PreviewMouseRightButtonDown+=(_,e)=>{if(Ancestor<ListBoxItem>(e.OriginalSource as DependencyObject)?.DataContext is Track t){owner.SelectedItem=t;owner.ContextMenu=TrackMenu(t);}};
+        owner.PreviewMouseRightButtonDown+=(_,e)=>{if(Ancestor<ListBoxItem>(e.OriginalSource as DependencyObject)?.DataContext is Track t){if(!owner.SelectedItems.Contains(t))owner.SelectedItem=t;owner.ContextMenu=TrackMenu(t);}};
         AttachTrackDrag(owner,section=="Очередь");
         list.PreviewMouseLeftButtonUp+=(_,e)=>{var node=e.OriginalSource as DependencyObject;if(Ancestor<ListBoxItem>(node)?.DataContext is not Track track)return;if(Ancestor<CoverView>(node)!=null){e.Handled=true;ShowTrackInfo(track);}else if(Ancestor<TextBlock>(node) is TextBlock label&&Equals(label.Tag,"artist-search")){e.Handled=true;SearchArtist(track);}};
-        list.PreviewKeyDown+=(_,e)=>{if(e.Key==Key.Delete&&list?.SelectedItem is Track t&&CanRemoveTrack(t)){RemoveTrackFromList(t);e.Handled=true;}};
+        list.PreviewKeyDown+=(_,e)=>{
+            if(e.Key==Key.Delete){var selected=SelectedTracks().Where(CanRemoveTrack).ToArray();if(selected.Length>0){RemoveTracksFromList(selected);e.Handled=true;}}
+            else if(e.Key==Key.C&&Keyboard.Modifiers.HasFlag(ModifierKeys.Control)){CopySelectedFiles();e.Handled=true;}
+        };
         list.MouseDoubleClick+=(_,e)=>{if(Ancestor<Button>(e.OriginalSource as DependencyObject)==null&&Ancestor<CoverView>(e.OriginalSource as DependencyObject)==null&&!Equals(Ancestor<TextBlock>(e.OriginalSource as DependencyObject)?.Tag,"artist-search")&&Ancestor<ListBoxItem>(e.OriginalSource as DependencyObject)?.DataContext is Track t)Play(t);};
         list.AddHandler(Button.ClickEvent,new RoutedEventHandler((_,e)=>{if(e.OriginalSource is Button b&&b.CommandParameter is Track t){if(Equals(b.Tag,"favorite"))Favorite(t);if(Equals(b.Tag,"download")){if(HasRemoveRowAction(t))RemoveTrackFromList(t);else Download(t);}e.Handled=true;}}));
         var catalogSurface=new Grid();catalogSurface.Children.Add(Card(list,12,5));
@@ -730,6 +733,8 @@ public sealed class MainWindow:Window
             var export=CreateTrackDragData(a,false,out var exportEffects);
             if(exportEffects!=DragDropEffects.Copy||export?.GetData(DataFormats.FileDrop,false) is not string[] files||files.Length!=1||files[0]!=Path.GetFullPath(file)||export.GetDataPresent(QueueDragFormat,false))
                 throw new InvalidOperationException("Explorer local file drag payload / copy only");
+            var multiple=CreateTrackDragData(new[]{a,b},true,out var groupEffects);
+            if(groupEffects!=DragDropEffects.Copy||multiple?.GetData(QueueDragFormat,false) is not string[] groupIds||groupIds.Length!=2||multiple.GetData(DataFormats.FileDrop,false) is not string[] uniqueFiles||uniqueFiles.Length!=1)throw new InvalidOperationException("Multiple track drag and deduplicated file paths");
             var both=CreateTrackDragData(a,true,out var bothEffects);
             if(bothEffects!=DragDropEffects.Copy||both?.GetData(QueueDragFormat,false) is not string id||id!=a.Id||!both.GetDataPresent(DataFormats.FileDrop,false))
                 throw new InvalidOperationException("Queue drag supports Explorer copy and internal reorder");
@@ -883,6 +888,7 @@ public sealed class MainWindow:Window
     {
         if(mini||current==null||list==null||exiting)return;
         var view=list;var id=current.Id;
+        if(view.SelectedItems.Count>1){UpdateVisibleRows();return;}
         var target=view.Items.OfType<Track>().FirstOrDefault(t=>t.Id==id);
         view.SelectedItem=target;
         UpdateVisibleRows();
@@ -894,6 +900,19 @@ public sealed class MainWindow:Window
     }
     private void SelectSection(string name){RememberScroll();var wasRadio=source==Radio.Source;section=name;if(name=="Радио"){source=Radio.Source;query="";Build();if(!wasRadio)_=LoadCatalog(false);}else if(name=="Каталог"&&wasRadio){source=Providers.DefaultSource;query="";Build();_=LoadCatalog(false);}else Build();}
     private Track? Selected()=>list?.SelectedItem as Track??current;
+    private Track[] SelectedTracks()=>list is { } view&&view.SelectedItems.Count>0
+        ?view.Items.OfType<Track>().Where(t=>view.SelectedItems.Contains(t)).ToArray()
+        :Selected() is Track t?new[]{t}:Array.Empty<Track>();
+    private static string[] ExistingLocalPaths(IEnumerable<Track> rows)=>rows.Where(t=>t.Local&&File.Exists(t.LocalFile)).Select(t=>Path.GetFullPath(t.LocalFile)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+    private void CopySelectedFiles()
+    {
+        try{
+            var paths=ExistingLocalPaths(SelectedTracks());
+            if(paths.Length==0){SetStatus("Нет доступных локальных файлов");return;}
+            var files=new System.Collections.Specialized.StringCollection();files.AddRange(paths);
+            Clipboard.SetFileDropList(files);SetStatus("Скопировано файлов: "+paths.Length+" · вставьте в папку");
+        }catch(Exception e)when(e is System.Runtime.InteropServices.ExternalException or IOException or UnauthorizedAccessException or ArgumentException){SetStatus("Не удалось скопировать файлы: "+SafeError(e));}
+    }
     private List<Track> Rows()=>section switch{"Избранное"=>library.Favorites.Where(t=>t.Source!=Radio.Source).ToList(),"Избранное радио"=>library.Favorites.Where(t=>t.Source==Radio.Source).ToList(),"Моя музыка"=>library.LocalTracks.Concat(library.Downloads.Where(t=>t.Id.StartsWith("local:",StringComparison.Ordinal))).DistinctBy(t=>t.LocalFile,StringComparer.OrdinalIgnoreCase).ToList(),"Загрузки"=>library.Downloads.Where(t=>!t.Id.StartsWith("local:",StringComparison.Ordinal)).ToList(),"История"=>library.History,"Очередь"=>queue,"Плейлисты"=>playlistName.Length>0&&library.Playlists.TryGetValue(playlistName,out var playlist)?playlist:library.Playlists.Values.SelectMany(x=>x).DistinctBy(x=>x.Id).ToList(),_=>catalog};
     private static T? Ancestor<T>(DependencyObject? node) where T:DependencyObject
     {
@@ -929,14 +948,17 @@ public sealed class MainWindow:Window
             }
         }
     }
-    private bool CanRemoveTrack(Track t)=>section=="Очередь"||t.Local&&(section is "Моя музыка" or "Загрузки" or "Плейлисты");
+    private bool CanRemoveTrack(Track t)=>section is "Очередь" or "Плейлисты" or "Избранное" or "Избранное радио" or "История"||t.Local&&(section is "Моя музыка" or "Загрузки");
     private bool HasRemoveRowAction(Track t)=>t.Local&&CanRemoveTrack(t);
     private string RemoveTrackLabel()=>section switch{"Очередь"=>"Убрать из очереди","Плейлисты"=>"Убрать из плейлиста",_=>"Убрать из списка (файл сохранится)"};
-    private void RemoveTrackFromList(Track t)
+    private void RemoveTrackFromList(Track t)=>RemoveTracksFromList(new[]{t});
+    private void RemoveTracksFromList(IEnumerable<Track> tracks)
     {
-        if(!CanRemoveTrack(t))return;
+        var selected=tracks.Where(CanRemoveTrack).DistinctBy(x=>x.Id).ToArray();
+        if(selected.Length==0)return;
+        foreach(var t in selected){
         if(section=="Очередь"){
-            var index=queue.FindIndex(x=>x.Id==t.Id);if(index<0)return;
+            var index=queue.FindIndex(x=>x.Id==t.Id);if(index<0)continue;
             if(current?.Id==t.Id)removedCurrentQueueIndex=index;
             else if(removedCurrentQueueIndex is int anchor&&index<anchor)removedCurrentQueueIndex=anchor-1;
             queue.RemoveAll(x=>x.Id==t.Id);queuePages?.Removed.Add(t.Id);
@@ -949,8 +971,10 @@ public sealed class MainWindow:Window
         }else if(section=="Плейлисты"){
             if(playlistName.Length>0&&library.Playlists.TryGetValue(playlistName,out var entries))entries.RemoveAll(x=>x.Id==t.Id);
             else foreach(var entriesInList in library.Playlists.Values)entriesInList.RemoveAll(x=>x.Id==t.Id);
+        }else if(section is "Избранное" or "Избранное радио")library.Favorites.RemoveAll(x=>x.Id==t.Id);
+        else if(section=="История")library.History.RemoveAll(x=>x.Id==t.Id);
         }
-        SaveQueueState();Persist();RefreshRows();SetStatus("Убрано из списка · файл не удалён");
+        SaveQueueState();Persist();RefreshRows();SetStatus("Убрано из списка: "+selected.Length+" · файлы сохранены");
     }
     private static bool SameLocalEntry(Track a,Track b)=>a.Id==b.Id||a.Local&&b.Local&&string.Equals(a.LocalFile,b.LocalFile,StringComparison.OrdinalIgnoreCase);
     private ContextMenu TrackMenu(Track t)
@@ -961,8 +985,11 @@ public sealed class MainWindow:Window
         Item(library.IsFavorite(t)?"Убрать из избранного":"В избранное","heart",()=>Favorite(t));
         Item("Скачать","download",()=>Download(t),!t.Local&&Providers.SupportsDownload(t.Source));
         Item("Играть следующей","skip-forward",()=>{queue.RemoveAll(x=>x.Id==t.Id);var index=queue.FindIndex(x=>x.Id==current?.Id);queue.Insert(Math.Min(queue.Count,index+1),t);if(section=="Очередь")RefreshRows();SetStatus("Добавлено в очередь");},t.Id!=current?.Id);
-        Item("Добавить в плейлист","list-music",()=>{if(list!=null)list.SelectedItem=t;AddPlaylist();});
-        if(CanRemoveTrack(t))Item(RemoveTrackLabel(),"trash-2",()=>RemoveTrackFromList(t));
+        var selection=SelectedTracks();if(selection.Length==0||!selection.Any(x=>x.Id==t.Id))selection=new[]{t};
+        Item(selection.Length>1?"Добавить выбранные в плейлист ("+selection.Length+")":"Добавить в плейлист","list-music",()=>AddPlaylistTracks(selection));
+        if(selection.Any(x=>x.Local))Item("Копировать файлы","file-up",CopySelectedFiles);
+        var removable=selection.Where(CanRemoveTrack).ToArray();
+        if(removable.Length>0)Item(removable.Length>1?RemoveTrackLabel()+" ("+removable.Length+")":RemoveTrackLabel(),"trash-2",()=>RemoveTracksFromList(removable));
         if(t.Local&&File.Exists(t.LocalFile))Item("Показать в папке","folder-open",()=>{try{System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe"){UseShellExecute=true,Arguments="/select,\""+t.LocalFile+"\""});}catch(Exception e){SetStatus(SafeError(e));}});
         return menu;
     }
@@ -978,11 +1005,12 @@ public sealed class MainWindow:Window
     }
     private void RefreshRows()
     {
-        if(list==null)return;var target=list;var id=(target.SelectedItem as Track)?.Id;var offset=Child<ScrollViewer>(target)?.VerticalOffset??0;
+        if(list==null)return;var target=list;var ids=target.SelectedItems.OfType<Track>().Select(t=>t.Id).ToHashSet();var id=(target.SelectedItem as Track)?.Id;var offset=Child<ScrollViewer>(target)?.VerticalOffset??0;
         if(target.ItemsSource==null&&scrollPositions.TryGetValue(ScrollKey(),out var saved)){id=saved.Id;offset=saved.Offset;}
         var rows=Rows();
         if(target.ItemsSource==null&&current!=null&&rows.Any(t=>t.Id==current.Id))id=current.Id;
-        target.ItemsSource=new ObservableCollection<Track>(rows);target.SelectedItem=rows.FirstOrDefault(t=>t.Id==id);
+        target.ItemsSource=new ObservableCollection<Track>(rows);
+        if(ids.Count>1){foreach(var row in rows.Where(t=>ids.Contains(t.Id)))target.SelectedItems.Add(row);}else target.SelectedItem=rows.FirstOrDefault(t=>t.Id==id);
         Dispatcher.BeginInvoke(DispatcherPriority.Loaded,new Action(()=>{if(!exiting&&list==target){Child<ScrollViewer>(target)?.ScrollToVerticalOffset(offset);UpdateVisibleRows();}}));
     }
     private void SetStatus(string text){status=text;if(statusText!=null)statusText.Text=text;if(z3WebNotice!=null)z3WebNotice.Visibility=section=="Каталог"&&source=="Z3.FM"&&catalog.Count==0&&text.StartsWith("Z3.FM: HTTP 403",StringComparison.Ordinal)?Visibility.Visible:Visibility.Collapsed;}
@@ -1701,30 +1729,35 @@ public sealed class MainWindow:Window
         if(dialog.ShowDialog(this)!=true)return;
         try{var rows=Rows().ToArray();var copies=library.Downloads.ToArray();var count=await Task.Run(()=>PlaylistFiles.Export(dialog.FileName,rows,copies));if(!exiting)SetStatus("Экспортировано локальных файлов: "+count+" из "+rows.Length);}catch(Exception e){SetStatus(SafeError(e));}
     }
-    private static DataObject? CreateTrackDragData(Track track,bool queueRow,out DragDropEffects effects)
+    private static DataObject? CreateTrackDragData(Track track,bool queueRow,out DragDropEffects effects)=>CreateTrackDragData(new[]{track},queueRow,out effects);
+    private static DataObject? CreateTrackDragData(Track[] tracks,bool queueRow,out DragDropEffects effects)
     {
         effects=DragDropEffects.None;
         var data=new DataObject();
         // CF_HDROP: Windows Explorer receives the actual original file, not a title or a shortcut.
-        if(track.Local&&File.Exists(track.LocalFile)){
-            data.SetData(DataFormats.FileDrop,new[]{Path.GetFullPath(track.LocalFile)},false);
+        var files=ExistingLocalPaths(tracks);
+        if(files.Length>0){
+            data.SetData(DataFormats.FileDrop,files,false);
             effects=DragDropEffects.Copy;
         }
-        if(queueRow){
-            data.SetData(QueueDragFormat,track.Id,false);
+        if(queueRow&&tracks.Length>0){
+            data.SetData(QueueDragFormat,tracks.Length==1?(object)tracks[0].Id:tracks.Select(t=>t.Id).ToArray(),false);
             if(effects==DragDropEffects.None)effects=DragDropEffects.Move;
         }
         return effects==DragDropEffects.None?null:data;
     }
     private void AttachTrackDrag(ListBox owner,bool queueRow)
     {
-        Point start=default;Track? candidate=null;bool dragged=false;
+        Point start=default;Track? candidate=null;Track[]? group=null;bool dragged=false,heldSelection=false;
         owner.PreviewMouseLeftButtonDown+=(_,e)=>{
-            dragged=false;candidate=null;
+            dragged=false;candidate=null;group=null;heldSelection=false;
             var node=e.OriginalSource as DependencyObject;
             if(Ancestor<ButtonBase>(node)!=null||Ancestor<ScrollBar>(node)!=null)return;
             if(Ancestor<ListBoxItem>(node)?.DataContext is not Track track||!queueRow&&!track.Local)return;
             start=e.GetPosition(owner);candidate=track;
+            if(Keyboard.Modifiers==ModifierKeys.None&&owner.SelectedItems.Count>1&&owner.SelectedItems.Contains(track)){
+                group=owner.Items.OfType<Track>().Where(t=>owner.SelectedItems.Contains(t)).ToArray();heldSelection=true;e.Handled=true;
+            }
         };
         owner.PreviewMouseMove+=(_,e)=>{
             if(e.LeftButton!=MouseButtonState.Pressed){candidate=null;return;}
@@ -1732,14 +1765,14 @@ public sealed class MainWindow:Window
             var p=e.GetPosition(owner);
             if(Math.Abs(p.X-start.X)<SystemParameters.MinimumHorizontalDragDistance&&Math.Abs(p.Y-start.Y)<SystemParameters.MinimumVerticalDragDistance)return;
             var track=candidate;candidate=null;
-            var data=CreateTrackDragData(track,queueRow,out var effects);
+            var data=CreateTrackDragData(group??new[]{track},queueRow,out var effects);
             if(data==null){SetStatus("Локальный файл не найден");return;}
             dragged=true;draggingTrackOut=true;e.Handled=true;
             try{DragDrop.DoDragDrop(owner,data,effects);}
             catch(System.Runtime.InteropServices.COMException ex){SetStatus("Не удалось перетащить файл: "+SafeError(ex));}
             finally{draggingTrackOut=false;}
         };
-        owner.PreviewMouseLeftButtonUp+=(_,e)=>{candidate=null;if(dragged){dragged=false;e.Handled=true;}};
+        owner.PreviewMouseLeftButtonUp+=(_,e)=>{var clicked=candidate;candidate=null;if(dragged){dragged=false;e.Handled=true;}else if(heldSelection&&clicked!=null){owner.SelectedItems.Clear();owner.SelectedItem=clicked;}heldSelection=false;group=null;};
         if(!queueRow)return;
         owner.AllowDrop=true;
         owner.DragOver+=(_,e)=>{
@@ -1749,18 +1782,21 @@ public sealed class MainWindow:Window
             e.Handled=true;
         };
         owner.Drop+=(_,e)=>{
-            if(!draggingTrackOut||e.Data.GetData(QueueDragFormat,false) is not string id)return;
+            if(!draggingTrackOut)return;
+            var ids=e.Data.GetData(QueueDragFormat,false) switch{string id=>new[]{id},string[] many=>many,_=>Array.Empty<string>()};if(ids.Length==0)return;
             e.Handled=true;
             if(Ancestor<ListBoxItem>(e.OriginalSource as DependencyObject)?.DataContext is not Track target){e.Effects=DragDropEffects.None;return;}
-            var from=queue.FindIndex(t=>t.Id==id);var to=queue.FindIndex(t=>t.Id==target.Id);
-            if(from<0||to<0){e.Effects=DragDropEffects.None;return;}
-            if(from!=to){
-                var moved=queue[from];queue.RemoveAt(from);
-                if(removedCurrentQueueIndex is int anchor&&from<anchor)removedCurrentQueueIndex=anchor-1;
-                queue.Insert(to,moved);
-                if(removedCurrentQueueIndex is int nextAnchor&&to<nextAnchor)removedCurrentQueueIndex=nextAnchor+1;
-                SaveQueueState();Persist();RefreshRows();
-            }
+            var selected=ids.ToHashSet(StringComparer.Ordinal);var moved=queue.Where(t=>selected.Contains(t.Id)).ToList();var to=queue.FindIndex(t=>t.Id==target.Id);
+            if(moved.Count==0||to<0||selected.Contains(target.Id)){e.Effects=DragDropEffects.None;return;}
+            var anchorBefore=removedCurrentQueueIndex;
+            if(anchorBefore is int anchor)removedCurrentQueueIndex=anchor-queue.Take(anchor).Count(t=>selected.Contains(t.Id));
+            var removedBefore=queue.Take(to).Count(t=>selected.Contains(t.Id));
+            queue.RemoveAll(t=>selected.Contains(t.Id));
+            var insertion=Math.Clamp(to-removedBefore,0,queue.Count);
+            if(ids.Length==1&&removedBefore>0)insertion=Math.Min(insertion+1,queue.Count);
+            queue.InsertRange(insertion,moved);
+            if(removedCurrentQueueIndex is int nextAnchor&&insertion<nextAnchor)removedCurrentQueueIndex=nextAnchor+moved.Count;
+            SaveQueueState();Persist();RefreshRows();
             e.Effects=e.AllowedEffects.HasFlag(DragDropEffects.Move)?DragDropEffects.Move:DragDropEffects.Copy;
         };
     }
@@ -1813,17 +1849,29 @@ public sealed class MainWindow:Window
         using var d=new Forms.FolderBrowserDialog{Description="Выберите папку с музыкой"};
         if(d.ShowDialog()==Forms.DialogResult.OK)_=ImportLocal(new[]{d.SelectedPath},false);
     }
+    private void OpenNetworkFolder()
+    {
+        var w=new Window{Title="Сетевая папка NAS / WebDAV",Owner=this,Width=420,SizeToContent=SizeToContent.Height,WindowStartupLocation=WindowStartupLocation.CenterOwner,Background=B("Panel"),Foreground=B("Fg"),ResizeMode=ResizeMode.NoResize};
+        var stack=new StackPanel{Margin=new Thickness(12)};
+        var note=Label("Введите путь SMB/NAS или подключённого в Windows диска WebDAV. Подключение и пароль управляются Windows.",12,true);note.TextWrapping=TextWrapping.Wrap;stack.Children.Add(note);
+        var path=new TextBox{Margin=new Thickness(0,8,0,8),Text=library.NetworkFolder};stack.Children.Add(path);
+        stack.Children.Add(Btn("Добавить музыку",()=>{
+            var value=path.Text.Trim();if(!Path.IsPathFullyQualified(value)||Uri.TryCreate(value,UriKind.Absolute,out var address)&&!address.IsFile){SetStatus("Укажите сетевой путь Windows, а не HTTP URL");return;}
+            library.NetworkFolder=value;Persist();w.Close();_=ImportLocal(new[]{value},false);
+        },true));w.Content=stack;ShowThemedDialog(w);
+    }
     private void ChooseFolder()
     {
         using var d=new Forms.FolderBrowserDialog{SelectedPath=library.DownloadFolder,Description="Папка для скачанной музыки"};
         if(d.ShowDialog()==Forms.DialogResult.OK){try{var path=Path.GetFullPath(d.SelectedPath);Directory.CreateDirectory(path);library.DownloadFolder=path;}catch(Exception e)when(e is IOException or UnauthorizedAccessException or ArgumentException){SetStatus("Не удалось выбрать папку: "+SafeError(e));return;}Persist();if(downloadFolderLabel!=null){downloadFolderLabel.Text=d.SelectedPath;downloadFolderLabel.ToolTip=d.SelectedPath;}SetStatus("Папка загрузок: "+d.SelectedPath);}
     }
-    private void AddPlaylist()
+    private void AddPlaylist()=>AddPlaylistTracks(SelectedTracks());
+    private void AddPlaylistTracks(Track[] tracks)
     {
-        var t=Selected();if(t==null)return;
-        var w=new Window{Title="Добавить в плейлист",Owner=this,Width=340,Height=155,WindowStartupLocation=WindowStartupLocation.CenterOwner,Background=B("Panel"),Foreground=B("Fg"),ResizeMode=ResizeMode.NoResize};
+        if(tracks.Length==0)return;
+        var w=new Window{Title="Добавить в плейлист ("+tracks.Length+")",Owner=this,Width=340,Height=155,WindowStartupLocation=WindowStartupLocation.CenterOwner,Background=B("Panel"),Foreground=B("Fg"),ResizeMode=ResizeMode.NoResize};
         var s=new StackPanel{Margin=new Thickness(12)};var c=new ComboBox{IsEditable=true,ItemsSource=library.Playlists.Keys.ToList(),Text="Мой плейлист",Margin=new Thickness(0,0,0,8)};s.Children.Add(c);
-        s.Children.Add(Btn("Добавить",()=>{var name=c.Text.Trim();if(name.Length==0)return;if(!library.Playlists.TryGetValue(name,out var rows))library.Playlists[name]=rows=new();if(!rows.Any(x=>x.Id==t.Id))rows.Add(t);Persist();RefreshRows();w.Close();SetStatus("Добавлено в "+name);},true));w.Content=s;ShowThemedDialog(w);
+        s.Children.Add(Btn("Добавить",()=>{var name=c.Text.Trim();if(name.Length==0)return;if(!library.Playlists.TryGetValue(name,out var rows))library.Playlists[name]=rows=new();var added=QueueNavigation.AppendUnique(rows,tracks);Persist();RefreshRows();w.Close();SetStatus("Добавлено в "+name+": "+added.Count);},true));w.Content=s;ShowThemedDialog(w);
     }
     private static bool StartupEnabled()
     {
@@ -2031,12 +2079,17 @@ public sealed class MainWindow:Window
         var formatInfo=Label("Аудиофайлы iPhone и диктофона, Lossless, DSD и многоканальные записи. Bluetooth-кодек выбирают Windows, драйвер и наушники.",11,true);
         formatInfo.TextWrapping=TextWrapping.Wrap;s.Children.Add(formatInfo);
 
+        s.Children.Add(Btn("Сетевая папка NAS / WebDAV",OpenNetworkFolder));
         s.Children.Add(Label("Устройство вывода",15,false,true));
         var devices=new List<(string Id,string Name)>{("","По умолчанию Windows")};devices.AddRange(audio.Devices());
         var output=new ComboBox{ItemsSource=devices.Select(x=>x.Name).ToList(),SelectedIndex=Math.Max(0,devices.FindIndex(x=>x.Id==library.OutputDevice)),Margin=new Thickness(0,6,0,12)};s.Children.Add(output);
         s.Children.Add(Label("Выравнивание громкости (ReplayGain)",15,false,true));
-        var gain=new ComboBox{ItemsSource=new[]{"Между песнями","По альбому","Выключено"},SelectedIndex=library.ReplayGain=="album"?1:library.ReplayGain=="none"?2:0,Margin=new Thickness(0,6,0,12)};s.Children.Add(gain);
+        var gain=new ComboBox{ItemsSource=new[]{"Между песнями (ReplayGain)","По альбому","Выключено","Автоматическое ограничение громкости (DSP)"},SelectedIndex=library.ReplayGain=="album"?1:library.ReplayGain=="none"?2:library.ReplayGain=="auto"?3:0,Margin=new Thickness(0,6,0,12)};s.Children.Add(gain);
         var gainHint=Label("Постоянная поправка по метаданным записи. Тихие и громкие фрагменты внутри песни сохраняются. Без метаданных исходная громкость не изменяется. Режим вступает в силу после перезапуска.",11,true);gainHint.TextWrapping=TextWrapping.Wrap;s.Children.Add(gainHint);
+        var autoHint=Label("DSP ограничивает слишком громкие участки без метаданных. Может менять динамику записи; применяется после перезапуска.",11,true);autoHint.TextWrapping=TextWrapping.Wrap;s.Children.Add(autoHint);
+        s.Children.Add(Label("Усиление басов",15,false,true));
+        var bassValues=new[]{0,3,6,9};var bass=new ComboBox{ItemsSource=new[]{"Выключено","+3 дБ","+6 дБ","+9 дБ"},SelectedIndex=Math.Max(0,Array.IndexOf(bassValues,library.BassBoostDb))};s.Children.Add(bass);
+        var protect=new CheckBox{Content="Запас по уровню при усилении (защита от клиппинга)",Foreground=B("Fg"),IsChecked=library.ProtectAudioPeaks};s.Children.Add(protect);
         s.Children.Add(Label("Crossfade (локальные файлы)",15,false,true));
         var fades=new[]{0,1000,1800,3000,5000};var fade=new ComboBox{ItemsSource=new[]{"Отключён","1 секунда","1,8 секунды","3 секунды","5 секунд"},SelectedIndex=Math.Max(0,Array.IndexOf(fades,library.CrossfadeMs)),Margin=new Thickness(0,5,0,10)};s.Children.Add(fade);
         var crossfadeNote=Label("Для онлайн-песен — обычный переход без наложения, чтобы избежать тишины при буферизации.",11,true);crossfadeNote.TextWrapping=TextWrapping.Wrap;s.Children.Add(crossfadeNote);
@@ -2061,7 +2114,8 @@ public sealed class MainWindow:Window
         var startup=new CheckBox{Content="Запускать вместе с Windows",Foreground=B("Fg"),IsChecked=StartupEnabled(),Margin=new Thickness(0,4,0,10)};s.Children.Add(startup);
         s.Children.Add(Btn("Сохранить",()=>{
             var nextDevice=devices[Math.Max(0,output.SelectedIndex)].Id;
-            var nextGain=new[]{"track","album","none"}[Math.Max(0,gain.SelectedIndex)];
+            var nextGain=new[]{"track","album","none","auto"}[Math.Max(0,gain.SelectedIndex)];
+            library.BassBoostDb=bassValues[Math.Max(0,bass.SelectedIndex)];library.ProtectAudioPeaks=protect.IsChecked==true;audio.SetSoundEnhancements(library.BassBoostDb,library.ProtectAudioPeaks);
             var restart=library.ReplayGain!=nextGain||library.OutputDevice!=nextDevice&&nextDevice.Length==0;
             library.OutputDevice=nextDevice;library.ReplayGain=nextGain;library.SystemTheme=theme.SelectedIndex==0;library.Light=theme.SelectedIndex==1;
             library.StartMode=mode.SelectedIndex==1?"tray":"window";library.ResumeOnStartup=resume.IsChecked==true;library.CompactRows=compact.IsChecked==true;library.SeamlessLocal=seamlessLocal.IsChecked==true;library.UiScale=scales[Math.Max(0,scaleChoice.SelectedIndex)];library.ParallelDownloads=Math.Max(0,parallel.SelectedIndex)+1;library.CrossfadeMs=fades[Math.Max(0,fade.SelectedIndex)];audio.CrossfadeMilliseconds=library.CrossfadeMs;library.FadeInMs=starts[Math.Max(0,startFade.SelectedIndex)];library.FadeOutMs=starts[Math.Max(0,endFade.SelectedIndex)];audio.FadeInMilliseconds=library.FadeInMs;audio.FadeOutMilliseconds=library.FadeOutMs;library.MainSpectrum=mainVisual.IsChecked==true;library.MiniSpectrum=miniVisual.IsChecked==true;PumpDownloads();
