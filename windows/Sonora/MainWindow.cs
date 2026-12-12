@@ -150,6 +150,7 @@ public sealed class MainWindow:Window
     private string? effectiveAudioEndpoint;
     private bool resumeOnDeviceLoss,deviceFailurePending;
     private int audioRouteRevision;
+    private bool routeNeedsApply;
     private long routeRecoveryPosition;
     
     private Track? miniInfoTrack;
@@ -238,7 +239,7 @@ public sealed class MainWindow:Window
     }
     private async Task<bool> CheckAudioRoute()
     {
-        if(exiting||testMode||audioEngine==null||(!library.AutoHeadphones&&!library.ResumeAfterDeviceLoss))return false;
+        if(exiting||testMode||audioEngine==null||(!routeNeedsApply&&!library.AutoHeadphones&&!library.ResumeAfterDeviceLoss))return false;
         if(audioRouteWork is { } existing)return await existing;
         var task=CheckAudioRouteCore();audioRouteWork=task;
         try{return await task;}finally{if(ReferenceEquals(audioRouteWork,task))audioRouteWork=null;}
@@ -251,8 +252,7 @@ public sealed class MainWindow:Window
             var snapshot=await Task.Run(WindowsAudioEndpoints.Read);
             if(exiting||audioEngine!=engine||revision!=audioRouteRevision||snapshot==null)return false;
             var attempt=playCancel;
-            // Do not race an open, seek, or a preloaded decoder.
-            preloadCancel?.Cancel();
+            // Let preloading finish; polling must not repeatedly cancel it.
             await playbackGate.WaitAsync();
             bool restart=false;Track? track=null;long position=0;
             try{
@@ -263,7 +263,7 @@ public sealed class MainWindow:Window
                 var active=snapshot.Active.Select(x=>x.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
                 if(target==null){return false;}
                 var baseline=old??(library.OutputDevice.Length>0?library.OutputDevice:snapshot.DefaultId);
-                if(StringComparer.OrdinalIgnoreCase.Equals(old,target)){
+                if(!routeNeedsApply&&StringComparer.OrdinalIgnoreCase.Equals(old,target)){
                     knownRenderEndpoints=active;return false;
                 }
                 var changed=!StringComparer.OrdinalIgnoreCase.Equals(baseline,target);
@@ -272,9 +272,9 @@ public sealed class MainWindow:Window
                 var wanted=resumeOnDeviceLoss&&current!=null&&attempt?.IsCancellationRequested==false;
                 track=current;position=Math.Max(routeRecoveryPosition,Interlocked.Read(ref lastKnownPosition));
                 if(state==LibVLCSharp.Shared.VLCState.Playing&&engine.Player.Time>=0)position=engine.Player.Time;
-                if(changed||lost){await Task.Run(()=>engine.SetDevice(target));}
+                if(changed||lost||routeNeedsApply){await Task.Run(()=>engine.SetDevice(target));}
                 if(exiting||audioEngine!=engine||playCancel!=attempt||revision!=audioRouteRevision)return false;
-                effectiveAudioEndpoint=target;knownRenderEndpoints=active;
+                effectiveAudioEndpoint=target;knownRenderEndpoints=active;routeNeedsApply=false;
                 // A manual pause or stop always wins. Restart only the same
                 // active recording, keeping its queue and playback time.
                 restart=(changed||lost)&&wanted&&library.ResumeAfterDeviceLoss&&(lost||state is LibVLCSharp.Shared.VLCState.Error or LibVLCSharp.Shared.VLCState.Stopped);
@@ -2190,13 +2190,15 @@ public sealed class MainWindow:Window
             var nextDevice=devices[Math.Max(0,output.SelectedIndex)].Id;
             var nextGain=new[]{"track","album","none","auto"}[Math.Max(0,gain.SelectedIndex)];
             library.BassBoostDb=bassValues[Math.Max(0,bass.SelectedIndex)];library.ProtectAudioPeaks=protect.IsChecked==true;audio.SetSoundEnhancements(library.BassBoostDb,library.ProtectAudioPeaks);
-            var restart=library.ReplayGain!=nextGain||library.OutputDevice!=nextDevice&&nextDevice.Length==0;
+            var restart=library.ReplayGain!=nextGain;
+            var routeChanged=library.OutputDevice!=nextDevice||library.AutoHeadphones!=(autoHeadphones.IsChecked==true)||library.ResumeAfterDeviceLoss!=(resumeDevice.IsChecked==true);
             library.OutputDevice=nextDevice;library.ReplayGain=nextGain;library.SystemTheme=theme.SelectedIndex==0;library.Light=theme.SelectedIndex==1;
             library.StartMode=mode.SelectedIndex==1?"tray":"window";library.ResumeOnStartup=resume.IsChecked==true;library.CompactRows=compact.IsChecked==true;library.SeamlessLocal=seamlessLocal.IsChecked==true;library.UiScale=scales[Math.Max(0,scaleChoice.SelectedIndex)];library.ParallelDownloads=Math.Max(0,parallel.SelectedIndex)+1;library.CrossfadeMs=fades[Math.Max(0,fade.SelectedIndex)];audio.CrossfadeMilliseconds=library.CrossfadeMs;library.FadeInMs=starts[Math.Max(0,startFade.SelectedIndex)];library.FadeOutMs=starts[Math.Max(0,endFade.SelectedIndex)];audio.FadeInMilliseconds=library.FadeInMs;audio.FadeOutMilliseconds=library.FadeOutMs;library.MainSpectrum=mainVisual.IsChecked==true;library.MiniSpectrum=miniVisual.IsChecked==true;PumpDownloads();
             library.AutoHeadphones=autoHeadphones.IsChecked==true;library.ResumeAfterDeviceLoss=resumeDevice.IsChecked==true;
-            audioRouteRevision++;knownRenderEndpoints=null;effectiveAudioEndpoint=null;
-            if(nextDevice.Length>0)audio.SetDevice(nextDevice);
-            _=CheckAudioRoute();
+            if(routeChanged){audioRouteRevision++;knownRenderEndpoints=null;effectiveAudioEndpoint=null;routeNeedsApply=true;
+                if(nextDevice.Length>0)audio.SetDevice(nextDevice);
+                _=CheckAudioRoute();
+            }
             try{SetStartup(startup.IsChecked==true);}catch(Exception e){SetStatus("Не удалось изменить автозапуск: "+SafeError(e));}
             RememberScroll();Persist();w.Close();SetTheme();Build();if(restart)SetStatus("Настройки звука вступят в силу после перезапуска Sonora");
         },true));
