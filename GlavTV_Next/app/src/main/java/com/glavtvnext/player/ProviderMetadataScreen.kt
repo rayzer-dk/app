@@ -22,6 +22,9 @@ internal fun ProviderMetadataScreen(source: SourceDescriptor, onClose: () -> Uni
     val scope = rememberCoroutineScope()
     var rows by remember(source.id) { mutableStateOf(emptyList<ProviderMovie>()) }
     var query by remember { mutableStateOf("") }
+    var year by remember { mutableStateOf("") }
+    var genre by remember { mutableStateOf("") }
+    var quality by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -35,7 +38,7 @@ internal fun ProviderMetadataScreen(source: SourceDescriptor, onClose: () -> Uni
                         parseProviderMetadata(source.id, text)
                     }
                     require(result.isNotEmpty())
-                    rows = result
+                    rows = result; year = ""; genre = ""; quality = ""
                     message = "Записей: " + result.size
                 } catch (e: CancellationException) {
                     throw e
@@ -58,14 +61,35 @@ internal fun ProviderMetadataScreen(source: SourceDescriptor, onClose: () -> Uni
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (message.isNotBlank()) Text(message)
         OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), label = { Text("Поиск") }, singleLine = true)
+        if (rows.isNotEmpty()) {
+            MetadataFilter("Год", rows.map { it.year }.filter { it.isNotBlank() }.distinct().sortedDescending(), year) { year = it }
+            MetadataFilter("Жанр", rows.flatMap { it.genre.split(',').map(String::trim) }.filter { it.isNotBlank() }.distinct().sorted(), genre) { genre = it }
+            MetadataFilter("Качество", rows.map { it.quality }.filter { it.isNotBlank() }.distinct().sorted(), quality) { quality = it }
+        }
+        val filtered = filterProviderMovies(rows, query, year, genre, quality)
+        Text("Найдено: " + filtered.size, style = MaterialTheme.typography.bodySmall)
         LazyColumn(Modifier.weight(1f)) {
-            items(rows.filter { it.title.contains(query.trim(), true) || it.genre.contains(query.trim(), true) }) { movie ->
+            items(filtered) { movie ->
                 Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
                     Text(movie.title, style = MaterialTheme.typography.titleMedium)
                     Text(listOf(movie.year, movie.genre, movie.quality, movie.rating).filter { it.isNotBlank() }.joinToString(" · "), style = MaterialTheme.typography.bodySmall)
                     if (movie.description.isNotBlank()) Text(movie.description, style = MaterialTheme.typography.bodySmall)
                 }
                 HorizontalDivider()
+            }
+        }
+    }
+}
+
+@Composable private fun MetadataFilter(label: String, options: List<String>, selected: String, onChange: (String) -> Unit) {
+    if (options.isEmpty()) return
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        OutlinedButton(onClick = { expanded = true }) { Text(label + ": " + selected.ifBlank { "Все" }, maxLines = 1) }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            DropdownMenuItem(text = { Text("Все") }, onClick = { onChange(""); expanded = false })
+            options.take(300).forEach { option ->
+                DropdownMenuItem(text = { Text(option) }, onClick = { onChange(option); expanded = false })
             }
         }
     }

@@ -204,7 +204,7 @@ private fun PlayerIcon(icon: Int, label: String, onClick: ()->Unit, modifier: Mo
                         }
                         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
                             if(live) Text("●",color=Color(0xFFFF8A24),modifier=Modifier.weight(1f)) else Spacer(Modifier.weight(1f))
-                            TextButton(onClick={menu="quality";touch()},contentPadding=PaddingValues(horizontal=8.dp,vertical=0.dp)){Text(if(actual>0)"${actual}p" else "HD",color=Color.White,style=MaterialTheme.typography.labelLarge)}
+                            TextButton(onClick={menu="quality";touch()},contentPadding=PaddingValues(horizontal=8.dp,vertical=0.dp)){Text(if(actual>0)"${actual}p" else "Авто",color=Color.White,style=MaterialTheme.typography.labelLarge)}
                             PlayerIcon(R.drawable.p_subtitles,"Субтитры",{menu="subtitles";touch()},enabled=tracks.groups.any{it.type==C.TRACK_TYPE_TEXT})
                             TextButton(onClick={menu="speed";touch()},contentPadding=PaddingValues(horizontal=8.dp,vertical=0.dp)){Text("${speed}×",color=Color.White,style=MaterialTheme.typography.labelLarge)}
                             PlayerIcon(R.drawable.p_settings,"Настройки воспроизведения",{menu="settings";touch()})
