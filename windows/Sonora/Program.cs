@@ -80,6 +80,8 @@ internal static class SelfTest
             Check(audius.Count==1&&audius[0].Id=="Audius:Ab12"&&audius[0].Duration=="3:05"&&audius[0].ArtworkUrl.Length>0&&!Providers.SupportsDownload("Audius"),"Audius native catalog, artwork and public-only playback");
             Check(Providers.OperationKey("""{"tracks":[{"id":456,"streaming":"test-key","download":""}]}""","456",false)=="test-key","Playback grant");
             Check(Providers.OperationKey("""{"tracks":[{"id":456,"streaming":"test-key","download":false}]}""","456",true)==null,"Separate download denial");
+            Check(Providers.OperationKey("""{"tracks":[{"id":456,"streaming":"play-only","download":""}]}""","456",true)==null,"Empty download grant never substitutes playback");
+            Check(Providers.TextTimeoutSeconds("Зайцев.NET",new Uri("https://zaycev.net/api/external/track/download/test-key"))==45&&Providers.TextTimeoutSeconds("Зайцев.NET",new Uri("https://zaycev.net/api/external/track/play/test-key"))==15,"Zaycev Android parity: longer download grant deadline only");
             var missing=new Track("gone","Unavailable","Test","Z3.FM","https://z3.fm/song/1");
             var secondMissing=new Track("gone2","Unavailable 2","Test","Z3.FM","https://z3.fm/song/2");
             var available=new Track("available","Available","Test","Z3.FM","https://z3.fm/song/3");

@@ -201,9 +201,12 @@ Rnnyp58XRStJ
         var address=query.Length==0?"https://m.z3.fm/":"https://m.z3.fm/mp3/search?keywords="+Uri.EscapeDataString(query);
         return new Uri(address+(page>1?(query.Length==0?"?":"&")+"page="+page:""));
     }
+    internal static int TextTimeoutSeconds(string source,Uri uri)=>source=="Зайцев.NET"&&uri.AbsolutePath.StartsWith("/api/external/track/download/",StringComparison.Ordinal)?45:source.StartsWith("Easy Apps",StringComparison.Ordinal)?25:15;
+    private static string ZaycevPhase(Uri uri)=>uri.AbsolutePath=="/api/external/track/filezmeta"?"получение разрешения":uri.AbsolutePath.StartsWith("/api/external/track/download/",StringComparison.Ordinal)?"получение ссылки скачивания":"получение ссылки воспроизведения";
     private async Task<(string,Uri)> GetText(string source,Uri uri,CancellationToken ct,HttpMethod? method=null,string? body=null,Uri? referer=null,HttpClient? siteSession=null)
     {
-        using var limit=CancellationTokenSource.CreateLinkedTokenSource(ct);limit.CancelAfter(TimeSpan.FromSeconds(source.StartsWith("Easy Apps",StringComparison.Ordinal)?25:15));
+        using var limit=CancellationTokenSource.CreateLinkedTokenSource(ct);limit.CancelAfter(TimeSpan.FromSeconds(TextTimeoutSeconds(source,uri)));
+        try{
         using var res=await Send(source,uri,false,limit.Token,method,body,referer,siteSession:siteSession);
         if(source=="Z3.FM"&&res.Content.Headers.ContentType?.MediaType?.Contains("html",StringComparison.OrdinalIgnoreCase)!=true)
             throw new IOException("Z3.FM: сервер не предоставил HTML");
@@ -214,6 +217,9 @@ Rnnyp58XRStJ
         var charset=res.Content.Headers.ContentType?.CharSet?.Trim('"');
         if(!string.IsNullOrWhiteSpace(charset)){try{encoding=System.Text.Encoding.GetEncoding(charset);}catch(ArgumentException){}}
         return (encoding.GetString(mem.ToArray()).TrimStart('\uFEFF'),res.RequestMessage!.RequestUri!);
+        }catch(OperationCanceledException)when(source=="Зайцев.NET"&&!ct.IsCancellationRequested&&limit.IsCancellationRequested){
+            throw new ProviderStageTimeout("Зайцев.NET: "+ZaycevPhase(uri)+" — истекло время ожидания");
+        }
     }
     private readonly object cacheLock=new();
     private sealed record SavedCatalog(DateTime At,List<Track> Rows);
@@ -757,7 +763,7 @@ Rnnyp58XRStJ
             var id=page.AbsolutePath.Split('/').Last().Split('.')[0];
             var (meta,_)=await GetText(t.Source,new Uri("https://zaycev.net/api/external/track/filezmeta"),ct,HttpMethod.Post,JsonSerializer.Serialize(new{trackIds=new[]{id},subscription=false}),page);
             var key=OperationKey(meta,id,download);
-            if(key==null)throw new IOException(download?"Скачивание не разрешено":"Воспроизведение не разрешено");
+            if(key==null)throw new IOException(download?"Зайцев.NET: сервис не предоставил разрешение на скачивание этой композиции":"Воспроизведение не разрешено");
             var (reply,_2)=await GetText(t.Source,new Uri("https://zaycev.net/api/external/track/"+(download?"download/":"play/")+Uri.EscapeDataString(key)),ct,referer:page);
             string raw;
             if(download)raw=reply.Trim();else{using var j=JsonDocument.Parse(reply);raw=TextField(j.RootElement,"url");}
@@ -898,7 +904,9 @@ Rnnyp58XRStJ
         var userToken=ct;using var limit=CancellationTokenSource.CreateLinkedTokenSource(ct);limit.CancelAfter(TimeSpan.FromMinutes(3));ct=limit.Token;
         if(!SupportsDownload(t.Source))throw new IOException("Скачивание для этого источника не предусмотрено");
         using var session=t.Source=="Z3.FM"?NewZ3DownloadSession():null;
-        var u=await Resolve(t,true,ct,session);using var r=await Send(t.Source,u,true,ct,referer:t.Source=="Z3.FM"?null:MediaReferer(t),range:t.Source=="UKRtone",siteSession:session);
+        var u=await Resolve(t,true,ct,session);
+        using var r=await Send(t.Source,u,true,ct,referer:t.Source=="Z3.FM"?null:MediaReferer(t),range:t.Source=="UKRtone",siteSession:session);
+        if(t.Source=="Зайцев.NET"&&(r.StatusCode!=HttpStatusCode.OK||r.Content.Headers.ContentRange!=null))throw new IOException("Зайцев.NET: источник вернул неполный файл");
         if(!IsAudio(r,t.Source=="UKRtone"||t.Source=="Z3.FM"&&u.AbsolutePath.StartsWith("//download/",StringComparison.Ordinal)))throw new IOException("Сервер не предоставил разрешённый аудиофайл");
         var length=r.Content.Headers.ContentLength;
         if(length is <=0 or >MaxFile)throw new IOException("Недопустимый размер файла");
@@ -934,6 +942,7 @@ Rnnyp58XRStJ
     }
     public void Dispose(){http.Dispose();mediaHttp.Dispose();}
 }
+internal sealed class ProviderStageTimeout(string message):TimeoutException(message);
 internal static class EnumerableHelpers
 {
     public static T? SingleOrDefaultSafe<T>(this IEnumerable<T> source) where T:class {var a=source.Take(2).ToArray();return a.Length==1?a[0]:null;}

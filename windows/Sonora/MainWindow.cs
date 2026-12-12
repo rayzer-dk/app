@@ -170,7 +170,7 @@ public sealed class MainWindow:Window
                queue.All(t=>saved.Sources.Contains(t.Source)))
                 queuePages=new QueuePageState(saved.Source,saved.Query??"",saved.Sources.Distinct().ToArray(),saved.Page,saved.Ended);
         }
-        Title="Sonora v0.4.8";
+        Title="Sonora v0.4.9";
         var initialScale=Math.Clamp(library.UiScale,90,125)/100.0;
         var initialSize=ResolveMainSize(library.MainWidth,library.MainHeight,initialScale,SystemParameters.WorkArea.Height);
         MinWidth=440*initialScale;MaxWidth=650*initialScale;MinHeight=390*initialScale;
@@ -352,7 +352,7 @@ public sealed class MainWindow:Window
         g.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star)});g.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});
         var brand=Horizontal();var logo=new Border{Width=22,Height=22,CornerRadius=new CornerRadius(6),Background=B("Accent"),Child=new LucideGlyph{Icon="music",Width=15,Height=15,Foreground=B("AccentInk"),HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center}};
         brand.Children.Add(logo);var text=Label(compact?"Sonora":"Sonora",compact?13:15,false,true);text.Margin=new Thickness(6,0,0,0);brand.Children.Add(text);
-        if(!compact){var version=Label("v0.4.8",11,true);version.Margin=new Thickness(7,1,0,0);brand.Children.Add(version);}
+        if(!compact){var version=Label("v0.4.9",11,true);version.Margin=new Thickness(7,1,0,0);brand.Children.Add(version);}
 
         Add(g,brand,0);
         var buttons=Horizontal();
@@ -1166,7 +1166,7 @@ public sealed class MainWindow:Window
         }catch(Exception e){if(!cts.IsCancellationRequested&&!exiting)SetStatus("Импорт Z3.FM: "+SafeError(e));}
         finally{if(catalogCancel==cts)catalogCancel=null;cts.Dispose();}
     }
-    private static string SafeError(Exception e)=>e is IOException&&!string.IsNullOrEmpty(e.Message)&&!e.Message.Contains("https://",StringComparison.OrdinalIgnoreCase)?e.Message:e is OperationCanceledException?"Истекло время ожидания":e is HttpRequestException h?(h.StatusCode is { } code?"HTTP "+(int)code:"Ошибка соединения: "+h.HttpRequestError):e is TimeoutException?"Таймаут аудиопотока":e.GetType().Name;
+    private static string SafeError(Exception e)=>e is IOException&&!string.IsNullOrEmpty(e.Message)&&!e.Message.Contains("https://",StringComparison.OrdinalIgnoreCase)?e.Message:e is OperationCanceledException?"Истекло время ожидания":e is HttpRequestException h?(h.StatusCode is { } code?"HTTP "+(int)code:"Ошибка соединения: "+h.HttpRequestError):e is ProviderStageTimeout stage?stage.Message:e is TimeoutException?"Таймаут аудиопотока":e.GetType().Name;
     private async void Play(Track t,bool preserveQueue=false,bool recovering=false,bool automatic=false)
     {
         if(exiting)return;

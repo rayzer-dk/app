@@ -108,7 +108,7 @@ internal static class LiveTest
                                 }catch(Exception e){results.Add(source+" embedded artwork check FAIL "+Describe(e));failed=true;}
                             }
                         }
-                        catch(Exception e){results.Add(source+" download attempt "+Describe(e));}
+                        catch(Exception e){results.Add(source+" download attempt ("+track.Id+") "+Describe(e));}
                     }
                     if(played&&(saved||!Providers.SupportsDownload(source)))break;
                 }
@@ -122,5 +122,5 @@ internal static class LiveTest
         }
         finally{if(Directory.Exists(temp))Directory.Delete(temp,true);}
     }
-    private static string Describe(Exception e)=>e is OperationCanceledException?"Истекло время ожидания":e is System.Net.Http.HttpRequestException h?(h.StatusCode is { } code?"HTTP "+(int)code:"Ошибка соединения: "+h.HttpRequestError):e is IOException&&e.Message.Length<200&&!e.Message.Contains("://",StringComparison.Ordinal)&&!e.Message.Contains("?",StringComparison.Ordinal)?e.Message:e.GetType().Name;
+    private static string Describe(Exception e)=>e is ProviderStageTimeout stage?stage.Message:e is OperationCanceledException?"Истекло время ожидания":e is System.Net.Http.HttpRequestException h?(h.StatusCode is { } code?"HTTP "+(int)code:"Ошибка соединения: "+h.HttpRequestError):e is IOException&&e.Message.Length<200&&!e.Message.Contains("://",StringComparison.Ordinal)&&!e.Message.Contains("?",StringComparison.Ordinal)?e.Message:e.GetType().Name;
 }
