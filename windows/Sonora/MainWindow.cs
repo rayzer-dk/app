@@ -90,8 +90,8 @@ public sealed class MainWindow:Window
     private CancellationTokenSource? rememberedAttempt;
     private readonly HashSet<string> skippedTracks=new();
     private bool themeLight;
-    private Point queueDragStart;
-    private Track? queueDragTrack;
+    private bool draggingTrackOut;
+    private const string QueueDragFormat="SonoraQueueId";
     private readonly Dictionary<string,(string? Id,double Offset)> scrollPositions=new();
     private string section="Каталог",source=Providers.DefaultSource,query="";
     private int page=1;
@@ -170,7 +170,7 @@ public sealed class MainWindow:Window
                queue.All(t=>saved.Sources.Contains(t.Source)))
                 queuePages=new QueuePageState(saved.Source,saved.Query??"",saved.Sources.Distinct().ToArray(),saved.Page,saved.Ended);
         }
-        Title="Sonora v0.4.7";
+        Title="Sonora v0.4.8";
         var initialScale=Math.Clamp(library.UiScale,90,125)/100.0;
         var initialSize=ResolveMainSize(library.MainWidth,library.MainHeight,initialScale,SystemParameters.WorkArea.Height);
         MinWidth=440*initialScale;MaxWidth=650*initialScale;MinHeight=390*initialScale;
@@ -352,7 +352,7 @@ public sealed class MainWindow:Window
         g.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star)});g.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});
         var brand=Horizontal();var logo=new Border{Width=22,Height=22,CornerRadius=new CornerRadius(6),Background=B("Accent"),Child=new LucideGlyph{Icon="music",Width=15,Height=15,Foreground=B("AccentInk"),HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center}};
         brand.Children.Add(logo);var text=Label(compact?"Sonora":"Sonora",compact?13:15,false,true);text.Margin=new Thickness(6,0,0,0);brand.Children.Add(text);
-        if(!compact){var version=Label("v0.4.7",11,true);version.Margin=new Thickness(7,1,0,0);brand.Children.Add(version);}
+        if(!compact){var version=Label("v0.4.8",11,true);version.Margin=new Thickness(7,1,0,0);brand.Children.Add(version);}
 
         Add(g,brand,0);
         var buttons=Horizontal();
@@ -421,7 +421,7 @@ public sealed class MainWindow:Window
         owner.ItemContainerGenerator.StatusChanged+=(_,_)=>QueueVisibleRows(owner);
         owner.AddHandler(ScrollViewer.ScrollChangedEvent,new ScrollChangedEventHandler((_,e)=>{if(list!=owner||exiting)return;QueueVisibleRows(owner);if(e.VerticalChange>0&&e.ExtentHeight>e.ViewportHeight&&e.VerticalOffset+e.ViewportHeight>=e.ExtentHeight-2&&(section is "Каталог" or "Радио")&&catalogCancel==null&&!endOfCatalog&&page<(section=="Радио"?Radio.MaxPages:100))_=LoadCatalog(true);}));
         owner.PreviewMouseRightButtonDown+=(_,e)=>{if(Ancestor<ListBoxItem>(e.OriginalSource as DependencyObject)?.DataContext is Track t){owner.SelectedItem=t;owner.ContextMenu=TrackMenu(t);}};
-        if(section=="Очередь"){owner.AllowDrop=true;owner.PreviewMouseLeftButtonDown+=(_,e)=>{queueDragStart=e.GetPosition(owner);queueDragTrack=Ancestor<ListBoxItem>(e.OriginalSource as DependencyObject)?.DataContext as Track;if(Ancestor<Button>(e.OriginalSource as DependencyObject)!=null)queueDragTrack=null;};owner.PreviewMouseMove+=(_,e)=>{if(e.LeftButton!=MouseButtonState.Pressed||queueDragTrack==null)return;var p=e.GetPosition(owner);if(Math.Abs(p.X-queueDragStart.X)<SystemParameters.MinimumHorizontalDragDistance&&Math.Abs(p.Y-queueDragStart.Y)<SystemParameters.MinimumVerticalDragDistance)return;var t=queueDragTrack;queueDragTrack=null;DragDrop.DoDragDrop(owner,new DataObject("SonoraQueueId",t.Id),DragDropEffects.Move);};owner.Drop+=(_,e)=>{if(e.Data.GetData("SonoraQueueId") is string id&&Ancestor<ListBoxItem>(e.OriginalSource as DependencyObject)?.DataContext is Track target){var from=queue.FindIndex(t=>t.Id==id);var to=queue.FindIndex(t=>t.Id==target.Id);if(from>=0&&to>=0&&from!=to){var moved=queue[from];queue.RemoveAt(from);queue.Insert(to,moved);RefreshRows();}e.Handled=true;}};}
+        AttachTrackDrag(owner,section=="Очередь");
         list.PreviewMouseLeftButtonUp+=(_,e)=>{var node=e.OriginalSource as DependencyObject;if(Ancestor<ListBoxItem>(node)?.DataContext is not Track track)return;if(Ancestor<CoverView>(node)!=null){e.Handled=true;ShowTrackInfo(track);}else if(Ancestor<TextBlock>(node) is TextBlock label&&Equals(label.Tag,"artist-search")){e.Handled=true;SearchArtist(track);}};
         list.PreviewKeyDown+=(_,e)=>{if(e.Key==Key.Delete&&list?.SelectedItem is Track t&&CanRemoveTrack(t)){RemoveTrackFromList(t);e.Handled=true;}};
         list.MouseDoubleClick+=(_,e)=>{if(Ancestor<Button>(e.OriginalSource as DependencyObject)==null&&Ancestor<CoverView>(e.OriginalSource as DependencyObject)==null&&!Equals(Ancestor<TextBlock>(e.OriginalSource as DependencyObject)?.Tag,"artist-search")&&Ancestor<ListBoxItem>(e.OriginalSource as DependencyObject)?.DataContext is Track t)Play(t);};
@@ -727,6 +727,15 @@ public sealed class MainWindow:Window
         var a=new Track("remove-test-a","A","","Локальный файл","",LocalFile:file);
         var b=a with{Id="remove-test-b",Title="B"};var c=a with{Id="remove-test-c",Title="C"};
         try{
+            var export=CreateTrackDragData(a,false,out var exportEffects);
+            if(exportEffects!=DragDropEffects.Copy||export?.GetData(DataFormats.FileDrop,false) is not string[] files||files.Length!=1||files[0]!=Path.GetFullPath(file)||export.GetDataPresent(QueueDragFormat,false))
+                throw new InvalidOperationException("Explorer local file drag payload / copy only");
+            var both=CreateTrackDragData(a,true,out var bothEffects);
+            if(bothEffects!=DragDropEffects.Copy||both?.GetData(QueueDragFormat,false) is not string id||id!=a.Id||!both.GetDataPresent(DataFormats.FileDrop,false))
+                throw new InvalidOperationException("Queue drag supports Explorer copy and internal reorder");
+            var online=a with{LocalFile=""};
+            if(CreateTrackDragData(online,false,out var none)!=null||none!=DragDropEffects.None||CreateTrackDragData(online,true,out var move)?.GetDataPresent(DataFormats.FileDrop,false)!=false||move!=DragDropEffects.Move)
+                throw new InvalidOperationException("Online tracks must not export nonexistent files");
             queuePages=null;section="Очередь";queue=new List<Track>{a,b,c};current=b;removedCurrentQueueIndex=null;
             Build();
             if(!TrackMenu(b).Items.OfType<MenuItem>().Any(x=>Equals(x.Header,"Убрать из очереди")))throw new InvalidOperationException("Queue removal menu");
@@ -1692,13 +1701,85 @@ public sealed class MainWindow:Window
         if(dialog.ShowDialog(this)!=true)return;
         try{var rows=Rows().ToArray();var copies=library.Downloads.ToArray();var count=await Task.Run(()=>PlaylistFiles.Export(dialog.FileName,rows,copies));if(!exiting)SetStatus("Экспортировано локальных файлов: "+count+" из "+rows.Length);}catch(Exception e){SetStatus(SafeError(e));}
     }
+    private static DataObject? CreateTrackDragData(Track track,bool queueRow,out DragDropEffects effects)
+    {
+        effects=DragDropEffects.None;
+        var data=new DataObject();
+        // CF_HDROP: Windows Explorer receives the actual original file, not a title or a shortcut.
+        if(track.Local&&File.Exists(track.LocalFile)){
+            data.SetData(DataFormats.FileDrop,new[]{Path.GetFullPath(track.LocalFile)},false);
+            effects=DragDropEffects.Copy;
+        }
+        if(queueRow){
+            data.SetData(QueueDragFormat,track.Id,false);
+            if(effects==DragDropEffects.None)effects=DragDropEffects.Move;
+        }
+        return effects==DragDropEffects.None?null:data;
+    }
+    private void AttachTrackDrag(ListBox owner,bool queueRow)
+    {
+        Point start=default;Track? candidate=null;bool dragged=false;
+        owner.PreviewMouseLeftButtonDown+=(_,e)=>{
+            dragged=false;candidate=null;
+            var node=e.OriginalSource as DependencyObject;
+            if(Ancestor<ButtonBase>(node)!=null||Ancestor<ScrollBar>(node)!=null)return;
+            if(Ancestor<ListBoxItem>(node)?.DataContext is not Track track||!queueRow&&!track.Local)return;
+            start=e.GetPosition(owner);candidate=track;
+        };
+        owner.PreviewMouseMove+=(_,e)=>{
+            if(e.LeftButton!=MouseButtonState.Pressed){candidate=null;return;}
+            if(candidate==null||draggingTrackOut||exiting)return;
+            var p=e.GetPosition(owner);
+            if(Math.Abs(p.X-start.X)<SystemParameters.MinimumHorizontalDragDistance&&Math.Abs(p.Y-start.Y)<SystemParameters.MinimumVerticalDragDistance)return;
+            var track=candidate;candidate=null;
+            var data=CreateTrackDragData(track,queueRow,out var effects);
+            if(data==null){SetStatus("Локальный файл не найден");return;}
+            dragged=true;draggingTrackOut=true;e.Handled=true;
+            try{DragDrop.DoDragDrop(owner,data,effects);}
+            catch(System.Runtime.InteropServices.COMException ex){SetStatus("Не удалось перетащить файл: "+SafeError(ex));}
+            finally{draggingTrackOut=false;}
+        };
+        owner.PreviewMouseLeftButtonUp+=(_,e)=>{candidate=null;if(dragged){dragged=false;e.Handled=true;}};
+        if(!queueRow)return;
+        owner.AllowDrop=true;
+        owner.DragOver+=(_,e)=>{
+            if(!draggingTrackOut||!e.Data.GetDataPresent(QueueDragFormat,false))return;
+            e.Effects=Ancestor<ListBoxItem>(e.OriginalSource as DependencyObject)?.DataContext is Track
+                ?(e.AllowedEffects.HasFlag(DragDropEffects.Move)?DragDropEffects.Move:DragDropEffects.Copy):DragDropEffects.None;
+            e.Handled=true;
+        };
+        owner.Drop+=(_,e)=>{
+            if(!draggingTrackOut||e.Data.GetData(QueueDragFormat,false) is not string id)return;
+            e.Handled=true;
+            if(Ancestor<ListBoxItem>(e.OriginalSource as DependencyObject)?.DataContext is not Track target){e.Effects=DragDropEffects.None;return;}
+            var from=queue.FindIndex(t=>t.Id==id);var to=queue.FindIndex(t=>t.Id==target.Id);
+            if(from<0||to<0){e.Effects=DragDropEffects.None;return;}
+            if(from!=to){
+                var moved=queue[from];queue.RemoveAt(from);
+                if(removedCurrentQueueIndex is int anchor&&from<anchor)removedCurrentQueueIndex=anchor-1;
+                queue.Insert(to,moved);
+                if(removedCurrentQueueIndex is int nextAnchor&&to<nextAnchor)removedCurrentQueueIndex=nextAnchor+1;
+                SaveQueueState();Persist();RefreshRows();
+            }
+            e.Effects=e.AllowedEffects.HasFlag(DragDropEffects.Move)?DragDropEffects.Move:DragDropEffects.Copy;
+        };
+    }
     private void LocalDragOver(object sender,DragEventArgs e)
     {
+        if(draggingTrackOut){
+            // Let the queue handle its own row reorder; reject all other self-drops.
+            if(e.Data.GetDataPresent(QueueDragFormat,false)&&section=="Очередь"&&Ancestor<ListBoxItem>(e.OriginalSource as DependencyObject)!=null)return;
+            e.Effects=DragDropEffects.None;e.Handled=true;return;
+        }
         if(!e.Data.GetDataPresent(DataFormats.FileDrop))return;
         e.Effects=exiting?DragDropEffects.None:DragDropEffects.Copy;e.Handled=true;
     }
     private void LocalDrop(object sender,DragEventArgs e)
     {
+        if(draggingTrackOut){
+            if(e.Data.GetDataPresent(QueueDragFormat,false)&&section=="Очередь"&&Ancestor<ListBoxItem>(e.OriginalSource as DependencyObject)!=null)return;
+            e.Effects=DragDropEffects.None;e.Handled=true;return;
+        }
         if(!e.Data.GetDataPresent(DataFormats.FileDrop))return;
         e.Handled=true;if(e.Data.GetData(DataFormats.FileDrop) is string[] paths)_=ImportLocal(paths,true);
     }
