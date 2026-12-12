@@ -29,14 +29,15 @@ fun radioPotokStationUrl(url: String): Boolean = runCatching {
 
 fun radioPotokPageUrl(page: Int): String {
     require(page in 1..1000)
-    return root + "radiostations/page-" + page + "/"
+    return if (page == 1) root + "radiostations" else root + "radiostations/page-" + page + "/"
 }
 
 fun parseRadioPotokCatalog(html: String, page: Int = 1): List<Video> {
     require(html.length <= CatalogTransport.MAX_BYTES)
     val base = radioPotokPageUrl(page)
     val rows = linkedMapOf<String, Video>()
-    for (card in Jsoup.parse(html, base).select(".radio-collection .radio-list-item")) {
+    val doc = Jsoup.parse(html, base)
+    for (card in doc.select(".radio-collection .radio-list-item")) {
         val link = card.selectFirst("a[href]") ?: continue
         val raw = radioUrl(link.attr("href"), base) ?: continue
         if (!radioPotokStationUrl(raw)) continue
@@ -49,6 +50,22 @@ fun parseRadioPotokCatalog(html: String, page: Int = 1): List<Video> {
         }.orEmpty()
         val description = card.selectFirst("p.hidden-xs")?.text().orEmpty().take(3000)
         rows[url] = Video(videoId(url), title, url, image, "Радио", description, RADIOPOTOK_PAGE)
+        if (rows.size >= 100) break
+    }
+    // Current public catalogue uses /radio/<numeric-id> station URLs.
+    for (link in doc.select("a[href]")) {
+        val raw = radioUrl(link.attr("href"), base) ?: continue
+        val path = URI(raw).path.trimEnd('/')
+        if (!Regex("/radio/[0-9]{1,12}").matches(path)) continue
+        val url = root.trimEnd('/') + path
+        val title = link.text().trim().ifBlank { link.selectFirst("img[alt]")?.attr("alt").orEmpty().trim() }.take(250)
+        if (title.isBlank()) continue
+        val img = link.selectFirst("img") ?: link.parent()?.selectFirst("img")
+        val image = img?.let { el ->
+            listOf("data-src", "data-original", "src").firstNotNullOfOrNull { radioUrl(el.attr(it), base) }
+        }.orEmpty()
+        val previous = rows[url]
+        rows[url] = Video(videoId(url), title, url, image.ifBlank { previous?.image.orEmpty() }, "Радио", previous?.description.orEmpty(), RADIOPOTOK_PAGE)
         if (rows.size >= 100) break
     }
     require(rows.isNotEmpty()) { "RadioPotok: каталог пуст" }

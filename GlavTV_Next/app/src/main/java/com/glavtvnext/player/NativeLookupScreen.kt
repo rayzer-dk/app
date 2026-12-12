@@ -60,13 +60,13 @@ internal fun NativeLookupScreen(source: SourceDescriptor, onClose: () -> Unit) {
             Text(source.title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
         }
         Text(if (source.id == "rutube") "Поиск видео; просмотр на сайте поставщика." else "Поиск метаданных; фильмы не воспроизводятся этим модулем.", style = MaterialTheme.typography.bodySmall)
-        if (source.id == "themoviedb") {
-            OutlinedTextField(token, { token = it.trim(); next = false }, Modifier.fillMaxWidth(), label = { Text("Свой TMDB API Read Access Token") }, visualTransformation = PasswordVisualTransformation(), singleLine = true, enabled = !busy)
-            Text("This product uses the TMDB API but is not endorsed or certified by TMDB.", style = MaterialTheme.typography.bodySmall)
+        if (source.id in setOf("themoviedb", "kpapiunofficial")) {
+            OutlinedTextField(token, { token = it.trim(); next = false }, Modifier.fillMaxWidth(), label = { Text(if (source.id == "themoviedb") "Свой TMDB API Read Access Token" else "Свой API-ключ Kinopoisk Unofficial") }, visualTransformation = PasswordVisualTransformation(), singleLine = true, enabled = !busy)
+            if (source.id == "themoviedb") Text("This product uses the TMDB API but is not endorsed or certified by TMDB.", style = MaterialTheme.typography.bodySmall)
         }
         if (source.id == "worldart") FilterChip(selected = animation, onClick = { animation = !animation }, enabled = !busy, label = { Text("Анимация") })
-        OutlinedTextField(query, { query = it; next = false }, Modifier.fillMaxWidth(), label = { Text(when(source.id) { "imdb" -> "IMDb ID (tt...)"; "worldart" -> "Числовой ID"; else -> "Название" }) }, singleLine = true, enabled = !busy)
-        Button(onClick = { search(false) }, enabled = !busy && query.isNotBlank() && (source.id != "themoviedb" || token.isNotBlank())) { Text("Найти") }
+        OutlinedTextField(query, { query = it; next = false }, Modifier.fillMaxWidth(), label = { Text(when(source.id) { "imdb" -> "IMDb ID (tt...)"; "worldart", "kinopoisk" -> "Числовой ID"; else -> "Название" }) }, singleLine = true, enabled = !busy)
+        Button(onClick = { search(false) }, enabled = !busy && query.isNotBlank() && (source.id !in setOf("themoviedb", "kpapiunofficial") || token.isNotBlank())) { Text("Найти") }
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (message.isNotBlank()) Text(message)
         LazyColumn(Modifier.weight(1f)) {

@@ -114,6 +114,7 @@ fun catalogError(e:Exception):String{
         status!=null->"HTTP "+status
         e is java.net.UnknownHostException->"Сервер не найден (DNS)"
         e is java.net.SocketTimeoutException->"Сервер не отвечает"
+        e is java.net.ConnectException->"Сервер отклонил соединение"
         e is javax.net.ssl.SSLException->"Ошибка защищённого соединения"
         e is java.io.IOException->"Нет доступа к источнику"
         else->"Источник вернул пустой или неподдерживаемый каталог"
@@ -135,14 +136,13 @@ fun parseCatalogSnapshot(feed:Feed,body:String):List<Video>{
 
 
 fun supportsCataloguePaging(feed:Feed):Boolean =
-    (feed==radioPotokFeed) || (feed in peredelkaFeeds) ||
+    (feed in peredelkaFeeds) ||
     (feed.type==NTV_CATALOG && feed.url==NTV_CATALOG_URL && feed.sourceId=="svoyaigra") ||
     (feed.type==FIRST_CHANNEL_CATALOG && feed.url==FIRST_CHANNEL_URL && feed.sourceId=="chto_gde_kogda")
 
 suspend fun loadCataloguePage(feed:Feed,page:Int):List<Video> {
     require(supportsCataloguePaging(feed) && page in 2..1000)
     val rows=when(feed.type){
-        RADIOPOTOK_CATALOG->loadRadioPotok(page)
         PEREDELKA_CATALOG->loadPeredelka(feed,page)
         NTV_CATALOG->loadNtvCatalog(page)
         FIRST_CHANNEL_CATALOG->loadFirstChannel(page)

@@ -15,8 +15,17 @@ class RadioPotokCatalogTest {
         assertEquals("https://radiopotok.ru/logo.png", row.image)
         assertEquals("Музыка", row.description)
         assertEquals(RADIOPOTOK_PAGE, row.mime)
-        assertTrue(supportsCataloguePaging(radioPotokFeed))
+        assertFalse(supportsCataloguePaging(radioPotokFeed))
         assertEquals("https://radiopotok.ru/radiostations/page-2/", radioPotokPageUrl(2))
+    }
+
+    @Test fun currentNumericStationLinks() {
+        val html = """<div><a href="/radio/1323"><img src="/logo.png" alt="Example"></a><a href="/radio/1323">Example FM</a><a href="/radio/85">Second FM</a><a href="/news">News</a></div>"""
+        val rows = parseRadioPotokCatalog(html)
+        assertEquals(2, rows.size)
+        assertEquals("Example FM", rows.first().title)
+        assertEquals("https://radiopotok.ru/logo.png", rows.first().image)
+        assertEquals("https://radiopotok.ru/radiostations", radioPotokPageUrl(1))
     }
 
     @Test fun onlyExplicitHttpsAudioIsPlayable() {
