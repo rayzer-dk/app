@@ -1,9 +1,9 @@
 plugins { id("com.android.application"); id("org.jetbrains.kotlin.android"); id("org.jetbrains.kotlin.plugin.compose") }
-val privatePhpJni = providers.gradleProperty("privatePhpJni").orNull
+val php86Jni = providers.gradleProperty("php86Jni").orNull
 android {
-    if (privatePhpJni != null) {
-        val staged = file(privatePhpJni)
-        require(staged.isDirectory) { "Run legacy-runtime/stage-native-probe.py first" }
+    if (php86Jni != null) {
+        val staged = file(php86Jni)
+        require(staged.isDirectory) { "Build PHP 8.6 Android libraries first" }
         sourceSets.getByName("debug").jniLibs.srcDir(staged)
         packaging.jniLibs.useLegacyPackaging = true
     }
