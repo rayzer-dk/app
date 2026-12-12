@@ -98,6 +98,8 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
     var epgOpen by remember { mutableStateOf(false) }
     var receiverOpen by remember { mutableStateOf(false) }
     var globalSearchOpen by remember { mutableStateOf(false) }
+    var playlistsOpen by remember { mutableStateOf(false) }
+    var favoriteGroup by remember { mutableStateOf<String?>(null) }
     var metadataSource by remember { mutableStateOf<SourceDescriptor?>(null) }
     var lookupSource by remember { mutableStateOf<SourceDescriptor?>(null) }
     val legacySession=remember { LegacySession(store.get("legacyServer")) }
@@ -136,9 +138,9 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
     val scopedVideos = remember(displayVideos,openedCatalog) { searchCatalog(displayVideos,openedCatalog,"") }
     val categories = remember(scopedVideos) { listOf("Все") + scopedVideos.map { it.category }.distinct().sorted() }
     fun openCatalog(id:String?) { openedCatalog=id;query="";sourceQuery="";category="Все";showSearch=false;pagingError="" }
-    val shown = remember(displayVideos, query, page, favorites, history, category, openedCatalog) {
+    val shown = remember(displayVideos, query, page, favorites, history, category, openedCatalog, favoriteGroup) {
         when(page) {
-            "Избранное" -> searchCatalog(displayVideos.filter{it.id in favorites},null,query)
+            "Избранное" -> searchCatalog(displayVideos.filter{it.id in favorites},favoriteGroup,query)
             "История" -> searchCatalog(displayVideos.filter{it.id in history},null,query)
             else -> searchCatalog(displayVideos,openedCatalog,query,category)
         }
@@ -330,6 +332,8 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
             if (current != null) {
                 BackHandler { playing = null }
                 Playback(current, quality, store, { quality = it; store.set("quality", it) }, { playing = null }, playerChanged)
+            } else if(playlistsOpen){
+                PersonalPlaylistScreen(store, displayVideos, {playlistsOpen=false}, {play(it)})
             } else if(globalSearchOpen){
                 GlobalMetadataScreen(displayVideos, {globalSearchOpen=false}, {play(it)})
             } else if(receiverOpen){
@@ -426,6 +430,8 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
                                                 }
                                                 val builtin=builtinFeeds.firstOrNull{it.sourceId==source.id}
                                                 if(builtin!=null && connections.isEmpty()) TextButton(onClick={val next=(feeds+builtinFeeds.filter{it.sourceId==source.id}).distinctBy{it.id};feeds=next;store.feeds(next);refresh(next)},enabled=!busy&&!refreshing&&pagingGroup==null){Text("Подключить")} else if(canAttachCatalog(source) && builtin==null) TextButton(onClick={selectedSource=source;adding=true},enabled=!busy&&!refreshing&&pagingGroup==null){Text("Подключить")}
+                                                if(source.id=="playlists") TextButton(onClick={playlistsOpen=true},enabled=!busy){Text("Открыть")}
+                                                if(source.id=="fav") TextButton(onClick={page="Избранное";favoriteGroup=null;openCatalog(null)},enabled=!busy){Text("Открыть")}
                                                 if(source.id=="globalsearch") TextButton(onClick={globalSearchOpen=true},enabled=!busy&&!refreshing){Text("Поиск")}
                                                 if(source.id=="enigma2") TextButton(onClick={receiverOpen=true},enabled=!busy&&!refreshing){Text("Настроить")}
                                                 if(source.id=="akado" && connections.isEmpty()) TextButton(onClick={val next=feeds+akadoFeed;feeds=next;store.feeds(next);refresh(next)},enabled=!busy&&!refreshing&&pagingGroup==null){Text("Подключить")}
@@ -458,7 +464,7 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
                                     Text("Оформление",style=MaterialTheme.typography.titleLarge)
                                     Options(listOf("Системная","Тёмная","Светлая"),theme){theme=it;store.set("theme",it)}
                                     OutlinedButton(onClick={history=emptySet();store.ids("history",history)}){Text("Очистить историю")}
-                                    Text("Версия 0.5.1 • Media3 / Compose")
+                                    Text("Версия 0.5.2 • Media3 / Compose")
                                 }
                                 else -> {
                                     if(page=="Каталог" && activeGroup==null){
@@ -491,6 +497,15 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
                                         }
                                     }else{
                                         if(showSearch || query.isNotBlank()) OutlinedTextField(query,{query=it},modifier=Modifier.fillMaxWidth(),label={Text(if(page=="Каталог")"Поиск видео в каталоге" else "Поиск по названию")},singleLine=true,trailingIcon={if(query.isNotEmpty())IconButton(onClick={query=""}){Icon(painterResource(R.drawable.p_close),contentDescription="Очистить поиск")}})
+                                        if(page=="Избранное"){
+                                            OutlinedButton(onClick={playlistsOpen=true},modifier=Modifier.fillMaxWidth()){Text("Мои плейлисты")}
+                                            val keys=remember(displayVideos,favorites){favoriteGroups(displayVideos,favorites)}
+                                            LaunchedEffect(keys){if(favoriteGroup!=null && favoriteGroup !in keys)favoriteGroup=null}
+                                            if(keys.isNotEmpty())Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                                                FilterChip(selected=favoriteGroup==null,onClick={favoriteGroup=null},label={Text("Все")})
+                                                keys.forEach{key->FilterChip(selected=favoriteGroup==key,onClick={favoriteGroup=key},label={Text(groups.firstOrNull{it.id==key}?.title ?: "Локальный каталог")})}
+                                            }
+                                        }
                                         if(page=="Каталог" && categories.size>1) Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)){ categories.forEach{c-> FilterChip(selected=c==category,onClick={category=c},label={Text(c)})} }
                                         if(shown.isEmpty()) Column(Modifier.fillMaxWidth().padding(top=24.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(12.dp)){
                                             Text(when{query.isNotBlank()->"Ничего не найдено";(busy||refreshing&&activeGroup?.connected==true)->"Загрузка каталога";activeGroup?.connected==false->"Каталог пока не подключён";else->"Нет доступных видео"},style=MaterialTheme.typography.titleLarge)
@@ -502,8 +517,8 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
                                             }
                                         }else{
                                             val group=openedCatalog
-                                            var visibleLimit by remember(page,group,query,category){mutableIntStateOf(30)}
-                                            val gridState=key(page,group,query,category){rememberLazyGridState()}
+                                            var visibleLimit by remember(page,group,query,category,favoriteGroup){mutableIntStateOf(30)}
+                                            val gridState=key(page,group,query,category,favoriteGroup){rememberLazyGridState()}
                                             val canFetch=page=="Каталог" && group!=null && query.isBlank() && category=="Все" &&
                                                 feeds.any{catalogKey(it)==group && supportsCataloguePaging(it) && exhaustedPages[it.id]!=true && (!it.isRestricted()||showRestricted)}
                                             val visible=shown.take(visibleLimit)
