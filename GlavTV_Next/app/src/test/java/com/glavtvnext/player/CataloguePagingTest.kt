@@ -14,7 +14,8 @@ class CataloguePagingTest{
     assertEquals(all,appendCataloguePage(all,feed,listOf(b)))
     assertTrue(supportsCataloguePaging(ntvFeed))
     assertTrue(supportsCataloguePaging(firstChannelFeed))
-    assertFalse(supportsCataloguePaging(mosfilmFeed))
+    assertTrue(supportsCataloguePaging(mosfilmFeed))
+    assertFalse(supportsCataloguePaging(mosfilmFeed.copy(url="https://example.org/catalog")))
  }
  @Test fun emptyServerPageIsEnd(){
     assertTrue(parseFirstChannelCatalog("""{"data":[]}""",allowEmpty=true).isEmpty())
