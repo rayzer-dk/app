@@ -51,7 +51,7 @@ val originalSources = listOf(
     SourceDescriptor("vkt", "VK.com", "Kotlin: личная видеотека VK через официальный API, собственный токен"),
     SourceDescriptor("voenhronika", "VoenHronika", "Kotlin: импорт метаданных исходного формата; без сетевого воспроизведения"),
     SourceDescriptor("worldart", "WorldArt", "Kotlin: метаданные по ID; сеть проверяется"),
-    SourceDescriptor("yohoho", "Yohoho", "Описание найдено; каталог и видео не проверены"),
+    SourceDescriptor("yohoho", "Yohoho", "Kotlin: импорт метаданных озвучек и качества; сетевой поиск не подключён"),
     SourceDescriptor("youtube", "YouTube", "Официальные видеоленты киностудий; просмотр на YouTube"),
     SourceDescriptor("zona", "Zona", "Kotlin: импорт метаданных; сетевой адаптер не подключён"),
     SourceDescriptor("erotixtv", "Erotix-TV", "18+; доступ и воспроизведение не проверены", ageRestricted = true),
@@ -75,9 +75,9 @@ fun sampleVideos(): List<Video> = publicSamples.map {
 // Additional services identified in GlavTV 6.5.76; original inventory is retained unchanged.
 val additionalSources = listOf(
     SourceDescriptor("imdb","IMDb","Kotlin: метаданные и постер по ID; сеть проверяется"),
-    SourceDescriptor("kinovod","KinoVod","Архив: адаптер не перенесён"),
+    SourceDescriptor("kinovod","KinoVod","В исходном архиве отсутствует обработчик каталога; доступен импорт собственного медиакаталога"),
     SourceDescriptor("rutube","RuTube","Kotlin: поиск видео; просмотр на сайте; сеть проверяется"),
-    SourceDescriptor("kinogo","KinoGo","Модуль найден в 6.5.76; подключение не подтверждено"),
+    SourceDescriptor("kinogo","KinoGo","Исходный адаптер отсутствует в предоставленном архиве; доступен импорт собственного медиакаталога"),
     SourceDescriptor("chto_gde_kogda","Что? Где? Когда?","Официальная лента YouTube; доступ проверяется при загрузке"),
     SourceDescriptor("peredelka","Переделка","Официальные каталоги Квартирный вопрос и Дачный ответ; загрузка проверяется"),
     SourceDescriptor("svoyaigra","Своя игра","Адаптер официального каталога НТВ; воспроизведение проверяется")

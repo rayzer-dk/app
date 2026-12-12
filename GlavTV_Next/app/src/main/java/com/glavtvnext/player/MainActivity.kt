@@ -235,19 +235,22 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
             }finally{pagingGroup=null}
         }
     }
+    var importSource by remember { mutableStateOf<SourceDescriptor?>(null) }
     val importCatalog = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val target=importSource
+        importSource=null
         if (uri != null && !busy && !refreshing && pagingGroup==null) {
             busy = true
             scope.launch {
                 try {
-                    context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    val feed = Feed("Импортированный каталог", uri.toString(), "Файл")
+                    val feed = sourceDocumentFeed(target,uri.toString())
+                    val next=mergeImportedDocumentFeeds(feeds,feed)
                     val imported = loadFeed(feed, context)
                     require(imported.isNotEmpty()) { "Каталог пуст или формат не поддерживается" }
-                    val next = (feeds + feed).distinctBy { it.url }
-                    val merged = mergeFeedRows(videos + imported)
+                    context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    val merged = replaceFeedRows(videos,feed,imported)
                     withContext(Dispatchers.IO) { store.cache(merged); store.feeds(next) }
-                    feeds = next; videos = merged; page = "Каталог"; openCatalog(catalogKey(feed))
+                    feeds = next; videos = merged; metadataSource=null; page = "Каталог"; openCatalog(catalogKey(feed))
                     notice = "Импортировано: ${imported.size}"
                 } catch (e: CancellationException) { throw e }
                 catch (e: Exception) { notice = "Не удалось импортировать каталог: ${e.javaClass.simpleName}" }
@@ -348,7 +351,7 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
             } else if(lookupSource != null){
                 NativeLookupScreen(requireNotNull(lookupSource),{play(it)}){lookupSource=null}
             } else if(metadataSource != null){
-                ProviderMetadataScreen(requireNotNull(metadataSource)){metadataSource=null}
+                ProviderMetadataScreen(requireNotNull(metadataSource),onImportMedia={importSource=metadataSource;importCatalog.launch(arrayOf("*/*"))}){metadataSource=null}
             } else if(epgOpen){
                 EpgScreen(store){epgOpen=false}
             } else if(legacyOpen){
@@ -412,7 +415,7 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
                                             Text("Официальные видеоленты подключаются автоматически. Остальным сервисам нужны рабочие интерфейсы. Подключённые каталоги обновляются при запуске.",style=MaterialTheme.typography.bodySmall)
                                             Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                                                 Button(onClick={selectedSource=null;adding=true},enabled=!busy&&!refreshing&&pagingGroup==null,modifier=Modifier.weight(1f)){Text("Добавить")}
-                                                OutlinedButton(onClick={importCatalog.launch(arrayOf("*/*"))},enabled=!busy&&!refreshing&&pagingGroup==null,modifier=Modifier.weight(1f)){Text("Импорт файла")}
+                                                OutlinedButton(onClick={importSource=null;importCatalog.launch(arrayOf("*/*"))},enabled=!busy&&!refreshing&&pagingGroup==null,modifier=Modifier.weight(1f)){Text("Импорт файла")}
                                             }
                                             Row(verticalAlignment=Alignment.CenterVertically){
                                                 Text("Тестовые видео",Modifier.weight(1f))
@@ -444,6 +447,7 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
                                                 if(source.id=="enigma2") TextButton(onClick={receiverOpen=true},enabled=!busy&&!refreshing){Text("Настроить")}
                                                 if(source.id=="akado" && connections.isEmpty()) TextButton(onClick={val next=feeds+akadoFeed;feeds=next;store.feeds(next);refresh(next)},enabled=!busy&&!refreshing&&pagingGroup==null){Text("Подключить")}
                                                 if(source.id in lookupSources) TextButton(onClick={lookupSource=source},enabled=!busy&&!refreshing){Text("Поиск")}
+                                                if(canAttachCatalog(source) && builtin==null && source.id !in metadataSources) TextButton(onClick={importSource=source;importCatalog.launch(arrayOf("*/*"))},enabled=!busy&&!refreshing&&pagingGroup==null){Text("Импорт файла")}
                                                 if(source.id in metadataSources) TextButton(onClick={metadataSource=source},enabled=!busy&&!refreshing){Text(if(source.id in publicArchiveSources || source.id in bundledDirectorySources)"Каталог" else "Метаданные")}
                                                 val channel=officialChannels.firstOrNull{it.sourceId==source.id}
                                                 if(channel!=null && source.id!="youtube") IconButton(onClick={try{context.startActivity(Intent(Intent.ACTION_VIEW,android.net.Uri.parse("https://www.youtube.com/channel/"+channel.channelId)))}catch(_:android.content.ActivityNotFoundException){notice="Нет приложения для просмотра YouTube"}}){Icon(painterResource(R.drawable.p_play),contentDescription="Официальный канал "+channel.title)}
@@ -472,7 +476,7 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
                                     Text("Оформление",style=MaterialTheme.typography.titleLarge)
                                     Options(listOf("Системная","Тёмная","Светлая"),theme){theme=it;store.set("theme",it)}
                                     OutlinedButton(onClick={history=emptySet();store.ids("history",history)}){Text("Очистить историю")}
-                                    Text("Версия 0.6.0 • Media3 / Compose")
+                                    Text("Версия 0.6.1 • Media3 / Compose")
                                 }
                                 else -> {
                                     if(page=="Каталог" && activeGroup==null){

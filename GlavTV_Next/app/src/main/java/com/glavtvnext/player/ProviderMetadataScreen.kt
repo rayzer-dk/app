@@ -19,7 +19,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-internal fun ProviderMetadataScreen(source: SourceDescriptor, onClose: () -> Unit) {
+internal fun ProviderMetadataScreen(source: SourceDescriptor, onImportMedia:()->Unit, onClose: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var rows by remember(source.id) { mutableStateOf(emptyList<ProviderMovie>()) }
@@ -28,6 +28,7 @@ internal fun ProviderMetadataScreen(source: SourceDescriptor, onClose: () -> Uni
     var genre by remember { mutableStateOf("") }
     var quality by remember { mutableStateOf("") }
     var country by remember { mutableStateOf("") }
+    var translation by remember { mutableStateOf("") }
     var kind by remember { mutableStateOf("") }
     var ratingFilter by remember { mutableStateOf("") }
     var sort by remember { mutableStateOf("") }
@@ -57,7 +58,7 @@ internal fun ProviderMetadataScreen(source: SourceDescriptor, onClose: () -> Uni
                 rows=(before+result.rows).distinctBy(::metadataMovieId)
                 currentPage=page;online=true
                 hasNext=result.next && result.rows.any { row -> before.none { metadataMovieId(it)==metadataMovieId(row) } }
-                if(!append){year="";genre="";quality="";country="";kind="";ratingFilter=""}
+                if(!append){year="";genre="";quality="";country="";kind="";ratingFilter="";translation=""}
                 message="Записей: "+rows.size
             }catch(e:CancellationException){throw e}
             catch(e:Exception){message=catalogError(e)}
@@ -70,7 +71,7 @@ internal fun ProviderMetadataScreen(source: SourceDescriptor, onClose: () -> Uni
         scope.launch {
             try {
                 rows=loadBundledChannels(context,source.id)
-                year="";genre="";quality="";country="";kind="";ratingFilter="";online=false;hasNext=false
+                year="";genre="";quality="";country="";kind="";ratingFilter="";translation="";online=false;hasNext=false
                 message="Архивный справочник: "+rows.size+" записей; доступность каналов не проверена"
             }catch(e:CancellationException){throw e}
             catch(e:Exception){message="Не удалось загрузить локальный справочник"}
@@ -89,7 +90,7 @@ internal fun ProviderMetadataScreen(source: SourceDescriptor, onClose: () -> Uni
                         parseProviderMetadata(source.id, text)
                     }
                     require(result.isNotEmpty())
-                    rows = result; year = ""; genre = ""; quality = ""; country="";kind="";ratingFilter=""; online=false;hasNext=false;currentPage=1
+                    rows = result; year = ""; genre = ""; quality = ""; country="";kind="";ratingFilter="";translation=""; online=false;hasNext=false;currentPage=1
                     message = "Записей: " + result.size
                 } catch (e: CancellationException) {
                     throw e
@@ -107,10 +108,13 @@ internal fun ProviderMetadataScreen(source: SourceDescriptor, onClose: () -> Uni
             TextButton(onClick = onClose) { Text("Назад") }
             Text(source.title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
         }
-        Text(if(source.id in publicArchiveSources) "Справочный каталог мультфильмов. Только метаданные, без видеопотоков." else "Импорт справочных метаданных из разрешённого HTML/JSON-каталога. Воспроизведение не подключено.", style = MaterialTheme.typography.bodySmall)
+        Text(if(source.id=="yohoho")"Импорт списка вариантов озвучки и качества. Сетевой поиск не подключён." else if(source.id in publicArchiveSources) "Справочный каталог мультфильмов. Только метаданные." else "Импорт справочных метаданных. Для воспроизведения используйте собственный каталог с прямыми медиассылками.", style = MaterialTheme.typography.bodySmall)
         if(source.id in bundledDirectorySources) OutlinedButton(onClick={loadBundled()},enabled=!busy){Text("Архивный справочник")}
         if(source.id in publicArchiveSources) Button(onClick={loadOnline(false)},enabled=!busy){Text("Загрузить каталог") }
-        OutlinedButton(onClick = { importLauncher.launch(arrayOf("text/html", "application/json", "text/plain", "application/octet-stream")) }, enabled = !busy) { Text("Импорт каталога") }
+        Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+            OutlinedButton(onClick = { importLauncher.launch(arrayOf("text/html", "application/json", "text/plain", "application/octet-stream")) }, enabled = !busy) { Text("Импорт описаний") }
+            if(canAttachCatalog(source))OutlinedButton(onClick=onImportMedia,enabled=!busy){Text("Импорт медиа")}
+        }
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (message.isNotBlank()) Text(message)
         OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), label = { Text("Поиск") }, singleLine = true)
@@ -121,12 +125,13 @@ internal fun ProviderMetadataScreen(source: SourceDescriptor, onClose: () -> Uni
             MetadataFilter("Жанр", rows.flatMap { it.genre.split(',').map(String::trim) }.filter { it.isNotBlank() }.distinct().sorted(), genre) { genre = it }
             MetadataFilter("Качество", rows.map { it.quality }.filter { it.isNotBlank() }.distinct().sorted(), quality) { quality = it }
             MetadataFilter("Страна", rows.flatMap { it.country.split(',').map(String::trim) }.filter(String::isNotBlank).distinct().sorted(), country) { country=it }
+            MetadataFilter("Озвучка",rows.map{it.translation}.filter(String::isNotBlank).distinct().sorted(),translation){translation=it}
             MetadataFilter("Тип",rows.map{it.kind}.filter(String::isNotBlank).distinct().sorted(),kind){kind=it}
             if(rows.any{it.displayRating()!=null})MetadataFilter("Рейтинг от",listOf("5","6","7","8","9"),ratingFilter){ratingFilter=it}
             MetadataFilter("Сортировка",listOf("По названию","Сначала новые","По рейтингу"),sort){sort=it}
             }
         }
-        val filtered = sortProviderMovies(filterProviderMovies(rows, query, year, genre, quality,country,kind,ratingFilter.toDoubleOrNull()).filter{!onlyFavorites || metadataMovieId(it) in favorites},sort)
+        val filtered = sortProviderMovies(filterProviderMovies(rows, query, year, genre, quality,country,kind,ratingFilter.toDoubleOrNull(),translation).filter{!onlyFavorites || metadataMovieId(it) in favorites},sort)
         Text("Найдено: " + filtered.size, style = MaterialTheme.typography.bodySmall)
         LazyColumn(Modifier.weight(1f)) {
             items(filtered) { movie ->
