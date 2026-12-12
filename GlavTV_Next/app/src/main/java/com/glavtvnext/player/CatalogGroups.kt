@@ -17,7 +17,7 @@ fun searchCatalog(videos:List<Video>,group:String?,query:String,category:String=
     })
 }
 private val tvSourceIds=setOf("domatvnet","tivix","tvclub","vikstv","livetvru","telego","antenasport")
-fun sourceGridColumns(width:Int,tv:Boolean):Int = (width / if(tv) 132 else 104).coerceIn(2,if(tv) 7 else 6)
+fun sourceGridColumns(width:Int,tv:Boolean):Int = ((width + 8) / if(tv) 140 else 112).coerceIn(2,if(tv) 7 else 6)
 fun catalogGroups(feeds:List<Feed>,videos:List<Video>,sources:List<SourceDescriptor>,showRestricted:Boolean):List<CatalogGroup>{
     val visibleFeeds=feeds.map { it.withRestriction() }.filter{showRestricted || !it.ageRestricted}.groupBy{catalogKey(it)}
     val counts=visibleVideos(videos,showRestricted).distinctBy{catalogKey(it) to it.id}.groupingBy{catalogKey(it)}.eachCount()

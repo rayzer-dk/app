@@ -32,6 +32,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.*
@@ -457,14 +458,14 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
                                     Text("Оформление",style=MaterialTheme.typography.titleLarge)
                                     Options(listOf("Системная","Тёмная","Светлая"),theme){theme=it;store.set("theme",it)}
                                     OutlinedButton(onClick={history=emptySet();store.ids("history",history)}){Text("Очистить историю")}
-                                    Text("Версия 0.5.0 • Media3 / Compose")
+                                    Text("Версия 0.5.1 • Media3 / Compose")
                                 }
                                 else -> {
                                     if(page=="Каталог" && activeGroup==null){
                                         if(legacySession.root.isNotBlank()&&legacySession.current!=null)OutlinedButton(onClick={legacyOpen=true},modifier=Modifier.fillMaxWidth()){Text("Подключённые совместимые каталоги")}
                                         if(showSearch || sourceQuery.isNotBlank()) OutlinedTextField(sourceQuery,{sourceQuery=it},modifier=Modifier.fillMaxWidth(),label={Text("Поиск каталога")},singleLine=true,trailingIcon={if(sourceQuery.isNotEmpty())IconButton(onClick={sourceQuery=""}){Icon(painterResource(R.drawable.p_close),contentDescription="Очистить поиск")}})
                                         Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)){
-                                            (listOf("Доступные","ТВ","Видео")+if(showRestricted)listOf("18+") else emptyList()).forEach{kind ->
+                                            (listOf("Доступные","Настроенные","ТВ","Видео","Все")+if(showRestricted)listOf("18+") else emptyList()).forEach{kind ->
                                                 FilterChip(selected=catalogFilter==kind,onClick={catalogFilter=kind},label={Text(kind)})
                                             }
                                         }
@@ -490,7 +491,7 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
                                         }
                                     }else{
                                         if(showSearch || query.isNotBlank()) OutlinedTextField(query,{query=it},modifier=Modifier.fillMaxWidth(),label={Text(if(page=="Каталог")"Поиск видео в каталоге" else "Поиск по названию")},singleLine=true,trailingIcon={if(query.isNotEmpty())IconButton(onClick={query=""}){Icon(painterResource(R.drawable.p_close),contentDescription="Очистить поиск")}})
-                                        if(page=="Каталог" && categories.size>2) Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)){ categories.forEach{c-> FilterChip(selected=c==category,onClick={category=c},label={Text(c)})} }
+                                        if(page=="Каталог" && categories.size>1) Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)){ categories.forEach{c-> FilterChip(selected=c==category,onClick={category=c},label={Text(c)})} }
                                         if(shown.isEmpty()) Column(Modifier.fillMaxWidth().padding(top=24.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(12.dp)){
                                             Text(when{query.isNotBlank()->"Ничего не найдено";(busy||refreshing&&activeGroup?.connected==true)->"Загрузка каталога";activeGroup?.connected==false->"Каталог пока не подключён";else->"Нет доступных видео"},style=MaterialTheme.typography.titleLarge)
                                             if(page=="Каталог" && activeGroup!=null && !busy){
@@ -559,14 +560,22 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
     }
 }
 @Composable private fun CatalogTile(group:CatalogGroup,onOpen:()->Unit){
-    var focused by remember{mutableStateOf(false)}
-    Card(onClick=onOpen,modifier=Modifier.onFocusChanged{focused=it.isFocused}.border(if(focused)2.dp else 0.dp,if(focused)MaterialTheme.colorScheme.primary else Color.Transparent,RoundedCornerShape(12.dp)),shape=RoundedCornerShape(12.dp),colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surfaceVariant)){
-        Column(Modifier.fillMaxWidth().padding(10.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(4.dp)){
-            SourceMark(group.title,group.logo,64,group.id.removePrefix("source:"))
-            Text(group.title,style=MaterialTheme.typography.labelLarge,maxLines=2,overflow=TextOverflow.Ellipsis,textAlign=androidx.compose.ui.text.style.TextAlign.Center)
-            if(group.count>0) Text(group.count.toString(),style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.primary)
-            else Text(if(group.connected)"Нет записей" else "Не подключён",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant,maxLines=1)
-            if(group.ageRestricted) Text("18+",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.primary)
+    var focused by remember(group.id){mutableStateOf(false)}
+    val fontScale=LocalDensity.current.fontScale
+    val titleHeight=sourceTitleHeight(fontScale).dp
+    val statusHeight=sourceStatusHeight(fontScale).dp
+    val shape=RoundedCornerShape(14.dp)
+    Card(onClick=onOpen,modifier=Modifier.fillMaxWidth().onFocusChanged{focused=it.isFocused}.border(2.dp,if(focused)MaterialTheme.colorScheme.primary else Color.Transparent,shape),shape=shape,colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surfaceVariant)){
+        Column(Modifier.fillMaxWidth().padding(horizontal=6.dp,vertical=8.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(4.dp)){
+            SourceMark(group.title,group.logo,56,group.id.removePrefix("source:"))
+            Box(Modifier.fillMaxWidth().height(titleHeight),contentAlignment=Alignment.Center){
+                Text(group.title,style=MaterialTheme.typography.labelLarge,maxLines=2,overflow=TextOverflow.Ellipsis,textAlign=androidx.compose.ui.text.style.TextAlign.Center)
+            }
+            Box(Modifier.fillMaxWidth().height(statusHeight),contentAlignment=Alignment.Center){
+                Text(sourceTileStatus(group),style=MaterialTheme.typography.labelSmall,
+                    color=if(group.count>0)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines=1,overflow=TextOverflow.Ellipsis,textAlign=androidx.compose.ui.text.style.TextAlign.Center)
+            }
         }
     }
 }
@@ -605,15 +614,36 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
     }
 }
 @Composable private fun SourceMark(name: String, logo: String, size: Int = 44, sourceId:String="") {
-    Surface(modifier=Modifier.size(size.dp),shape=RoundedCornerShape(10.dp),color=MaterialTheme.colorScheme.surfaceVariant) {
-        Box(contentAlignment=Alignment.Center) {
-            Text(name.trim().take(2).uppercase(),style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
-            val local=when(sourceId){"tivix"->R.drawable.source_tivix;"hdrezka"->R.drawable.source_hdrezka;"peredelka"->R.drawable.source_peredelka;"kinogo"->R.drawable.source_kinogo;"svoyaigra"->R.drawable.source_svoyaigra;else->null}
-            val ctx=LocalContext.current
-            val original=remember(sourceId){sourceId.matches(Regex("[a-z0-9_]+")) && runCatching{ctx.assets.open("source-logos/$sourceId.png").use{true}}.getOrDefault(false)}
-            if(original) AsyncImage(model="file:///android_asset/source-logos/$sourceId.png",contentDescription="Логотип "+name,modifier=Modifier.fillMaxSize(),contentScale=ContentScale.Fit)
-            else if(local!=null) Image(painterResource(local),contentDescription="Логотип "+name,modifier=Modifier.fillMaxSize(),contentScale=ContentScale.Fit)
-            else if(logo.isNotBlank()) AsyncImage(model=logo,contentDescription="Логотип "+name,modifier=Modifier.fillMaxSize().padding(3.dp),contentScale=ContentScale.Fit)
+    val local=when(sourceId){"tivix"->R.drawable.source_tivix;"hdrezka"->R.drawable.source_hdrezka;"peredelka"->R.drawable.source_peredelka;"kinogo"->R.drawable.source_kinogo;"svoyaigra"->R.drawable.source_svoyaigra;"mosfilm"->R.drawable.source_mosfilm;"radiopotok"->R.drawable.source_radiopotok;"youtube"->R.drawable.source_youtube;"vkt"->R.drawable.source_vkt;"epg"->R.drawable.source_epg;"akado"->R.drawable.source_akado;"rutube"->R.drawable.source_rutube;"enigma2"->R.drawable.source_enigma2;else->null}
+    val visual=sourceVisual(sourceId)
+    val symbol=when(visual){
+        SourceVisual.TV->R.drawable.p_quality
+        SourceVisual.AUDIO->R.drawable.p_audio
+        SourceVisual.SEARCH->R.drawable.n_search
+        SourceVisual.FAVORITES->R.drawable.n_favorite
+        SourceVisual.PROGRAMME->R.drawable.n_history
+        SourceVisual.PLAYLIST->R.drawable.n_sources
+        SourceVisual.RESTRICTED->R.drawable.p_settings
+        SourceVisual.VIDEO->R.drawable.n_catalog
+    }
+    val ctx=LocalContext.current
+    val bundled=remember(sourceId){sourceId.matches(Regex("[a-z0-9_]+")) && runCatching{ctx.assets.open("source-logos/$sourceId.png").use{true}}.getOrDefault(false)}
+    val imageModel:Any?=when{
+        httpsUrl(logo)->logo
+        bundled->"file:///android_asset/source-logos/$sourceId.png"
+        local!=null->local
+        else->null
+    }
+    val fallbackColor=MaterialTheme.colorScheme.onSecondaryContainer
+    var imageFailed by remember(imageModel){mutableStateOf(false)}
+    Surface(modifier=Modifier.size(size.dp),shape=RoundedCornerShape(10.dp),color=if(imageModel==null || imageFailed)MaterialTheme.colorScheme.secondaryContainer else Color.Transparent) {
+        Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center) {
+            if(imageModel!=null && !imageFailed){
+                AsyncImage(model=imageModel,contentDescription="Логотип "+name,modifier=Modifier.fillMaxSize().padding(3.dp),contentScale=ContentScale.Fit,
+                    onError={imageFailed=true})
+            }else{
+                Icon(painterResource(symbol),contentDescription="Значок "+name,modifier=Modifier.size((size*0.52f).dp),tint=fallbackColor)
+            }
         }
     }
 }

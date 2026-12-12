@@ -11,7 +11,7 @@ class CatalogGroupsTest {
   assertTrue(shown.filter{it.ageRestricted}.none{it.connected})
   assertTrue(shown.any{it.id=="source:domatvnet" && it.television})
   assertEquals(3,sourceGridColumns(350,false))
-  assertEquals(6,sourceGridColumns(800,true))
+  assertEquals(5,sourceGridColumns(800,true))
  }
  @Test fun isolatedSearch(){
   val a=Video("a","Кино","https://example.org/a",sourceId="one")
