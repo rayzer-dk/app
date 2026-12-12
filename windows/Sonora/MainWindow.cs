@@ -97,13 +97,21 @@ public sealed class MainWindow:Window
     private string? pendingScrollKey;
     private string playlistName="";
     private string status="Выберите композицию";
-    private double mainWidth=520,mainHeight=660,mainLeft,mainTop;
+    private double mainWidth=440,mainHeight=660,mainLeft,mainTop;
+    private bool restoringMainBounds;
     private ListBox? list;
     private ComboBox? sources;
     private TextBox? search;
     private TextBlock? nowTitle,nowArtist,time,statusText;
     private CoverView? nowCover;
     private Slider? seek,volume;
+    private Slider? scrubbingSlider;
+    private readonly record struct SeekRequest(CancellationTokenSource Attempt,CancellationToken Token,float? Position,long? Time);
+    private SeekRequest? pendingSeek;
+    private bool seekWorker;
+    private float? seekDisplayPosition;
+    private CancellationTokenSource? seekDisplayAttempt;
+    private long seekDisplayUntil;
     private Button? playButton,heart,downloadButton;
     private LucideGlyph? miniPlayGlyph,miniHeartGlyph;
     private CancellationTokenSource? importCancel;
@@ -160,7 +168,11 @@ public sealed class MainWindow:Window
                queue.All(t=>saved.Sources.Contains(t.Source)))
                 queuePages=new QueuePageState(saved.Source,saved.Query??"",saved.Sources.Distinct().ToArray(),saved.Page,saved.Ended);
         }
-        Title="Sonora v0.4.5";Width=mainWidth;Height=mainHeight;MinWidth=440;MaxWidth=650;MinHeight=390;
+        Title="Sonora v0.4.6";
+        var initialScale=Math.Clamp(library.UiScale,90,125)/100.0;
+        var initialSize=ResolveMainSize(library.MainWidth,library.MainHeight,initialScale,SystemParameters.WorkArea.Height);
+        MinWidth=440*initialScale;MaxWidth=650*initialScale;MinHeight=390*initialScale;
+        Width=mainWidth=initialSize.Width;Height=mainHeight=initialSize.Height;
         WindowStartupLocation=WindowStartupLocation.CenterScreen;WindowStyle=WindowStyle.None;
         WindowChrome.SetWindowChrome(this,new WindowChrome{CaptionHeight=0,ResizeBorderThickness=new Thickness(6),CornerRadius=new CornerRadius(12),GlassFrameThickness=new Thickness(0)});
         UseLayoutRounding=true;SnapsToDevicePixels=true;Topmost=library.MainTopmost;
@@ -197,7 +209,7 @@ public sealed class MainWindow:Window
             }));
             Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle,new Action(()=>{if(!exiting&&mediaControls==null)InitializeMediaControls();}));
         }
-        LocationChanged+=(_,_)=>PositionSidePanels();SizeChanged+=(_,_)=>PositionSidePanels();
+        LocationChanged+=(_,_)=>PositionSidePanels();SizeChanged+=(_,_)=>{PositionSidePanels();RememberMainSize();};
         Deactivated+=(_,_)=>CheckNavigationActivation();
         Closing+=(_,e)=>{if(!exiting){e.Cancel=true;Exit();}};
         StateChanged+=(_,_)=>{if(WindowState==WindowState.Minimized){WindowState=WindowState.Normal;if(!mini)ToggleMini();else Hide();}};
@@ -322,6 +334,7 @@ public sealed class MainWindow:Window
         navigationWindow?.Close();
         z3WebNotice=null;
         miniPlayGlyph=null;miniHeartGlyph=null;miniPlaying=null;
+        if(scrubbingSlider!=null){var oldSlider=scrubbingSlider;scrubbingSlider=null;if(oldSlider.IsMouseCaptured)oldSlider.ReleaseMouseCapture();}
         if(miniInfo!=null)miniInfo.IsOpen=false;
         mainSpectrum=null;miniSpectrum=null;
         list=null;sources=null;search=null;downloadProgress=null;downloadState=null;downloadRows=null;downloadRowSignature=null;downloadRowViews.Clear();downloadFolderLabel=null;miniInfo=null;miniPinnedPreview=null;miniInfoTrack=null;miniInfoTitle=null;miniInfoArtist=null;miniInfoCover=null;
@@ -337,7 +350,7 @@ public sealed class MainWindow:Window
         g.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star)});g.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});
         var brand=Horizontal();var logo=new Border{Width=22,Height=22,CornerRadius=new CornerRadius(6),Background=B("Accent"),Child=new LucideGlyph{Icon="music",Width=15,Height=15,Foreground=B("AccentInk"),HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center}};
         brand.Children.Add(logo);var text=Label(compact?"Sonora":"Sonora",compact?13:15,false,true);text.Margin=new Thickness(6,0,0,0);brand.Children.Add(text);
-        if(!compact){var version=Label("v0.4.5",11,true);version.Margin=new Thickness(7,1,0,0);brand.Children.Add(version);}
+        if(!compact){var version=Label("v0.4.6",11,true);version.Margin=new Thickness(7,1,0,0);brand.Children.Add(version);}
 
         Add(g,brand,0);
         var buttons=Horizontal();
@@ -422,6 +435,48 @@ public sealed class MainWindow:Window
         var foot=Horizontal();if(section=="Каталог"){var z3=MiniIcon("arrow-up-right","Z3.FM: открыть сайт или импортировать каталог",()=>ShowZ3Options());z3.Visibility=source=="Z3.FM"?Visibility.Visible:Visibility.Collapsed;if(sources!=null)sources.SelectionChanged+=(_,_)=>z3.Visibility=source=="Z3.FM"?Visibility.Visible:Visibility.Collapsed;foot.Children.Add(z3);}if(section=="Каталог"||section=="Радио")foot.Children.Add(MiniIcon("plus","Загрузить ещё",()=>_ =LoadCatalog(true)));if(section=="Каталог"||section=="Радио")foot.Children.Add(MiniIcon("refresh-cw","Обновить каталог",()=>_ =LoadCatalog(false,true)));foot.Children.Add(MiniIcon("x","Отменить загрузки",CancelDownloads));Add(footer,foot,0,1);Add(content,footer,3);
         Add(body,content,0,1);Add(root,PlayerPanel(false),1);Add(root,body,2);Content=root;
     }
+    private static double SeekFraction(double x,double width,double thumbWidth)
+    {
+        if(!double.IsFinite(x)||!double.IsFinite(width)||width<=0)return 0;
+        var inset=Math.Clamp(thumbWidth/2,0,Math.Max(0,(width-1)/2));
+        return Math.Clamp((x-inset)/(width-2*inset),0,1);
+    }
+    private Slider CreateSeekSlider(Thickness margin)
+    {
+        var slider=new Slider{Minimum=0,Maximum=1000,IsMoveToPointEnabled=false,VerticalAlignment=VerticalAlignment.Center,Margin=margin,Cursor=Cursors.Hand,SmallChange=10,LargeChange=50};
+        System.Windows.Automation.AutomationProperties.SetName(slider,"Позиция воспроизведения");
+        void MoveTo(MouseEventArgs e)
+        {
+            var track=slider.Template?.FindName("PART_Track",slider) as System.Windows.Controls.Primitives.Track;
+            var surface=(FrameworkElement?)track??slider;
+            slider.Value=1000*SeekFraction(e.GetPosition(surface).X,surface.ActualWidth,track?.Thumb?.ActualWidth??12);
+        }
+        slider.PreviewMouseLeftButtonDown+=(_,e)=>{
+            if(!slider.IsEnabled)return;
+            slider.Focus();
+            if(!slider.CaptureMouse())return;
+            scrubbingSlider=slider;MoveTo(e);e.Handled=true;
+        };
+        slider.PreviewMouseMove+=(_,e)=>{
+            if(scrubbingSlider!=slider)return;
+            if(e.LeftButton==MouseButtonState.Pressed){MoveTo(e);e.Handled=true;}
+        };
+        slider.PreviewMouseLeftButtonUp+=(_,e)=>{
+            if(scrubbingSlider!=slider)return;
+            MoveTo(e);var target=(float)(slider.Value/1000);
+            scrubbingSlider=null;
+            RequestSeek(target);
+            slider.ReleaseMouseCapture();e.Handled=true;
+        };
+        slider.LostMouseCapture+=(_,_)=>{if(scrubbingSlider==slider){scrubbingSlider=null;RenderPlayer();}};
+        slider.PreviewKeyDown+=(_,e)=>{
+            if(!slider.IsEnabled)return;
+            var step=playerSnapshot.Length>0?Math.Clamp(5000.0/playerSnapshot.Length*1000,1,1000):10;
+            double? target=e.Key switch{Key.Left or Key.Down=>slider.Value-step,Key.Right or Key.Up=>slider.Value+step,Key.PageDown=>slider.Value-50,Key.PageUp=>slider.Value+50,Key.Home=>0,Key.End=>1000,_=>null};
+            if(target.HasValue){slider.Value=Math.Clamp(target.Value,0,1000);RequestSeek((float)(slider.Value/1000));e.Handled=true;}
+        };
+        return slider;
+    }
     private UIElement PlayerPanel(bool compact)
     {
         var stack=new StackPanel();var header=new Grid();
@@ -434,8 +489,7 @@ public sealed class MainWindow:Window
         if(!compact&&library.MainSpectrum){header.ColumnDefinitions[1].Width=new GridLength(100);mainSpectrum=new SpectrumView{Height=30,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(5,2,2,2),ToolTip="Спектр звука Sonora"};mainSpectrum.Cursor=Cursors.Hand;mainSpectrum.ToolTip="Нажмите для открытия большого визуализатора";mainSpectrum.MouseLeftButtonUp+=(_,_)=>ShowSpectrumWindow();Add(header,mainSpectrum,0,1);}
         var progress=new Grid{Height=21,Margin=new Thickness(0,1,0,0)};
         progress.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star)});progress.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});
-        seek=new Slider{Minimum=0,Maximum=1000,IsMoveToPointEnabled=true,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(0,0,6,0)};
-        seek.PreviewMouseLeftButtonUp+=(_,_)=>{if(!updating)RequestSeek((float)(seek.Value/1000));};
+        seek=CreateSeekSlider(new Thickness(0,0,6,0));
         time=Label("0:00 / 0:00",11,true);time.Margin=new Thickness(3,0,6,0);
         volume=null;
         Add(progress,seek,0);Add(progress,time,0,1);stack.Children.Add(progress);stack.Children.Add(controls);
@@ -465,8 +519,7 @@ public sealed class MainWindow:Window
         transport.Children.Add(MiniIcon("skip-forward","Следующая",()=>Next(1)));Add(row,transport,0);
         var timeline=new Grid{Margin=new Thickness(8,0,5,0),Background=Brushes.Transparent};
         timeline.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star)});timeline.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});
-        seek=new Slider{Minimum=0,Maximum=1000,IsMoveToPointEnabled=true,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(0,0,5,0)};
-        seek.PreviewMouseLeftButtonUp+=(_,_)=>{if(!updating)RequestSeek((float)(seek.Value/1000));};
+        seek=CreateSeekSlider(new Thickness(0,0,5,0));
         time=Label("0:00",10,true);Add(timeline,seek,0);Add(timeline,time,0,1);Add(row,timeline,0,1);
         var actions=Horizontal();
         heart=MiniIcon("heart","Избранное",()=>{if(current!=null)Favorite(current);});miniHeartGlyph=(LucideGlyph)heart.Content;actions.Children.Add(heart);
@@ -667,6 +720,14 @@ public sealed class MainWindow:Window
     internal void SmokeTestViews()
     {
         TestPlaybackRowFollowing();
+        if(SeekFraction(150,300,12)!=.5||SeekFraction(0,300,12)!=0||SeekFraction(300,300,12)!=1||Math.Abs(SeekFraction(78,300,12)-.25)>1e-8)
+            throw new InvalidOperationException("Direct seek click / drag coordinate mapping");
+        var defaults=ResolveMainSize(null,null,1,1080);var restored=ResolveMainSize(575,790,1,1080);var clamped=ResolveMainSize(999,9999,1,900);
+        if(defaults.Width!=440||defaults.Height!=660||restored.Width!=575||restored.Height!=790||clamped.Width!=650||clamped.Height!=900)
+            throw new InvalidOperationException("Default minimum width and restored window size");
+        var serialized=System.Text.Json.JsonSerializer.Serialize(new Library{MainWidth=575,MainHeight=790});
+        var roundTrip=System.Text.Json.JsonSerializer.Deserialize<Library>(serialized);
+        if(roundTrip?.MainWidth!=575||roundTrip.MainHeight!=790)throw new InvalidOperationException("Persisted window size round trip");
         catalog.Add(new Track("fixture","Test song","Test artist","Z3.FM","https://z3.fm/song/123"));RefreshRows();
         if(list?.ItemTemplate.LoadContent() is not Grid template)throw new InvalidOperationException("Catalog row template");
         if(search?.Height!=29||sources?.Height!=29||MaxWidth>812.5||MinWidth>MaxWidth)throw new InvalidOperationException("Compact search");
@@ -722,22 +783,41 @@ public sealed class MainWindow:Window
         if(Math.Abs(y-work.Top)<18)y=work.Top;if(Math.Abs(y+Height-work.Bottom)<18)y=work.Bottom-Height;
         library.MiniLeft=x;library.MiniTop=y+MiniPreviewOffset;Left=x;Top=y;Persist();
     }
+    private static Size ResolveMainSize(double? savedWidth,double? savedHeight,double scale,double workHeight)
+    {
+        var minWidth=440*scale;var minHeight=390*scale;
+        var width=savedWidth is double w&&double.IsFinite(w)&&w>0?w:minWidth;
+        var height=savedHeight is double h&&double.IsFinite(h)&&h>0?h:660;
+        return new Size(Math.Clamp(width,minWidth,650*scale),Math.Clamp(height,minHeight,Math.Max(minHeight,workHeight)));
+    }
+    private void RememberMainSize()
+    {
+        if(testMode||exiting||mini||restoringMainBounds||!IsLoaded||WindowState!=WindowState.Normal)return;
+        var width=ActualWidth;var height=ActualHeight;
+        if(!double.IsFinite(width)||!double.IsFinite(height)||width<MinWidth||height<MinHeight)return;
+        mainWidth=width;mainHeight=height;
+        if(library.MainWidth==width&&library.MainHeight==height)return;
+        library.MainWidth=width;library.MainHeight=height;Persist();
+    }
     private void ToggleMini()
     {
         if(!mini)
         {
             if(WindowState==WindowState.Maximized)WindowState=WindowState.Normal;
-            RememberScroll();mainWidth=Width;mainHeight=Height;mainLeft=Left;mainTop=Top;
+            RememberScroll();RememberMainSize();mainLeft=Left;mainTop=Top;
+            restoringMainBounds=true;
             settingsWindow?.Close();mini=true;MinWidth=350;MaxWidth=370;MinHeight=30;Width=370;Height=31+MiniPreviewOffset;Topmost=library.MiniTopmost;ResizeMode=ResizeMode.NoResize;
             var desktop=new Rect(SystemParameters.VirtualScreenLeft,SystemParameters.VirtualScreenTop,SystemParameters.VirtualScreenWidth,SystemParameters.VirtualScreenHeight);
             if(library.MiniLeft is double x&&library.MiniTop is double y&&double.IsFinite(x)&&double.IsFinite(y)&&desktop.Contains(new Rect(x,Math.Max(desktop.Top,y-MiniPreviewOffset),Width,Height))){Left=x;Top=Math.Max(desktop.Top,y-MiniPreviewOffset);}
         }
         else
         {
-            RememberMiniPosition();mini=false;Topmost=library.MainTopmost;ResizeMode=ResizeMode.CanResize;MinWidth=440;MaxWidth=650*Math.Clamp(library.UiScale,90,125)/100.0;MinHeight=390;
-            Width=Math.Clamp(mainWidth,MinWidth,MaxWidth);Height=Math.Max(mainHeight,MinHeight);Left=mainLeft;Top=mainTop;
+            RememberMiniPosition();restoringMainBounds=true;mini=false;Topmost=library.MainTopmost;ResizeMode=ResizeMode.CanResize;
+            var scale=Math.Clamp(library.UiScale,90,125)/100.0;MaxWidth=650*scale;MinWidth=440*scale;MinHeight=390*scale;
+            var size=ResolveMainSize(mainWidth,mainHeight,scale,SystemParameters.WorkArea.Height);
+            Width=size.Width;Height=size.Height;Left=mainLeft;Top=mainTop;
         }
-        Build();Show();Activate();SyncTrayPreview();if(!mini){RevealCurrent();if(activeCatalog==null&&(section is "Каталог" or "Радио"))_=LoadCatalog(false);}
+        Build();Show();Activate();restoringMainBounds=false;SyncTrayPreview();if(!mini){RevealCurrent();if(activeCatalog==null&&(section is "Каталог" or "Радио"))_=LoadCatalog(false);}
     }
     private void CreateTray()
     {
@@ -1032,6 +1112,7 @@ public sealed class MainWindow:Window
         preloadCancel?.Cancel();preloadAttempt=null;
         var previous=playCancel;previous?.Cancel();previous?.Dispose();
         var cts=new CancellationTokenSource();var token=cts.Token;playCancel=cts;pendingTrack=t;
+        pendingSeek=null;seekDisplayPosition=null;seekDisplayAttempt=null;
         if(!preserveQueue){queue=Rows().ToList();if(!queue.Any(x=>x.Id==t.Id))queue.Insert(0,t);StartQueuePages(t);SaveQueueState();}
         var acquired=false;Exception? failure=null;
         try
@@ -1079,7 +1160,7 @@ public sealed class MainWindow:Window
     private void CheckAutoTransition()
     {
         if(exiting){transitionTimer.Stop();return;}
-        if(opening||failureHandled||stoppedForUnavailable||reconnect!=null)return;
+        if(opening||seekWorker||seekDisplayPosition.HasValue||failureHandled||stoppedForUnavailable||reconnect!=null)return;
         if(!playerSnapshot.Playing){if(playerSnapshot.State is LibVLCSharp.Shared.VLCState.Stopped or LibVLCSharp.Shared.VLCState.Paused)transitionTimer.Stop();return;}
         var duration=audio.CrossfadeMilliseconds;
         if(current==null||current.Source==Radio.Source||queue.Count==0)return;
@@ -1155,14 +1236,58 @@ public sealed class MainWindow:Window
     private void RequestSeek(float position)=>_=SeekAsync(Math.Clamp(position,0,1),null);
     private async Task SeekAsync(float? position,long? timeMs)
     {
-        var attempt=playCancel;if(exiting||opening||attempt==null)return;
-        if(preloadCancel!=null||pollingPlayer){preloadCancel?.Cancel();await playbackGate.WaitAsync();}else if(!await playbackGate.WaitAsync(0))return;
+        var attempt=playCancel;
+        if(exiting||attempt==null||attempt.IsCancellationRequested||audioEngine==null)return;
+        if(position.HasValue){
+            seekDisplayPosition=position;seekDisplayAttempt=attempt;seekDisplayUntil=long.MaxValue;
+        }
+        pendingSeek=new SeekRequest(attempt,attempt.Token,position,timeMs);
+        preloadCancel?.Cancel();
+        if(seekWorker)return;
+        seekWorker=true;
         try{
-            if(exiting||playCancel!=attempt||!audio.Player.IsSeekable)return;
-            opening=true;
-            await Task.Run(()=>{if(position.HasValue)audio.Player.Position=position.Value;else if(timeMs.HasValue)audio.Player.Time=timeMs.Value;});
-        }catch(Exception e){if(!exiting)SetStatus(SafeError(e));}
-        finally{opening=false;playbackGate.Release();UpdatePlayer();}
+            while(!exiting&&pendingSeek is SeekRequest request){
+                pendingSeek=null;
+                var acquired=false;
+                try{
+                    // Never drop a user's seek because a snapshot, preload or pause holds the gate.
+                    await playbackGate.WaitAsync(request.Token);acquired=true;
+                    if(exiting||playCancel!=request.Attempt||request.Token.IsCancellationRequested||pendingSeek.HasValue)continue;
+                    var applied=await Task.Run(()=>{
+                        var player=audio.Player;
+                        if(!player.IsSeekable)return false;
+                        if(request.Position.HasValue)player.Position=request.Position.Value;
+                        else if(request.Time.HasValue)player.Time=request.Time.Value;
+                        return true;
+                    },request.Token);
+                    if(!exiting&&playCancel==request.Attempt&&!pendingSeek.HasValue){
+                        if(!applied){
+                            seekDisplayPosition=null;seekDisplayAttempt=null;
+                            if(request.Position.HasValue)SetStatus("Этот аудиопоток не поддерживает перемотку");
+                        }else if(request.Position.HasValue)seekDisplayUntil=Environment.TickCount64+4000;
+                    }
+                }catch(OperationCanceledException){}
+                catch(Exception e){if(!exiting&&playCancel==request.Attempt&&!pendingSeek.HasValue){seekDisplayPosition=null;seekDisplayAttempt=null;SetStatus(SafeError(e));}}
+                finally{if(acquired)playbackGate.Release();}
+            }
+        }finally{
+            seekWorker=false;
+            if(seekDisplayAttempt!=playCancel||playCancel?.IsCancellationRequested==true){seekDisplayPosition=null;seekDisplayAttempt=null;}
+            UpdatePlayer();
+        }
+    }
+    private float DisplaySeekPosition()
+    {
+        var actual=float.IsFinite(playerSnapshot.Position)?Math.Clamp(playerSnapshot.Position,0,1):0;
+        if(seekDisplayPosition is not float wanted)return actual;
+        if(seekDisplayAttempt!=playCancel||playCancel?.IsCancellationRequested==true){seekDisplayPosition=null;seekDisplayAttempt=null;return actual;}
+        if(seekWorker||pendingSeek.HasValue)return wanted;
+        var tolerance=playerSnapshot.Length>0?Math.Clamp(1500f/playerSnapshot.Length,.005f,.03f):.015f;
+        if(Math.Abs(actual-wanted)<=tolerance){seekDisplayPosition=null;seekDisplayAttempt=null;return actual;}
+        if(Environment.TickCount64>=seekDisplayUntil){
+            seekDisplayPosition=null;seekDisplayAttempt=null;SetStatus("Аудиопоток не подтвердил перемотку");return actual;
+        }
+        return wanted;
     }
     private void SyncTrayPreview()
     {
@@ -1364,8 +1489,9 @@ public sealed class MainWindow:Window
         if(miniPlayGlyph!=null){var playing=playerSnapshot.Playing;if(miniPlaying!=playing){miniPlayGlyph.Icon=playing?"pause":"play";miniPlaying=playing;}}else if(playButton!=null)playButton.Content=playerSnapshot.Playing?"Ⅱ":"▶";
         if(heart!=null){var favorite=current!=null&&library.IsFavorite(current);if(miniHeartGlyph!=null){miniHeartGlyph.Filled=favorite;miniHeartGlyph.Foreground=B(favorite?"Accent":"Fg");}else heart.Content=favorite?"♥":"♡";heart.IsEnabled=current!=null;heart.Foreground=B(favorite?"Accent":"Fg");}
         if(downloadButton!=null){downloadButton.IsEnabled=current!=null&&!current.Local&&Providers.SupportsDownload(current.Source)&&!pendingIds.Contains(current.Id);if(current!=null&&pendingIds.Contains(current.Id))downloadButton.ToolTip=activeDownloads.TryGetValue(current.Id,out var job)&&job.Percent>=0?"Скачивание: "+job.Percent+"%":"В очереди / подключение";else downloadButton.ToolTip="Скачать";}
-        if(seek!=null){updating=true;seek.IsEnabled=playerSnapshot.Seekable;if(!seek.IsMouseCaptureWithin)seek.Value=Math.Clamp((double)(float.IsFinite(playerSnapshot.Position)?playerSnapshot.Position:0)*1000,0,1000);updating=false;}
-        if(time!=null){var display=current?.Source==Radio.Source?"Эфир":mini?Time(playerSnapshot.Time):Time(playerSnapshot.Time)+" / "+Time(playerSnapshot.Length);if(time.Text!=display)time.Text=display;}
+        var displayedPosition=DisplaySeekPosition();
+        if(seek!=null){updating=true;seek.IsEnabled=playerSnapshot.Seekable||seekWorker&&seekDisplayPosition.HasValue;if(scrubbingSlider!=seek&&!seek.IsMouseCaptureWithin)seek.Value=displayedPosition*1000;updating=false;}
+        if(time!=null){var shownTime=playerSnapshot.Time;if(playerSnapshot.Length>0){if(scrubbingSlider==seek&&seek!=null)shownTime=(long)(seek.Value/1000*playerSnapshot.Length);else if(seekDisplayPosition.HasValue)shownTime=(long)(displayedPosition*playerSnapshot.Length);}var display=current?.Source==Radio.Source?"Эфир":mini?Time(shownTime):Time(shownTime)+" / "+Time(playerSnapshot.Length);if(time.Text!=display)time.Text=display;}
         var title=current==null?"Sonora":("Sonora · "+current.Title)[..Math.Min(63,("Sonora · "+current.Title).Length)];if(trayTitle!=title){tray.Text=title;trayTitle=title;}
     }
     private void Favorite(Track t){try{library.Toggle(t,save:false);Persist();if(section is "Избранное" or "Избранное радио")RefreshRows();UpdatePlayer();UpdateVisibleRows();SetStatus(library.IsFavorite(t)?"Добавлено в избранное":"Удалено из избранного");}catch(Exception e){SetStatus(SafeError(e));}}
@@ -1886,7 +2012,7 @@ public sealed class MainWindow:Window
     private async void Exit()
     {
         if(exiting)return;Microsoft.Win32.SystemEvents.UserPreferenceChanged-=SystemThemeChanged;
-        RememberMiniPosition();if(current!=null){library.LastTrack=current;SaveQueueState();library.LastPosition=current.Source==Radio.Source?0:Math.Max(0,playerSnapshot.Time>0?playerSnapshot.Time:lastKnownPosition>0?lastKnownPosition:resumePosition);}
+        RememberMainSize();RememberMiniPosition();if(current!=null){library.LastTrack=current;SaveQueueState();library.LastPosition=current.Source==Radio.Source?0:Math.Max(0,playerSnapshot.Time>0?playerSnapshot.Time:lastKnownPosition>0?lastKnownPosition:resumePosition);}
         exiting=true;z3WebWindow?.Close();CancelAdvance();var queueWork=queuePages?.Pending;ResetQueuePages();settingsWindow?.Close();navigationWindow?.Close();CloseTrayPreview();spectrumWindow?.Close();StopSpectrum();timer.Stop();transitionTimer.Stop();volumeSaveTimer.Stop();persistTimer.Stop();downloadUiTimer.Stop();importCancel?.Cancel();reconnect?.Cancel();catalogCancel?.Cancel();preloadCancel?.Cancel();playCancel?.Cancel();var downloads=activeDownloads.Values.Select(j=>j.Work).ToArray();CancelDownloads();
         var h=new System.Windows.Interop.WindowInteropHelper(this).Handle;foreach(var id in registeredKeys)UnregisterHotKey(h,id);registeredKeys.Clear();hotkeySource?.RemoveHook(HotkeyMessage);
         Persist();try{mediaControls?.Dispose();}catch(System.Runtime.InteropServices.COMException){}mediaControls=null;tray.Visible=false;tray.Dispose();trayIcon?.Dispose();Hide();
