@@ -4,6 +4,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -23,10 +25,11 @@ class LegacySession(initial:String){
     var currentUrl by mutableStateOf(initial)
     var trail by mutableStateOf<List<Pair<String,LegacyPage>>>(emptyList())
     var query by mutableStateOf("")
-    fun clear(url:String){root=url;currentUrl=url;current=null;trail=emptyList();query=""}
+    var revision by mutableIntStateOf(0)
+    fun clear(url:String){root=url;currentUrl=url;current=null;trail=emptyList();query="";revision++}
     fun back():Boolean{
         val last=trail.lastOrNull()?:return false
-        currentUrl=last.first;current=last.second;trail=trail.dropLast(1);query="";return true
+        currentUrl=last.first;current=last.second;trail=trail.dropLast(1);query="";revision++;return true
     }
 }
 @Composable fun LegacyBrowser(session:LegacySession,showRestricted:Boolean,onSave:(String)->Unit,onClose:()->Unit,onPlay:(Video)->Unit){
@@ -37,15 +40,18 @@ class LegacySession(initial:String){
     var choice by remember{mutableStateOf<List<Video>>(emptyList())}
     var search by remember{mutableStateOf(false)}
     val scope=rememberCoroutineScope()
-    fun load(url:String,push:Boolean){
+    fun load(url:String,push:Boolean,append:Boolean=false){
         if(busy)return
         busy=true;error=""
         scope.launch{
             try{
                 val next=fetchLegacyPage(session.root,url)
                 val old=session.current
-                if(push && old!=null)session.trail=(session.trail+(session.currentUrl to old)).takeLast(10)
-                session.current=next;session.currentUrl=url;session.query=""
+                if(append && old!=null){session.current=appendLegacyPage(old,next);session.currentUrl=url}
+                else{
+                    if(push && old!=null)session.trail=(session.trail+(session.currentUrl to old)).takeLast(10)
+                    session.current=next;session.currentUrl=url;session.query="";session.revision++
+                }
             }catch(e:CancellationException){throw e}
             catch(e:Exception){error=e.message?.take(200) ?: "Не удалось подключиться"}
             finally{busy=false}
@@ -79,26 +85,24 @@ class LegacySession(initial:String){
                 OutlinedTextField(session.query,{session.query=it},label={Text(if(p.searchUrl==null)"Поиск по открытой странице" else "Поиск в каталоге")},singleLine=true,modifier=Modifier.fillMaxWidth())
                 if(p.searchUrl!=null)TextButton(onClick={legacySearchUrl(session.root,p.searchUrl,session.query)?.let{load(it,true)}},enabled=!busy&&session.query.isNotBlank()){Text("Искать на сервере")}
             }
-            if(p.pagination.isNotBlank())Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween){
-                val current=p.currentPage
-                val pages=p.totalPages
-                val previous=if(current!=null&&current>1)legacyPageUrl(session.root,session.currentUrl,current-1) else null
-                val next=if(current!=null&&pages!=null&&current<pages)legacyPageUrl(session.root,session.currentUrl,current+1) else null
-                TextButton(onClick={previous?.let{load(it,true)}},enabled=previous!=null&&!busy){Text("‹")}
-                Text(p.pagination,style=MaterialTheme.typography.labelSmall)
-                TextButton(onClick={next?.let{load(it,true)}},enabled=next!=null&&!busy){Text("›")}
-            }
+            val current=p.currentPage
+            val pages=p.totalPages
+            val nextUrl=if(current!=null&&pages!=null&&current<pages)legacyPageUrl(session.root,session.currentUrl,current+1) else null
+            if(p.pagination.isNotBlank())Text("Загружено: "+p.nodes.size+" · "+p.pagination,style=MaterialTheme.typography.labelSmall)
             val nodes=p.nodes.filter{(showRestricted||!it.restricted)&&(session.query.isBlank()||it.title.contains(session.query,true)||it.description.contains(session.query,true))}
             val listMode=p.template.contains("list",true)||p.template=="tv-channels"
             val ratio=if(listMode)3f else when(p.thumbnailRatio){0->1f;1->16f/9f;2->2f/3f;else->1.35f}
             if(nodes.isEmpty()&&p.message==null)Text("Нет доступных пунктов")
-            LazyVerticalGrid(columns=GridCells.Adaptive(if(listMode)280.dp else 128.dp),modifier=Modifier.weight(1f),horizontalArrangement=Arrangement.spacedBy(8.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+            val state=key(session.revision){rememberLazyGridState()}
+            val nearEnd by remember(state,nodes.size){derivedStateOf{val last=state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1;last>=0 && last>=nodes.size-5}}
+            LaunchedEffect(nearEnd,nextUrl,busy,error,session.query){if(nearEnd&&nextUrl!=null&&!busy&&error.isBlank()&&session.query.isBlank())load(nextUrl,false,true)}
+            LazyVerticalGrid(columns=GridCells.Adaptive(if(listMode)280.dp else 128.dp),state=state,modifier=Modifier.weight(1f),horizontalArrangement=Arrangement.spacedBy(8.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
                 items(nodes){node->
                     Card(onClick={
                         when{
                             node.children.isNotEmpty()->{
                                 session.trail=(session.trail+(session.currentUrl to p)).takeLast(10)
-                                session.current=LegacyPage(node.title,p.template,node.children,searchUrl=node.searchUrl,thumbnailRatio=p.thumbnailRatio);session.query=""
+                                session.current=LegacyPage(node.title,p.template,node.children,searchUrl=node.searchUrl,thumbnailRatio=p.thumbnailRatio);session.query="";session.revision++
                             }
                             node.media.size==1->onPlay(node.media.first())
                             node.media.size>1->choice=node.media
@@ -112,6 +116,12 @@ class LegacySession(initial:String){
                             Text(node.title,maxLines=2,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.titleSmall)
                             if(node.description.isNotBlank())Text(node.description,maxLines=2,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.bodySmall)
                         }
+                    }
+                }
+                if(nextUrl!=null&&session.query.isBlank())item(span={GridItemSpan(maxLineSpan)}){
+                    Row(Modifier.fillMaxWidth().padding(8.dp),horizontalArrangement=Arrangement.Center){
+                        if(busy)Text("Загрузка следующих записей…")
+                        else TextButton(onClick={load(nextUrl,false,true)}){Text(if(error.isBlank())"Загрузить ещё" else "Повторить загрузку")}
                     }
                 }
             }

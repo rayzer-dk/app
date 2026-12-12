@@ -42,6 +42,7 @@ if (preg_match('#^/GlavTV/services/([a-zA-Z][a-zA-Z0-9_]{0,40})/([a-zA-Z0-9_-]+\
 }
 if (!in_array($uri, ['/GlavTV/', '/GlavTV/index.php'], true)) fail(404, 'Unknown route');
 if (!isset($_GET['srv'])) {
+    header('X-GlavTV-Compatibility: 1');
     header('Content-Type: application/xml; charset=utf-8');
     echo '<channel><title>Разрешённые сервисы</title><template>icon-table</template><items>';
     foreach ($services as $id=>$entry) {

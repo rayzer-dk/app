@@ -134,3 +134,34 @@ suspend fun fetchLegacyPage(root:String,url:String):LegacyPage=withContext(Dispa
     }
     error("Слишком много перенаправлений")
 }
+
+
+// Only discover a compatible companion on the same device, never scan a network.
+const val LOCAL_COMPATIBILITY_ROOT="http://127.0.0.1:19090/GlavTV/"
+suspend fun discoverLocalCompatibility():LegacyPage?=withContext(Dispatchers.IO){
+    val conn=URL(LOCAL_COMPATIBILITY_ROOT).openConnection() as HttpURLConnection
+    try{
+        conn.instanceFollowRedirects=false;conn.connectTimeout=1000;conn.readTimeout=1500
+        if(conn.responseCode!=200 || conn.getHeaderField("X-GlavTV-Compatibility")!="1")return@withContext null
+        val data=conn.inputStream.use{input->
+            val out=java.io.ByteArrayOutputStream();val buf=ByteArray(8192)
+            while(true){val n=input.read(buf);if(n<0)break;check(out.size()+n<=2*1024*1024);out.write(buf,0,n)}
+            out.toString("UTF-8")
+        }
+        parseLegacyPage(data,LOCAL_COMPATIBILITY_ROOT).takeIf{it.message==null && it.nodes.isNotEmpty()}
+    }catch(e:kotlinx.coroutines.CancellationException){throw e}
+    catch(_:Exception){null}
+    finally{conn.disconnect()}
+}
+
+fun appendLegacyPage(previous:LegacyPage,next:LegacyPage):LegacyPage{
+    require(next.message==null){"Сервер вернул сообщение вместо следующей страницы"}
+    require(previous.currentPage!=null && next.currentPage==previous.currentPage+1){"Сервер не предоставил следующую страницу"}
+    require(previous.nodes.size+next.nodes.size<=10000){"Достигнут предел размера каталога"}
+    fun key(n:LegacyNode):String = n.link ?: n.media.firstOrNull()?.url ?: (n.title+"\u0000"+n.image+"\u0000"+n.category)
+    val existing=previous.nodes.mapTo(hashSetOf(),::key)
+    val added=next.nodes.filter{existing.add(key(it))}
+    return previous.copy(nodes=previous.nodes+added,currentPage=next.currentPage,
+        totalPages=if(added.isEmpty())next.currentPage else next.totalPages ?: previous.totalPages,
+        pagination=next.pagination)
+}

@@ -188,7 +188,7 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
                 }
                 val snapshot=videos.toList()
                 withContext(Dispatchers.IO){store.cache(snapshot)}
-                store.set("initialCatalogLoaded","true");store.set("catalogSchema","0.3.7")
+                store.set("initialCatalogLoaded","true");store.set("catalogSchema","0.3.8")
                 if(!busy)notice="Каталог: "+videos.size+" записей; ошибок источников: "+failures
             }catch(e:CancellationException){throw e}
             catch(e:Exception){if(!busy)notice="Не удалось сохранить обновление: "+catalogError(e)}
@@ -242,7 +242,16 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
             }
         }
     }
-    LaunchedEffect(Unit) { if ((autoRefresh || videos.isEmpty() || store.get("catalogSchema","")!="0.3.7") && feeds.isNotEmpty()) refresh() }
+    LaunchedEffect(Unit){
+        if(legacySession.root.isBlank()){
+            val local=discoverLocalCompatibility()
+            if(local!=null && legacySession.root.isBlank()){
+                legacySession.clear(LOCAL_COMPATIBILITY_ROOT);legacySession.current=local
+                if(page=="Каталог"&&openedCatalog==null&&playing==null)legacyOpen=true
+            }
+        }
+    }
+    LaunchedEffect(Unit) { if ((autoRefresh || videos.isEmpty() || store.get("catalogSchema","")!="0.3.8") && feeds.isNotEmpty()) refresh() }
     fun toggle(id: String) { favorites = if (id in favorites) favorites-id else favorites+id; store.ids("favorites", favorites) }
     fun play(video: Video) {
         if (video.ageRestricted && !showRestricted) return
@@ -408,10 +417,11 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
                                     Text("Оформление",style=MaterialTheme.typography.titleLarge)
                                     Options(listOf("Системная","Тёмная","Светлая"),theme){theme=it;store.set("theme",it)}
                                     OutlinedButton(onClick={history=emptySet();store.ids("history",history)}){Text("Очистить историю")}
-                                    Text("Версия 0.3.7 • Media3 / Compose")
+                                    Text("Версия 0.3.8 • Media3 / Compose")
                                 }
                                 else -> {
                                     if(page=="Каталог" && activeGroup==null){
+                                        if(legacySession.root.isNotBlank()&&legacySession.current!=null)OutlinedButton(onClick={legacyOpen=true},modifier=Modifier.fillMaxWidth()){Text("Подключённые совместимые каталоги")}
                                         if(showSearch || sourceQuery.isNotBlank()) OutlinedTextField(sourceQuery,{sourceQuery=it},modifier=Modifier.fillMaxWidth(),label={Text("Поиск каталога")},singleLine=true,trailingIcon={if(sourceQuery.isNotEmpty())IconButton(onClick={sourceQuery=""}){Icon(painterResource(R.drawable.p_close),contentDescription="Очистить поиск")}})
                                         Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)){
                                             (listOf("Доступные","ТВ","Видео")+if(showRestricted)listOf("18+") else emptyList()).forEach{kind ->

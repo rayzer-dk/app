@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "archive": "GlavTV_FULL.zip",
+  "sha256": "6e911adbdb513808b730afe9254a8ceeb1b09ebb4600446a86a80f322ee47081",
+  "zip_crc": "passed",
+  "files": 1090,
+  "provider_php": 138,
+  "service_php": 74,
+  "framework_and_provider_php": 64,
+  "shared_components": 7,
+  "descriptors": 53,
+  "nonempty_php": 138,
+  "syntax_check": {
+    "php": "8.4.24",
+    "passed": 138,
+    "failed": 0,
+    "executed": false
+  },
+  "configuration_present": true,
+  "third_party_code_committed": false,
+  "live_provider_verified": false,
+  "native_runtime_embedded": false,
+  "redistribution_permission_verified": false
+}

@@ -40,4 +40,19 @@ class LegacyBridgeTest{
     assertEquals("Login required",parseLegacyPage("<message><caption>Notice</caption><text>Login required</text></message>",base).message)
  }
  @Test(expected=IllegalArgumentException::class) fun rejectDtd(){parseLegacyPage("""<!DOCTYPE channel [<!ENTITY x SYSTEM "file:///etc/passwd">]><channel>&x;</channel>""",base)}
+
+ @Test fun appendPagesWithoutLosingExistingItems(){
+    val one=parseLegacyPage("""<channel><pager><current>1</current><pages>3</pages></pager><items><item><title>A</title><link>?srv=studio&amp;req=a</link></item></items></channel>""",base)
+    val two=parseLegacyPage("""<channel><pager><current>2</current><pages>3</pages></pager><items><item><title>A</title><link>?srv=studio&amp;req=a</link></item><item><title>B</title><link>?srv=studio&amp;req=b</link></item></items></channel>""",base)
+    val merged=appendLegacyPage(one,two)
+    assertEquals(listOf("A","B"),merged.nodes.map{it.title})
+    assertEquals(2,merged.currentPage)
+    val repeated=appendLegacyPage(merged,two.copy(currentPage=3))
+    assertEquals(2,repeated.nodes.size)
+    assertEquals(3,repeated.totalPages)
+ }
+ @Test(expected=IllegalArgumentException::class) fun rejectWrongPage(){
+    val p=LegacyPage("Catalogue","",emptyList(),currentPage=1,totalPages=4)
+    appendLegacyPage(p,p.copy(currentPage=3))
+ }
 }
