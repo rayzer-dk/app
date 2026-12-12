@@ -8,7 +8,7 @@ class BuiltinCatalogTest {
         assertEquals(12,mergeBuiltinFeeds(emptyList(),emptySet()).size)
         val f=builtinFeeds.first()
         assertEquals(11,mergeBuiltinFeeds(emptyList(),setOf(f.id)).size)
-        assertEquals(11,mergeBuiltinFeeds(listOf(f),emptySet()).size)
+        assertEquals(builtinFeeds.size,mergeBuiltinFeeds(listOf(f),emptySet()).size)
         assertTrue(builtinFeeds.filter{it.type==YOUTUBE_ATOM}.all { officialChannelFor(it)!=null })
         assertNull(officialChannelFor(f.copy(sourceId="peredelka")))
     }

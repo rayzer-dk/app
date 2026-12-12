@@ -61,7 +61,7 @@ jobs:
             GlavTV_Next/app/src/main/assets/catalog-snapshots/report.json
       - uses: actions/upload-artifact@v4
         with:
-          name: GlavTV-Next-0.4.0-debug
+          name: GlavTV-Next-0.4.1-debug
           path: GlavTV_Next/app/build/outputs/apk/debug/*.apk
   playback:
     needs: build
@@ -115,7 +115,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: GlavTV-Next-playback-results-0.4.0
+          name: GlavTV-Next-playback-results-0.4.1
           path: |
             GlavTV_Next/app/build/reports/androidTests/
             GlavTV_Next/app/build/outputs/androidTest-results/
@@ -179,7 +179,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: GlavTV-Next-TV-results-0.4.0
+          name: GlavTV-Next-TV-results-0.4.1
           path: |
             GlavTV_Next/app/build/reports/androidTests/
             GlavTV_Next/app/build/outputs/androidTest-results/
@@ -344,10 +344,28 @@ jobs:
                   data=response.read(8*1024*1024+1)
               assert len(data)<=8*1024*1024
               text=data.decode("utf-8",errors="replace")
-              assert "radio-list-item" in text and "radio-collection" in text
+              assert "radio-list-item" in text and "radio-collection" in text, "Publisher HTML no longer matches legacy radio catalogue; inspect current schema"
               parser=Cards();parser.feed(text)
               assert parser.links
               pages.append(parser.links)
           assert pages[1]-pages[0],"No new links on second page"
           print("RADIOPOTOK_CATALOG_OK; native audio playback not verified")
+          PY
+
+  epg-catalog:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check public Vsetv channel selector
+        run: |
+          python3 - <<'PY'
+          import urllib.request, urllib.parse, re
+          url="https://www.vsetv.com/schedule_channel_410_day.html"
+          with urllib.request.urlopen(url,timeout=25) as response:
+              assert urllib.parse.urlsplit(response.geturl()).hostname in ("vsetv.com","www.vsetv.com")
+              data=response.read(8*1024*1024+1)
+          assert len(data)<=8*1024*1024
+          ids=set(re.findall(rb"<option\\b[^>]*value\\s*=\\s*['\"]?channel_(\\d+)",data,re.I))
+          assert ids,"Vsetv channel selector unavailable or changed"
+          print("EPG_CHANNELS_OK",len(ids))
           PY

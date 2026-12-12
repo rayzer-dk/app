@@ -4,6 +4,7 @@ import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.net.URI
 import java.net.URL
+import java.nio.charset.Charset
 import javax.net.ssl.HttpsURLConnection
 
 /** Independent Kotlin equivalent of the common HTTP transport; default TLS validation stays enabled. */
@@ -21,7 +22,7 @@ internal object CatalogTransport {
         return next
     }
 
-    fun readBounded(input: InputStream, limit: Int = MAX_BYTES): String {
+    fun readBounded(input: InputStream, limit: Int = MAX_BYTES, charset: Charset = Charsets.UTF_8): String {
         require(limit in 1..MAX_BYTES)
         val out = ByteArrayOutputStream()
         val buffer = ByteArray(8192)
@@ -32,10 +33,12 @@ internal object CatalogTransport {
             check(n <= limit - out.size()) { "Ответ слишком большой" }
             out.write(buffer, 0, n)
         }
-        return out.toString("UTF-8")
+        return String(out.toByteArray(), charset)
     }
 
-    fun get(url: String, hostAllowed: (URI) -> Boolean): String {
+    fun get(url: String, hostAllowed: (URI) -> Boolean): String = getEncoded(url, Charsets.UTF_8, hostAllowed)
+
+    fun getEncoded(url: String, fallbackCharset: Charset, hostAllowed: (URI) -> Boolean): String {
         var current = URI(url)
         require(allowed(current, hostAllowed)) { "Недопустимый адрес" }
         val visited = hashSetOf<URI>()
@@ -52,7 +55,12 @@ internal object CatalogTransport {
                 } else {
                     check(status in 200..299) { "HTTP $status" }
                     check(connection.contentLengthLong <= MAX_BYTES) { "Ответ слишком большой" }
-                    return connection.inputStream.use { readBounded(it) }
+                    val charset = connection.contentType?.split(';')?.drop(1)?.firstOrNull {
+                        it.trim().startsWith("charset=", ignoreCase = true)
+                    }?.substringAfter('=')?.trim()?.trim('"')?.let {
+                        runCatching { Charset.forName(it) }.getOrNull()
+                    } ?: fallbackCharset
+                    return connection.inputStream.use { readBounded(it, charset = charset) }
                 }
             } finally {
                 connection.disconnect()

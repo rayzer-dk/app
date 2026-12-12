@@ -16,7 +16,7 @@ val originalSources = listOf(
     SourceDescriptor("dokonline", "DokOnline", "Экран в старом GlavTV открылся; каталог и видео не подтверждены"),
     SourceDescriptor("domatvnet", "DomaTVnet", "Экран в старом GlavTV открылся; каталог и видео не подтверждены"),
     SourceDescriptor("enigma2", "enigma2", "Нужна настройка собственного ресивера"),
-    SourceDescriptor("epg", "EPG", "Служебный раздел, не видеопоставщик"),
+    SourceDescriptor("epg", "EPG", "Телепрограмма Kotlin; доступ к Vsetv проверяется"),
     SourceDescriptor("fav", "Favorites", "Служебный раздел, не видеопоставщик"),
     SourceDescriptor("filmix", "Filmix", "Экран в старом GlavTV открылся; каталог и видео не подтверждены"),
     SourceDescriptor("filmix2", "Filmix2", "Экран в старом GlavTV открылся; каталог и видео не подтверждены"),

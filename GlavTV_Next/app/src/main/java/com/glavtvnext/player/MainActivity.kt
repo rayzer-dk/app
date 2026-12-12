@@ -94,6 +94,7 @@ class MainActivity : ComponentActivity() {
 fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
     var page by remember { mutableStateOf("Каталог") }
     var legacyOpen by remember { mutableStateOf(false) }
+    var epgOpen by remember { mutableStateOf(false) }
     val legacySession=remember { LegacySession(store.get("legacyServer")) }
     var theme by remember { mutableStateOf(store.get("theme", "Системная")) }
     var quality by remember { mutableStateOf(store.get("quality", "Авто")) }
@@ -323,6 +324,8 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
             if (current != null) {
                 BackHandler { playing = null }
                 Playback(current, quality, store, { quality = it; store.set("quality", it) }, { playing = null }, playerChanged)
+            } else if(epgOpen){
+                EpgScreen(store){epgOpen=false}
             } else if(legacyOpen){
                 LegacyBrowser(legacySession,showRestricted,{store.set("legacyServer",it)},{legacyOpen=false},{play(it)})
             } else {
@@ -379,6 +382,7 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
                                     LazyColumn(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(10.dp)) {
                                         item {
                                             Text("Сервисы: ${sources.size} из ${originalServiceCount+additionalSources.size}",style=MaterialTheme.typography.titleLarge)
+                                            OutlinedButton(onClick={epgOpen=true},modifier=Modifier.fillMaxWidth()){Text("Телепрограмма EPG")}
                                             OutlinedButton(onClick={legacyOpen=true},modifier=Modifier.fillMaxWidth()){Text("Совместимый сервер GlavTV")}
                                             Text("Официальные видеоленты подключаются автоматически. Остальным сервисам нужны рабочие интерфейсы. Подключённые каталоги обновляются при запуске.",style=MaterialTheme.typography.bodySmall)
                                             Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
