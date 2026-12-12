@@ -20,7 +20,7 @@ static size_t capture(const char *text, size_t size) {
 JNIEXPORT jbyteArray JNICALL
 Java_com_glavtvnext_player_NativePhp86_probe(JNIEnv *env, jobject self, jint page) {
     (void)self;
-    if (page<1 || page>2) return NULL;
+    if (page<1 || page>3) return NULL;
     if (pthread_mutex_lock(&lock)!=0) return NULL;
     used=0; overflow=0; output[0]=0;
     char name[]="glavtv-php86";
@@ -35,7 +35,9 @@ Java_com_glavtvnext_player_NativePhp86_probe(JNIEnv *env, jobject self, jint pag
         zend_first_try {
             const char *code=page==1
                 ? "echo PHP_VERSION, '|', json_encode(['page'=>1,'total'=>2]);"
-                : "echo PHP_VERSION, '|', json_encode(['page'=>2,'total'=>2]);";
+                : page==2
+                ? "echo PHP_VERSION, '|', json_encode(['page'=>2,'total'=>2]);"
+                : "echo PHP_VERSION, '|', json_encode(['loopback'=>gethostbyname('127.0.0.1'),'json'=>extension_loaded('json'),'session'=>extension_loaded('session'),'filter'=>extension_loaded('filter'),'zlib'=>extension_loaded('zlib'),'dns_records'=>function_exists('dns_get_record')]);";
             ok=zend_eval_string((char*)code,NULL,"GlavTV PHP 8.6 offline probe")==SUCCESS;
         } zend_catch { ok=0; } zend_end_try();
         php_embed_shutdown();

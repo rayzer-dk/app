@@ -32,17 +32,27 @@ printf '#include <zlib.h>\nint main(void) { return zlibVersion() == 0; }\n' > "$
 
 # Android bionic does not expose the private re-entrant resolver API.
 # Follow the Android PHP build convention: do not select res_nsearch.
-export ac_cv_func_res_nsearch=no
+export ac_cv_func_res_nsearch=no ac_cv_func___res_nsearch=no
+export ac_cv_func_dn_skipname=no ac_cv_func___dn_skipname=no
 # Initial offline ABI probe, not a complete provider runtime.
 ./configure --build="$(gcc -dumpmachine)" --host="$triplet" \
-  --enable-embed=shared --enable-cli --disable-cgi --disable-phpdbg \
+  --enable-embed=shared --disable-cli --disable-cgi --disable-phpdbg \
   --disable-all --without-pear --without-pcre-jit \
   --enable-ctype --enable-filter --enable-session --enable-tokenizer \
   --with-zlib --without-libxml \
   --with-config-file-path=/nonexistent --with-config-file-scan-dir=/nonexistent \
   2>&1 | tee "$work/configure.log"
-# Also guard against cross-configure library probes incorrectly defining the macro.
-sed -i '/^#define HAVE_RES_NSEARCH 1$/d' main/php_config.h
+# PHP 8.6's php_dns.h enables HAVE_FULL_DNS_FUNCS only when both
+# HAVE_DN_EXPAND and HAVE_DN_SKIPNAME exist. Bionic has private symbols
+# but no supported declaration for dn_skipname at API 26.
+# Do not invent a function, link private symbols or disable TLS.
+sed -i -E '/^#define (HAVE_RES_NSEARCH|HAVE_DN_SKIPNAME)[[:space:]]+1[[:space:]]*$/d' main/php_config.h
+if grep -Eq '^#define (HAVE_RES_NSEARCH|HAVE_DN_SKIPNAME)[[:space:]]+1' main/php_config.h; then
+    echo "Unexpected Android private resolver selection" >&2; exit 1
+fi
+printf '#include "main/php_config.h"\n#include "ext/standard/php_dns.h"\n#ifdef HAVE_FULL_DNS_FUNCS\n#error Unsupported advanced DNS functions selected\n#endif\nint main(void){return 0;}\n' > "$work/dns-config-probe.c"
+"$CC" -I. "$work/dns-config-probe.c" -o "$work/dns-config-probe"
+echo "PHP86_ANDROID_DNS_CONFIG_OK $abi (advanced DNS unavailable; normal hostname resolution retained)"
 make -j"$(nproc)" 2>&1 | tee "$work/build.log"
 test -f libs/libphp.so
 mkdir -p "$out/$abi" "$out/licenses"
@@ -50,11 +60,15 @@ cp -L libs/libphp.so "$out/$abi/libphp.so"
 "$CC" $CFLAGS -shared $LDFLAGS -Wl,--no-undefined \
   -I. -Imain -IZend -ITSRM -Isapi/embed \
   "$here/php86_jni.c" -L"$out/$abi" -lphp -o "$out/$abi/libglavtv_php86.so"
+# Refuse accidentally shipping a dependency on the desktop loader or a private resolver symbol.
+if "$tc/bin/llvm-readelf" --dyn-syms -W "$out/$abi/libphp.so" | grep -E " UND .*(__res_nsearch|__dn_skipname|dn_skipname)(@|$)" > "$work/private-resolver-symbols"; then
+    cat "$work/private-resolver-symbols" >&2; exit 1
+fi
 for so in "$out/$abi/"*.so; do
     "$tc/bin/llvm-readelf" -lW "$so"
     "$tc/bin/llvm-readelf" -lW "$so" | awk '/^[[:space:]]*LOAD[[:space:]]/ {n++; if ($NF!="0x4000" && $NF!="0x10000" && $NF!="0x200000") bad=1} END{exit (!n||bad)}'
     "$tc/bin/llvm-readelf" -dW "$so" | grep NEEDED || true
 done
 cp LICENSE "$out/licenses/PHP-LICENSE.txt"
-printf '%s\n' "PHP $version; embed SAPI; Android API 26; ABI $abi; 16 KiB ELF alignment; offline probe only" > "$out/$abi/build-info.txt"
+printf '%s\n' "PHP $version; embed SAPI; Android API 26; ABI $abi; 16 KiB ELF alignment; offline probe only; advanced DNS functions unavailable" > "$out/$abi/build-info.txt"
 echo "PHP86_ANDROID_BUILD_OK $abi"

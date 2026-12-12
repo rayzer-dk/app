@@ -17,5 +17,11 @@ class NativePhp86RuntimeTest {
         assertEquals("8.6.0|{\"page\":1,\"total\":2}",first)
         assertEquals("8.6.0|{\"page\":2,\"total\":2}",NativePhp86.check(2))
         assertEquals(first,NativePhp86.check(1))
+        val report=requireNotNull(NativePhp86.check(3))
+        assertTrue(report.startsWith("8.6.0|"))
+        val capabilities=org.json.JSONObject(report.substringAfter("|"))
+        assertEquals("127.0.0.1",capabilities.getString("loopback"))
+        for(name in listOf("json","session","filter","zlib"))assertTrue("Missing "+name,capabilities.getBoolean(name))
+        assertFalse("Unsupported advanced DNS must not be exposed",capabilities.getBoolean("dns_records"))
     }
 }
