@@ -416,7 +416,7 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
                                         item {
                                             Text("Сервисы: ${sources.size} из ${originalServiceCount+additionalSources.size+externalSources.size}",style=MaterialTheme.typography.titleLarge)
                                             OutlinedButton(onClick={epgOpen=true},modifier=Modifier.fillMaxWidth()){Text("Телепрограмма EPG")}
-                                            OutlinedButton(onClick={legacyOpen=true},modifier=Modifier.fillMaxWidth()){Text("Совместимый сервер GlavTV")}
+                                            OutlinedButton(onClick={legacyOpen=true},modifier=Modifier.fillMaxWidth()){Text("Оригинальное ядро GlavTV")}
                                             Text("Официальные видеоленты подключаются автоматически. Остальным сервисам нужны рабочие интерфейсы. Подключённые каталоги обновляются при запуске.",style=MaterialTheme.typography.bodySmall)
                                             Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                                                 Button(onClick={selectedSource=null;adding=true},enabled=!busy&&!refreshing&&pagingGroup==null,modifier=Modifier.weight(1f)){Text("Добавить")}
@@ -481,11 +481,11 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
                                     Text("Оформление",style=MaterialTheme.typography.titleLarge)
                                     Options(listOf("Системная","Тёмная","Светлая"),theme){theme=it;store.set("theme",it)}
                                     OutlinedButton(onClick={history=emptySet();store.ids("history",history)}){Text("Очистить историю")}
-                                    Text("Версия 0.6.3 • Media3 / Compose")
+                                    Text("Версия 1.0.0 • тест совместимости ядра")
                                 }
                                 else -> {
                                     if(page=="Каталог" && activeGroup==null){
-                                        if(legacySession.root.isNotBlank()&&legacySession.current!=null)OutlinedButton(onClick={legacyOpen=true},modifier=Modifier.fillMaxWidth()){Text("Подключённые совместимые каталоги")}
+                                        if(legacySession.root.isNotBlank()&&legacySession.current!=null)OutlinedButton(onClick={legacyOpen=true},modifier=Modifier.fillMaxWidth()){Text("Оригинальные каталоги GlavTV")}
                                         if(showSearch || sourceQuery.isNotBlank()) OutlinedTextField(sourceQuery,{sourceQuery=it},modifier=Modifier.fillMaxWidth(),label={Text("Поиск каталога")},singleLine=true,trailingIcon={if(sourceQuery.isNotEmpty())IconButton(onClick={sourceQuery=""}){Icon(painterResource(R.drawable.p_close),contentDescription="Очистить поиск")}})
                                         Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)){
                                             (listOf("Доступные","Настроенные","ТВ","Видео","Все")+if(showRestricted)listOf("18+") else emptyList()).forEach{kind ->

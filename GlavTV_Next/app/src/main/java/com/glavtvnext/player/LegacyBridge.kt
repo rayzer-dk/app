@@ -10,7 +10,7 @@ import org.xml.sax.InputSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-data class LegacyNode(val title:String,val description:String,val image:String,val category:String,val link:String?,val media:List<Video>,val children:List<LegacyNode>,val restricted:Boolean,val searchUrl:String?=null)
+data class LegacyNode(val title:String,val description:String,val image:String,val category:String,val link:String?,val media:List<Video>,val children:List<LegacyNode>,val restricted:Boolean,val searchUrl:String?=null,val quality:String="",val translation:String="",val year:String="",val serialInfo:String="",val rating:String="")
 data class LegacyPage(val title:String,val template:String,val nodes:List<LegacyNode>,val pagination:String="",val message:String?=null,val searchUrl:String?=null,val currentPage:Int?=null,val totalPages:Int?=null,val thumbnailRatio:Int?=null)
 private fun Element.parts(tag:String):List<Element> = (0 until childNodes.length).mapNotNull{childNodes.item(it) as? Element}.filter{it.tagName==tag}
 private fun Element.field(tag:String):String=parts(tag).firstOrNull()?.textContent?.trim().orEmpty()
@@ -49,10 +49,11 @@ private fun restricted(item:Element):Boolean =
     item.field("ageRestricted").equals("true",true) || item.field("ageRestricted")=="1" ||
     (item.field("age").removeSuffix("+").toIntOrNull()?:0)>=18 ||
     originalSources.any{it.ageRestricted && (item.field("id").equals(it.id,true) || item.field("title").equals(it.title,true))}
-private fun mime(value:String):String?=when(val t=value.substringBefore(';').trim().lowercase(Locale.ROOT)){
-    "application/x-mpegurl","application/vnd.apple.mpegurl"->"application/x-mpegURL"
-    "application/dash+xml","application/vnd.ms-sstr+xml","video/mp4","video/mpeg","video/mp2t","video/webm","video/x-matroska","video/quicktime","application/rtsp"->t
-    else->null
+private fun legacyMediaMime(value:String,url:String):String? {
+    val type=resolveMediaMime(value,url)
+    // Only actual media enclosures, not the original input/command/player-page actions.
+    return type.takeIf{it.startsWith("video/") || it.startsWith("audio/") || it.startsWith("image/") ||
+        it in setOf("application/x-mpegURL","application/dash+xml","application/vnd.ms-sstr+xml","application/rtsp")}
 }
 fun legacySearchUrl(base:String,endpoint:String,term:String):String? {
     val safe=legacyNavigation(base,endpoint)?:return null
@@ -92,18 +93,24 @@ fun parseLegacyPage(text:String,base:String):LegacyPage{
         val category=el.field("category").take(150).ifBlank{parentCategory}
         val desc=el.field("description").take(3000)
         val adult=adultParent||restricted(el)
-        val image=listOf("thumbnail","mediathumbnail","media:thumbnail","poster","image","icon").firstNotNullOfOrNull{tag->
+        val image=listOf("thumbnail","mediathumbnail","media:thumbnail","poster","image","icon","logo","cover","preview").firstNotNullOfOrNull{tag->
             el.parts(tag).firstOrNull()?.let{artwork(base,it.getAttribute("url").ifBlank{it.textContent.orEmpty()}).takeIf{it.isNotBlank()}}
         }?:parentImage
+        val quality=el.field("quality").ifBlank{el.field("movieQuality")}.take(80)
+        val translation=el.field("translation").take(150)
+        val year=el.field("year").take(20)
+        val serial=el.field("serialInfo").take(150)
+        val rating=el.field("rating").ifBlank{el.field("kpRating")}.take(40)
         val media=(el.parts("enclosures").flatMap{it.parts("enclosure")}+el.parts("enclosure")).mapNotNull{enc->
             if(enc.getAttribute("headers").isNotBlank())return@mapNotNull null
             val url=resolveLegacy(base,enc.getAttribute("url"))?:return@mapNotNull null
             if(!playableUrl(url) && !legacySameOrigin(base,url))return@mapNotNull null
-            val type=mime(enc.getAttribute("type"))?:return@mapNotNull null
-            Video(videoId(url),name,url,image,category,desc,type,ageRestricted=adult)
+            val type=legacyMediaMime(enc.getAttribute("type"),url)?:return@mapNotNull null
+            val details=listOf(desc,year,quality,translation,serial).filter(String::isNotBlank).joinToString(" · ").take(3000)
+            Video(videoId(url),name,url,image.ifBlank{if(type.startsWith("image/"))url else ""},category,details,type,ageRestricted=adult)
         }.distinctBy{it.id}
         return LegacyNode(name,desc,image,category,legacyNavigation(base,el.field("link")),media,
-            el.entries().map{node(it,depth+1,category,image,adult)},adult,legacyNavigation(base,el.field("searchUrl")))
+            el.entries().map{node(it,depth+1,category,image,adult)},adult,legacyNavigation(base,el.field("searchUrl")),quality,translation,year,serial,rating)
     }
     val pager=root.parts("pager").firstOrNull()
     val pagination=pager?.let{listOf(it.field("current"),it.field("pages"),it.field("total")).joinToString(" / ").take(80)}.orEmpty()

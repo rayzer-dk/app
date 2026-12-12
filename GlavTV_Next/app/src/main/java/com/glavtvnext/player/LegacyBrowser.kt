@@ -1,6 +1,8 @@
 package com.glavtvnext.player
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -26,10 +28,14 @@ class LegacySession(initial:String){
     var trail by mutableStateOf<List<Pair<String,LegacyPage>>>(emptyList())
     var query by mutableStateOf("")
     var revision by mutableIntStateOf(0)
-    fun clear(url:String){root=url;currentUrl=url;current=null;trail=emptyList();query="";revision++}
+    var position by mutableStateOf(0 to 0)
+    private val savedPositions=mutableMapOf<String,Pair<Int,Int>>()
+    fun rememberPosition(index:Int,offset:Int){position=index to offset;savedPositions[currentUrl]=position}
+    fun restorePosition(){position=savedPositions[currentUrl]?: (0 to 0)}
+    fun clear(url:String){root=url;currentUrl=url;current=null;trail=emptyList();query="";position=0 to 0;savedPositions.clear();revision++}
     fun back():Boolean{
         val last=trail.lastOrNull()?:return false
-        currentUrl=last.first;current=last.second;trail=trail.dropLast(1);query="";revision++;return true
+        currentUrl=last.first;current=last.second;trail=trail.dropLast(1);query="";restorePosition();revision++;return true
     }
 }
 @Composable fun LegacyBrowser(session:LegacySession,showRestricted:Boolean,onSave:(String)->Unit,onClose:()->Unit,onPlay:(Video)->Unit){
@@ -50,7 +56,7 @@ class LegacySession(initial:String){
                 if(append && old!=null){session.current=appendLegacyPage(old,next);session.currentUrl=url}
                 else{
                     if(push && old!=null)session.trail=(session.trail+(session.currentUrl to old)).takeLast(10)
-                    session.current=next;session.currentUrl=url;session.query="";session.revision++
+                    session.current=next;session.currentUrl=url;session.query="";session.position=0 to 0;session.revision++
                 }
             }catch(e:CancellationException){throw e}
             catch(e:Exception){error=e.message?.take(200) ?: "Не удалось подключиться"}
@@ -63,13 +69,13 @@ class LegacySession(initial:String){
     Column(Modifier.fillMaxSize().systemBarsPadding().padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
         Row(verticalAlignment=Alignment.CenterVertically){
             IconButton(onClick={back()}){Icon(painterResource(R.drawable.p_back),contentDescription="Назад")}
-            Text(session.current?.title?:"Совместимый сервер",Modifier.weight(1f),style=MaterialTheme.typography.titleLarge,maxLines=1,overflow=TextOverflow.Ellipsis)
+            Text(session.current?.title?:"Оригинальное ядро GlavTV",Modifier.weight(1f),style=MaterialTheme.typography.titleLarge,maxLines=1,overflow=TextOverflow.Ellipsis)
             IconButton(onClick={search=!search;if(!search)session.query=""}){Icon(painterResource(R.drawable.n_search),contentDescription="Поиск")}
             IconButton(onClick={configure=true}){Icon(painterResource(R.drawable.p_settings),contentDescription="Адрес сервера")}
             IconButton(onClick={load(session.currentUrl,false)},enabled=!busy&&validLegacyServer(session.root)){Icon(painterResource(R.drawable.n_refresh),contentDescription="Обновить")}
         }
         if(configure){
-            Text("Адрес совместимого сервера с разрешённым доступом. HTTPS либо локальный HTTP (127.0.0.1 / localhost). Старое приложение вызывает PHP внутри своего процесса. Для этого режима нужен отдельно запущенный совместимый сервер; он не входит в APK.",style=MaterialTheme.typography.bodyMedium)
+            Text("Оригинальный PHP-каталог через совместимый сервер. HTTPS или локальный HTTP (127.0.0.1 / localhost). В этой тестовой сборке встроенный PHP ещё не подключён; требуется отдельно работающий совместимый сервер.",style=MaterialTheme.typography.bodyMedium)
             OutlinedTextField(input,{input=it},label={Text("Адрес XML-каталога")},singleLine=true,modifier=Modifier.fillMaxWidth(),isError=input.isNotBlank()&&!validLegacyServer(input.trim()))
             Button(onClick={
                 val url=input.trim();val unchanged=url==session.root;session.clear(url);onSave(url);configure=false
@@ -93,7 +99,8 @@ class LegacySession(initial:String){
             val listMode=p.template.contains("list",true)||p.template=="tv-channels"
             val ratio=if(listMode)3f else when(p.thumbnailRatio){0->1f;1->16f/9f;2->2f/3f;else->1.35f}
             if(nodes.isEmpty()&&p.message==null)Text("Нет доступных пунктов")
-            val state=key(session.revision){rememberLazyGridState()}
+            val state=key(session.revision){rememberLazyGridState(session.position.first.coerceAtMost((nodes.size-1).coerceAtLeast(0)),session.position.second)}
+            LaunchedEffect(state,session.revision){snapshotFlow{state.firstVisibleItemIndex to state.firstVisibleItemScrollOffset}.collect{(i,o)->session.rememberPosition(i,o)}}
             val nearEnd by remember(state,nodes.size){derivedStateOf{val last=state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1;last>=0 && last>=nodes.size-5}}
             LaunchedEffect(nearEnd,nextUrl,busy,error,session.query){if(nearEnd&&nextUrl!=null&&!busy&&error.isBlank()&&session.query.isBlank())load(nextUrl,false,true)}
             LazyVerticalGrid(columns=GridCells.Adaptive(if(listMode)280.dp else 128.dp),state=state,modifier=Modifier.weight(1f),horizontalArrangement=Arrangement.spacedBy(8.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
@@ -102,7 +109,7 @@ class LegacySession(initial:String){
                         when{
                             node.children.isNotEmpty()->{
                                 session.trail=(session.trail+(session.currentUrl to p)).takeLast(10)
-                                session.current=LegacyPage(node.title,p.template,node.children,searchUrl=node.searchUrl,thumbnailRatio=p.thumbnailRatio);session.query="";session.revision++
+                                session.current=LegacyPage(node.title,p.template,node.children,searchUrl=node.searchUrl,thumbnailRatio=p.thumbnailRatio);session.query="";session.position=0 to 0;session.revision++
                             }
                             node.media.size==1->onPlay(node.media.first())
                             node.media.size>1->choice=node.media
@@ -114,6 +121,8 @@ class LegacySession(initial:String){
                             if(node.image.isNotBlank())AsyncImage(model=node.image,contentDescription=null,modifier=Modifier.fillMaxWidth().aspectRatio(ratio),contentScale=ContentScale.Fit)
                             else Icon(painterResource(if(node.media.isNotEmpty())R.drawable.p_play else R.drawable.n_catalog),contentDescription=null,modifier=Modifier.size(28.dp))
                             Text(node.title,maxLines=2,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.titleSmall)
+                            val info=listOf(node.year,node.quality,node.translation,node.serialInfo,node.rating).filter(String::isNotBlank).joinToString(" · ")
+                            if(info.isNotBlank())Text(info,maxLines=2,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.primary)
                             if(node.description.isNotBlank())Text(node.description,maxLines=2,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.bodySmall)
                         }
                     }
@@ -127,5 +136,5 @@ class LegacySession(initial:String){
             }
         }
     }
-    if(choice.isNotEmpty())AlertDialog(onDismissRequest={choice=emptyList()},title={Text("Варианты видео")},text={Column{choice.take(30).forEachIndexed{i,v->TextButton(onClick={choice=emptyList();onPlay(v)}){Text("Вариант "+(i+1)+" · "+v.mime.substringAfterLast('/'))}}}},confirmButton={TextButton(onClick={choice=emptyList()}){Text("Закрыть")}})
+    if(choice.isNotEmpty())AlertDialog(onDismissRequest={choice=emptyList()},title={Text("Варианты медиа")},text={Column(Modifier.heightIn(max=360.dp).verticalScroll(rememberScrollState())){choice.take(100).forEachIndexed{i,v->TextButton(onClick={choice=emptyList();onPlay(v)}){Text(v.mediaKind().label+" "+(i+1)+" · "+v.mime.substringAfterLast('/'))}}}},confirmButton={TextButton(onClick={choice=emptyList()}){Text("Закрыть")}})
 }
