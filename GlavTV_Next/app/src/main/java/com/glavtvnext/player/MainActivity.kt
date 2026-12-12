@@ -339,7 +339,7 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
             } else if(receiverOpen){
                 Enigma2Screen(store, {receiverOpen=false}, {play(it)})
             } else if(lookupSource != null){
-                NativeLookupScreen(requireNotNull(lookupSource)){lookupSource=null}
+                NativeLookupScreen(requireNotNull(lookupSource),{play(it)}){lookupSource=null}
             } else if(metadataSource != null){
                 ProviderMetadataScreen(requireNotNull(metadataSource)){metadataSource=null}
             } else if(epgOpen){
@@ -399,7 +399,7 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
                                     val linked = remember(feeds) { feeds.groupBy { it.sourceId } }
                                     LazyColumn(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(10.dp)) {
                                         item {
-                                            Text("Сервисы: ${sources.size} из ${originalServiceCount+additionalSources.size}",style=MaterialTheme.typography.titleLarge)
+                                            Text("Сервисы: ${sources.size} из ${originalServiceCount+additionalSources.size+externalSources.size}",style=MaterialTheme.typography.titleLarge)
                                             OutlinedButton(onClick={epgOpen=true},modifier=Modifier.fillMaxWidth()){Text("Телепрограмма EPG")}
                                             OutlinedButton(onClick={legacyOpen=true},modifier=Modifier.fillMaxWidth()){Text("Совместимый сервер GlavTV")}
                                             Text("Официальные видеоленты подключаются автоматически. Остальным сервисам нужны рабочие интерфейсы. Подключённые каталоги обновляются при запуске.",style=MaterialTheme.typography.bodySmall)
@@ -464,7 +464,7 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
                                     Text("Оформление",style=MaterialTheme.typography.titleLarge)
                                     Options(listOf("Системная","Тёмная","Светлая"),theme){theme=it;store.set("theme",it)}
                                     OutlinedButton(onClick={history=emptySet();store.ids("history",history)}){Text("Очистить историю")}
-                                    Text("Версия 0.5.3 • Media3 / Compose")
+                                    Text("Версия 0.5.4 • Media3 / Compose")
                                 }
                                 else -> {
                                     if(page=="Каталог" && activeGroup==null){
@@ -476,10 +476,10 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
                                             }
                                         }
                                         val matching=groups.filter{it.title.contains(sourceQuery.trim(),true) && when(catalogFilter){
-                                            "Доступные" -> it.count>0
+                                            "Доступные" -> it.count>0 || it.id.removePrefix("source:") in externalVideoSources
                                             "Настроенные" -> it.connected
                                             "ТВ" -> it.count>0 && it.television && !it.ageRestricted
-                                            "Видео" -> it.count>0 && !it.television && !it.ageRestricted
+                                            "Видео" -> (it.count>0 || it.id.removePrefix("source:") in externalVideoSources) && !it.television && !it.ageRestricted
                                             "18+" -> it.count>0 && it.ageRestricted
                                             else -> true
                                         }}
@@ -493,7 +493,7 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
                                             }
                                         }
                                         else LazyVerticalGrid(columns=GridCells.Fixed(sourceColumns),modifier=Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(8.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                                            items(matching,key={it.id}) { group -> CatalogTile(group){openCatalog(group.id)} }
+                                            items(matching,key={it.id}) { group -> CatalogTile(group){ val id=group.id.removePrefix("source:"); if(id in externalVideoSources)lookupSource=externalSources.first{it.id==id} else openCatalog(group.id) } }
                                         }
                                     }else{
                                         if(showSearch || query.isNotBlank()) OutlinedTextField(query,{query=it},modifier=Modifier.fillMaxWidth(),label={Text(if(page=="Каталог")"Поиск видео в каталоге" else "Поиск по названию")},singleLine=true,trailingIcon={if(query.isNotEmpty())IconButton(onClick={query=""}){Icon(painterResource(R.drawable.p_close),contentDescription="Очистить поиск")}})

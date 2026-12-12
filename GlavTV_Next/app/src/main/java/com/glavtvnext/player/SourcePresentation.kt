@@ -14,6 +14,7 @@ internal fun sourceVisual(id: String): SourceVisual = when {
 
 internal fun sourceTileStatus(group: CatalogGroup): String {
     val status = when {
+        group.id.removePrefix("source:") in externalVideoSources -> "Открыть каталог"
         group.count > 0 -> group.count.toString()
         group.connected -> "Нет записей"
         else -> "Не подключён"

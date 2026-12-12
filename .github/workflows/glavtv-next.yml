@@ -61,7 +61,7 @@ jobs:
             GlavTV_Next/app/src/main/assets/catalog-snapshots/report.json
       - uses: actions/upload-artifact@v4
         with:
-          name: GlavTV-Next-0.5.3-debug
+          name: GlavTV-Next-0.5.4-debug
           path: GlavTV_Next/app/build/outputs/apk/debug/*.apk
   playback:
     needs: build
@@ -115,7 +115,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: GlavTV-Next-playback-results-0.5.3
+          name: GlavTV-Next-playback-results-0.5.4
           path: |
             GlavTV_Next/app/build/reports/androidTests/
             GlavTV_Next/app/build/outputs/androidTest-results/
@@ -179,7 +179,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: GlavTV-Next-TV-results-0.5.3
+          name: GlavTV-Next-TV-results-0.5.4
           path: |
             GlavTV_Next/app/build/reports/androidTests/
             GlavTV_Next/app/build/outputs/androidTest-results/
@@ -419,4 +419,38 @@ jobs:
               seen.append(titles)
           assert seen[1]-seen[0],"No different metadata on page 2"
           print("MULTS_METADATA_PAGES_OK")
+          PY
+
+  public-video-catalogues:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        provider: [nasa, loc, commons]
+    steps:
+      - name: Verify public catalogue schema
+        env:
+          PROVIDER: ${{ matrix.provider }}
+        run: |
+          python3 - <<'PY'
+          import json, urllib.request, os
+          provider=os.environ["PROVIDER"]
+          urls={
+            "nasa":"https://images-api.nasa.gov/search?q=space&media_type=video&page=1&page_size=25",
+            "loc":"https://www.loc.gov/film-and-videos/?q=history&fo=json&fa=online-format%3Avideo&c=25",
+            "commons":"https://commons.wikimedia.org/w/api.php?action=query&format=json&formatversion=2&generator=search&gsrnamespace=6&gsrsearch=nature%20filetype%3Avideo&gsrlimit=25&prop=imageinfo&iiprop=url%7Cmime%7Cextmetadata&iiurlwidth=320"
+          }
+          req=urllib.request.Request(urls[provider],headers={"User-Agent":"GlavTV-Next/0.5.4 (https://github.com/rayzer-dk/app)"})
+          with urllib.request.urlopen(req,timeout=30) as resp:
+              data=resp.read(8*1024*1024+1)
+          assert len(data)<=8*1024*1024
+          obj=json.loads(data)
+          if provider=="nasa":
+              assert any(x.get("data") and x["data"][0].get("media_type")=="video" for x in obj["collection"]["items"])
+          elif provider=="loc":
+              assert any("video" in x.get("online_format",[]) for x in obj["results"])
+          else:
+              assert any(x.get("imageinfo") and x["imageinfo"][0].get("mime","").startswith("video/") for x in obj["query"]["pages"])
+          print(provider+" public video schema OK")
           PY

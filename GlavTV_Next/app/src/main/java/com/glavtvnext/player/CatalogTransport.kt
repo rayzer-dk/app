@@ -53,6 +53,7 @@ internal object CatalogTransport {
                 connection.instanceFollowRedirects = false
                 connection.connectTimeout = 10000
                 connection.readTimeout = 15000
+                connection.setRequestProperty("User-Agent", "GlavTV-Next/0.5.4 (Android public catalogue client; https://github.com/rayzer-dk/app)")
                 if (ajax) { connection.setRequestProperty("X-Requested-With", "XMLHttpRequest"); connection.setRequestProperty("Accept", "application/json, text/html") }
                 val status = connection.responseCode
                 if (status in redirects) {

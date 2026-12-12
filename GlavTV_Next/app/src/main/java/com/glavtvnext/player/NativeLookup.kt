@@ -10,7 +10,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import org.jsoup.Jsoup
 
-internal val lookupSources = setOf("imdb", "worldart", "themoviedb", "rutube", "kinopoisk", "kpapiunofficial", "vkt")
+internal val lookupSources = setOf("imdb", "worldart", "themoviedb", "rutube", "kinopoisk", "kpapiunofficial", "vkt") + externalVideoSources
 internal data class LookupItem(val title: String, val url: String, val image: String = "", val description: String = "")
 internal data class LookupPage(val items: List<LookupItem>, val next: Boolean = false)
 
@@ -109,6 +109,7 @@ internal suspend fun lookupProvider(source: String, raw: String, page: Int, toke
     require(source in lookupSources && query.length in 1..200 && page in 1..100)
     val encoded = URLEncoder.encode(query, "UTF-8")
     when (source) {
+        in externalVideoSources -> loadPublicVideoProvider(source, query, page)
         "imdb" -> parseImdbTitle(CatalogTransport.get(imdbTitleUrl(query)) { publisherHost(it, setOf("www.imdb.com", "imdb.com")) }, query)
         "worldart" -> parseWorldArtTitle(CatalogTransport.getEncoded(worldArtUrl(query, animation), Charset.forName("windows-1251")) {
             publisherHost(it, setOf("www.world-art.ru", "world-art.ru"))

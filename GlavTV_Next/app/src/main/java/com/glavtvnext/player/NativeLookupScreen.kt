@@ -18,12 +18,12 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 @Composable
-internal fun NativeLookupScreen(source: SourceDescriptor, onClose: () -> Unit) {
+internal fun NativeLookupScreen(source: SourceDescriptor, onPlay: (Video) -> Unit, onClose: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val preferences = remember { Store(context) }
     val credentials = remember { LookupCredentials(context) }
-    var query by remember(source.id) { mutableStateOf("") }
+    var query by remember(source.id) { mutableStateOf(defaultPublicQuery(source.id)) }
     var token by remember(source.id) { mutableStateOf("") }
     var savedToken by remember(source.id) { mutableStateOf(false) }
     var rememberToken by remember(source.id) { mutableStateOf(true) }
@@ -77,13 +77,14 @@ internal fun NativeLookupScreen(source: SourceDescriptor, onClose: () -> Unit) {
             } finally { busy = false }
         }
     }
+    LaunchedEffect(source.id) { if(source.id in externalVideoSources)search(false) }
     BackHandler(onBack = onClose)
     Column(Modifier.fillMaxSize().systemBarsPadding().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = onClose) { Text("Назад") }
             Text(source.title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
         }
-        Text(if (source.id == "vkt") "Мои видео VK через официальный API. Просмотр в VK; закрытые записи не импортируются." else if (source.id == "rutube") "Поиск видео; просмотр на сайте поставщика." else "Поиск метаданных; фильмы не воспроизводятся этим модулем.", style = MaterialTheme.typography.bodySmall)
+        Text(if (source.id == "vkt") "Мои видео VK через официальный API. Просмотр в VK; закрытые записи не импортируются." else if (source.id == "nasa_video") "Официальная видеотека NASA. Просмотр открытых MP4 в приложении или на сайте." else if(source.id in externalVideoSources) "Официальный видеокаталог; просмотр на сайте поставщика." else if (source.id == "rutube") "Поиск видео; просмотр на сайте поставщика." else "Поиск метаданных; фильмы не воспроизводятся этим модулем.", style = MaterialTheme.typography.bodySmall)
         if (source.id in credentialSources) {
             OutlinedTextField(token, { token = it.trim(); next = false }, Modifier.fillMaxWidth(), label = { Text(when(source.id) { "themoviedb" -> "Свой TMDB API Read Access Token"; "vkt" -> "Свой пользовательский VK access token"; else -> "Свой API-ключ Kinopoisk Unofficial" }) }, visualTransformation = PasswordVisualTransformation(), singleLine = true, enabled = !busy)
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -120,6 +121,17 @@ internal fun NativeLookupScreen(source: SourceDescriptor, onClose: () -> Unit) {
                             favorites = toggleLookupFavorite(favorites, row)
                             preferences.set("lookup_fav_"+source.id, encodeLookupFavorites(source.id, favorites))
                         }) { Text(if (favorites.any { it.url == row.url }) "Убрать из избранного" else "В избранное") }
+                        if(source.id=="nasa_video") TextButton(onClick={
+                            busy=true
+                            scope.launch {
+                                try {
+                                    val video=resolveNasaVideo(row)
+                                    if(video!=null)onPlay(video) else message="Открытый MP4 не найден; доступна страница NASA"
+                                } catch(e:CancellationException){throw e}
+                                catch(e:Exception){message=catalogError(e)}
+                                finally{busy=false}
+                            }
+                        },enabled=!busy){Text("Смотреть")}
                         TextButton(onClick = {
                             try { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(row.url))) }
                             catch (_: android.content.ActivityNotFoundException) { message = "Браузер недоступен" }

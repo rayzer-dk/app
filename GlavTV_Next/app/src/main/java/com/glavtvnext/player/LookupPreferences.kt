@@ -76,6 +76,7 @@ internal fun validLookupBookmark(source: String, url: String): Boolean = runCatc
     val host = u.host.lowercase(java.util.Locale.ROOT)
     val path = u.path
     when (source) {
+        in externalVideoSources -> validPublicVideoPage(source,url)
         "imdb" -> host == "www.imdb.com" && Regex("/title/tt[0-9]{7,12}/").matches(path) && u.rawQuery == null
         "worldart" -> host == "www.world-art.ru" &&
             path in setOf("/cinema/cinema.php", "/animation/animation.php") &&

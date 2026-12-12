@@ -82,8 +82,13 @@ val additionalSources = listOf(
     SourceDescriptor("peredelka","Переделка","Официальные каталоги Квартирный вопрос и Дачный ответ; загрузка проверяется"),
     SourceDescriptor("svoyaigra","Своя игра","Адаптер официального каталога НТВ; воспроизведение проверяется")
 )
-fun visibleSources(showRestricted: Boolean): List<SourceDescriptor> = (originalSources+additionalSources).distinctBy{it.id}.filter { showRestricted || !it.ageRestricted }
-fun canAttachCatalog(source: SourceDescriptor): Boolean = !source.ageRestricted && source.id !in setOf("epg","fav","globalsearch","playlists","vkt","enigma2","akado","radiopotok","themoviedb","kpapiunofficial")
+val externalSources = listOf(
+    SourceDescriptor("nasa_video","NASA Video","Официальный видеокаталог NASA: поиск, изображения, открытые MP4"),
+    SourceDescriptor("loc_video","Library of Congress","Официальная коллекция фильмов и видео: поиск и просмотр на сайте"),
+    SourceDescriptor("commons_video","Wikimedia Commons","Открытые видео Public Domain / CC0: поиск и просмотр на сайте")
+)
+fun visibleSources(showRestricted: Boolean): List<SourceDescriptor> = (originalSources+additionalSources+externalSources).distinctBy{it.id}.filter { showRestricted || !it.ageRestricted }
+fun canAttachCatalog(source: SourceDescriptor): Boolean = !source.ageRestricted && source.id !in externalVideoSources && source.id !in setOf("epg","fav","globalsearch","playlists","vkt","enigma2","akado","radiopotok","themoviedb","kpapiunofficial")
 
 // The original registry is authoritative even when an imported row omits its age flag.
 private val restrictedSourceIds by lazy {
