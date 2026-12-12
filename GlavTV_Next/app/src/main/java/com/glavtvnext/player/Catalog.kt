@@ -32,10 +32,11 @@ fun parseM3u(text: String, base: String): List<Video> {
 
 /** Filters explicitly labelled content; this is not automatic content classification. */
 fun explicitlyAdult(label: String): Boolean = label.trim().lowercase(java.util.Locale.ROOT) in setOf("18+", "adult", "для взрослых", "взрослые", "xxx")
-fun visibleVideos(videos: List<Video>, showRestricted: Boolean): List<Video> = videos.filter { showRestricted || !it.ageRestricted }
+fun visibleVideos(videos: List<Video>, showRestricted: Boolean): List<Video> = videos.map { it.withRestriction() }.filter { showRestricted || !it.ageRestricted }
 fun mergeVideos(items: List<Video>): List<Video> {
     val unique = linkedMapOf<String, Video>()
-    for (item in items) {
+    for (raw in items) {
+        val item = raw.withRestriction()
         val existing = unique[item.id]
         if (existing == null) unique[item.id] = item
         else if (item.ageRestricted && !existing.ageRestricted) unique[item.id] = existing.copy(ageRestricted=true)
@@ -46,9 +47,10 @@ fun mergeVideos(items: List<Video>): List<Video> {
 
 /** Keep the same video in independent feeds. Restriction labels are never lost on duplicates. */
 fun mergeFeedRows(items:List<Video>):List<Video>{
-    val restricted=items.filter{it.ageRestricted}.mapTo(hashSetOf()){it.id}
+    val restricted=items.filter{it.isRestricted()}.mapTo(hashSetOf()){it.id}
     val unique=linkedMapOf<Triple<String,String,String>,Video>()
-    for(item in items){
+    for(raw in items){
+        val item=raw.withRestriction()
         val key=Triple(item.sourceId,item.feedId,item.id)
         val old=unique[key]
         val entry=if(old==null)item else old.copy(
@@ -61,6 +63,6 @@ fun mergeFeedRows(items:List<Video>):List<Video>{
 fun replaceFeedRows(previous:List<Video>,feed:Feed,loaded:List<Video>):List<Video>{
     if(loaded.isEmpty())return previous
     return mergeFeedRows(previous.filter{it.feedId!=feed.id}+loaded.map{
-        it.copy(feedId=feed.id,sourceId=feed.sourceId,ageRestricted=it.ageRestricted||feed.ageRestricted)
+        it.copy(feedId=feed.id,sourceId=feed.sourceId,ageRestricted=it.isRestricted()||feed.isRestricted())
     })
 }

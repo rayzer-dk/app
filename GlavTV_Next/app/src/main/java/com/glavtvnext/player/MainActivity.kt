@@ -145,7 +145,7 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
     val context = LocalContext.current
     fun refresh(next: List<Feed> = feeds, group:String?=null) {
         if(busy||refreshing||pagingGroup!=null)return
-        val targets=next.filter{(group==null||catalogKey(it)==group)&&(!it.ageRestricted||showRestricted)}
+        val targets=next.filter{(group==null||catalogKey(it)==group)&&(!it.isRestricted()||showRestricted)}
         if(group==null){
             val allowed=next.mapTo(hashSetOf()){it.id}
             videos=videos.filter{it.feedId.isBlank()||it.feedId in allowed}
@@ -199,7 +199,7 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
     }
     fun loadNext(group:String){
         if(refreshing||pagingGroup!=null||busy)return
-        val candidates=feeds.filter{catalogKey(it)==group && supportsCataloguePaging(it) && exhaustedPages[it.id]!=true && (!it.ageRestricted||showRestricted)}
+        val candidates=feeds.filter{catalogKey(it)==group && supportsCataloguePaging(it) && exhaustedPages[it.id]!=true && (!it.isRestricted()||showRestricted)}
         if(candidates.isEmpty())return
         pagingGroup=group;pagingError=""
         scope.launch{
@@ -256,7 +256,7 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
     LaunchedEffect(Unit) { if ((autoRefresh || videos.isEmpty() || store.get("catalogSchema","")!="0.4.0") && feeds.isNotEmpty()) refresh() }
     fun toggle(id: String) { favorites = if (id in favorites) favorites-id else favorites+id; store.ids("favorites", favorites) }
     fun play(video: Video) {
-        if (video.ageRestricted && !showRestricted) return
+        if (video.isRestricted() && !showRestricted) return
         if(video.mime==RADIOPOTOK_PAGE){
             if(busy || !radioPotokStationUrl(video.url))return
             busy=true;notice="Загрузка радиостанции…"
@@ -397,7 +397,7 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
                                                 Switch(checked=showSamples,onCheckedChange={showSamples=it;store.set("showSamples",it.toString())})
                                             }
                                         }
-                                        items(feeds.filter { showRestricted || !it.ageRestricted },key={"feed:"+it.id}) { feed ->
+                                        items(feeds.filter { showRestricted || !it.isRestricted() },key={"feed:"+it.id}) { feed ->
                                             Card { Row(Modifier.fillMaxWidth().padding(12.dp),verticalAlignment=Alignment.CenterVertically) {
                                                 SourceMark(feed.name,feed.logo,sourceId=feed.sourceId);Spacer(Modifier.width(10.dp))
                                                 Column(Modifier.weight(1f)){Text(feed.name,style=MaterialTheme.typography.titleMedium);Text(sourceStatus[feed.id] ?: "Подключён; ожидает обновления",style=MaterialTheme.typography.bodySmall)}
@@ -442,7 +442,7 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
                                     Text("Оформление",style=MaterialTheme.typography.titleLarge)
                                     Options(listOf("Системная","Тёмная","Светлая"),theme){theme=it;store.set("theme",it)}
                                     OutlinedButton(onClick={history=emptySet();store.ids("history",history)}){Text("Очистить историю")}
-                                    Text("Версия 0.4.2 • Media3 / Compose")
+                                    Text("Версия 0.4.3 • Media3 / Compose")
                                 }
                                 else -> {
                                     if(page=="Каталог" && activeGroup==null){
@@ -489,7 +489,7 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
                                             var visibleLimit by remember(page,group,query,category){mutableIntStateOf(30)}
                                             val gridState=key(page,group,query,category){rememberLazyGridState()}
                                             val canFetch=page=="Каталог" && group!=null && query.isBlank() && category=="Все" &&
-                                                feeds.any{catalogKey(it)==group && supportsCataloguePaging(it) && exhaustedPages[it.id]!=true && (!it.ageRestricted||showRestricted)}
+                                                feeds.any{catalogKey(it)==group && supportsCataloguePaging(it) && exhaustedPages[it.id]!=true && (!it.isRestricted()||showRestricted)}
                                             val visible=shown.take(visibleLimit)
                                             val nearEnd=remember(gridState,visible.size){
                                                 derivedStateOf{val last=gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1

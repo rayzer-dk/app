@@ -19,12 +19,12 @@ class Store(context: Context) {
     fun position(id: String): Long = prefs.getLong("pos_$id", 0)
     fun position(id: String, value: Long) { prefs.edit().putLong("pos_$id", value).apply() }
     private fun savedFeeds(): List<Feed> = runCatching { val a = JSONArray(get("feeds", "[]")); (0 until a.length()).map { a.getJSONObject(it).let { o -> Feed(o.getString("name"), o.getString("url"), o.getString("type"), o.optString("sourceId"), o.optBoolean("ageRestricted"), o.optString("logo").takeIf(::httpsUrl).orEmpty()) } } }.getOrDefault(emptyList())
-    fun feeds(): List<Feed> = mergeBuiltinFeeds(savedFeeds(),ids("disabledBuiltinFeeds"))
+    fun feeds(): List<Feed> = mergeBuiltinFeeds(savedFeeds(),ids("disabledBuiltinFeeds")).map { it.withRestriction() }
     fun feeds(items: List<Feed>) {
         ids("disabledBuiltinFeeds",builtinFeeds.filter { original -> items.none { it.id==original.id } }.map { it.id }.toSet())
-        saveFeeds(items)
+        saveFeeds(items.map { it.withRestriction() })
     }
-    private fun saveFeeds(items: List<Feed>) = set("feeds", JSONArray().apply { items.forEach { put(JSONObject().put("name", it.name).put("url", it.url).put("type", it.type).put("sourceId", it.sourceId).put("ageRestricted",it.ageRestricted).put("logo",it.logo)) } }.toString())
+    private fun saveFeeds(items: List<Feed>) = set("feeds", JSONArray().apply { items.forEach { put(JSONObject().put("name", it.name).put("url", it.url).put("type", it.type).put("sourceId", it.sourceId).put("ageRestricted",it.isRestricted()).put("logo",it.logo)) } }.toString())
     fun cache(): List<Video> = runCatching { parseJson(get("cache", "[]")) }.getOrDefault(emptyList())
     fun cache(items: List<Video>) = set("cache", JSONArray().apply { items.forEach { put(JSONObject().put("title",it.title).put("url",it.url).put("image",it.image).put("category",it.category).put("description",it.description).put("mime",it.mime).put("ageRestricted",it.ageRestricted).put("sourceId",it.sourceId).put("feedId",it.feedId)) } }.toString())
 }
@@ -48,7 +48,7 @@ private fun readCatalog(input: java.io.InputStream): String = input.use {
     }
     out.toString(Charsets.UTF_8.name()).removePrefix("\uFEFF").trim()
 }
-suspend fun loadFeed(feed: Feed, context: Context): List<Video> = withContext(Dispatchers.IO) { loadFeedRaw(feed, context).map { it.copy(sourceId=feed.sourceId, feedId=feed.id, ageRestricted=it.ageRestricted || feed.ageRestricted) } }
+suspend fun loadFeed(feed: Feed, context: Context): List<Video> = withContext(Dispatchers.IO) { loadFeedRaw(feed, context).map { it.copy(sourceId=feed.sourceId, feedId=feed.id, ageRestricted=it.isRestricted() || feed.isRestricted()) } }
 private suspend fun loadFeedRaw(feed: Feed, context: Context): List<Video> = withContext(Dispatchers.IO) {
     if(feed.type==RADIOPOTOK_CATALOG){require(feed==radioPotokFeed);return@withContext loadRadioPotok()}
     if(feed.type==PEREDELKA_CATALOG){require(feed in peredelkaFeeds);return@withContext loadPeredelka(feed)}
@@ -130,7 +130,7 @@ fun parseCatalogSnapshot(feed:Feed,body:String):List<Video>{
             PEREDELKA_CATALOG->parsePeredelkaCatalog(body,feed)
             RADIOPOTOK_CATALOG->parseRadioPotokCatalog(body)
             else->emptyList()
-        }.map{it.copy(sourceId=feed.sourceId,feedId=feed.id,ageRestricted=it.ageRestricted||feed.ageRestricted)}
+        }.map{it.copy(sourceId=feed.sourceId,feedId=feed.id,ageRestricted=it.isRestricted()||feed.isRestricted())}
 }
 
 
@@ -148,11 +148,11 @@ suspend fun loadCataloguePage(feed:Feed,page:Int):List<Video> {
         FIRST_CHANNEL_CATALOG->loadFirstChannel(page)
         else->error("Поставщик не поддерживает страницы")
     }
-    return rows.map{it.copy(sourceId=feed.sourceId,feedId=feed.id,ageRestricted=it.ageRestricted||feed.ageRestricted)}
+    return rows.map{it.copy(sourceId=feed.sourceId,feedId=feed.id,ageRestricted=it.isRestricted()||feed.isRestricted())}
 }
 fun appendCataloguePage(previous:List<Video>,feed:Feed,loaded:List<Video>):List<Video>{
     val known=previous.filter{it.feedId==feed.id}.mapTo(hashSetOf()){it.id}
     return mergeFeedRows(previous+loaded.filter{it.id !in known}.map{
-        it.copy(sourceId=feed.sourceId,feedId=feed.id,ageRestricted=it.ageRestricted||feed.ageRestricted)
+        it.copy(sourceId=feed.sourceId,feedId=feed.id,ageRestricted=it.isRestricted()||feed.isRestricted())
     })
 }

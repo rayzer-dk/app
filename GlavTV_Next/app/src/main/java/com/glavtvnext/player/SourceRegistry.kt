@@ -84,3 +84,13 @@ val additionalSources = listOf(
 )
 fun visibleSources(showRestricted: Boolean): List<SourceDescriptor> = (originalSources+additionalSources).distinctBy{it.id}.filter { showRestricted || !it.ageRestricted }
 fun canAttachCatalog(source: SourceDescriptor): Boolean = !source.ageRestricted && source.id !in setOf("epg","fav","globalsearch","playlists","akado","radiopotok","themoviedb","kpapiunofficial")
+
+// The original registry is authoritative even when an imported row omits its age flag.
+private val restrictedSourceIds by lazy {
+    originalSources.filter { it.ageRestricted }.mapTo(hashSetOf()) { it.id }
+}
+fun restrictedSource(id: String): Boolean = id.trim().lowercase(java.util.Locale.ROOT) in restrictedSourceIds
+fun Feed.isRestricted(): Boolean = ageRestricted || restrictedSource(sourceId)
+fun Video.isRestricted(): Boolean = ageRestricted || restrictedSource(sourceId) || explicitlyAdult(category)
+fun Feed.withRestriction(): Feed = if (isRestricted() && !ageRestricted) copy(ageRestricted = true) else this
+fun Video.withRestriction(): Video = if (isRestricted() && !ageRestricted) copy(ageRestricted = true) else this
