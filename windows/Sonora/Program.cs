@@ -293,6 +293,14 @@ internal static class SelfTest
                 Check(Playback.Ease(.5)==.5&&Playback.OutputVolume(75,1)==75&&Playback.OutputVolume(75,0)==0,"Independent manual fade and master level");
                 Check(Playback.LoudnessOptions("track").Contains("--audio-replay-gain-mode=track")&&Playback.LoudnessOptions("track").Contains("--audio-filter=")&&Playback.LoudnessOptions("track").Contains("--audio-replay-gain-default=0"),"Static tagged ReplayGain without compressor");
                 Check(Playback.LoudnessOptions("none").Contains("--audio-replay-gain-mode=none"),"Normalization disabled");
+                var routeSnapshot=new AudioEndpointSnapshot("speaker",new[]{new RenderEndpoint("speaker",false),new RenderEndpoint("headphones",true)});
+                var supportedRoutes=new[]{"speaker","headphones"};
+                var oldRoutes=new System.Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase){"speaker"};
+                Check(AudioRoutePolicy.Select(routeSnapshot,supportedRoutes,"speaker","speaker",oldRoutes,true)=="headphones","New headset takes precedence");
+                Check(AudioRoutePolicy.Select(routeSnapshot,supportedRoutes,"speaker","speaker",oldRoutes,false)=="speaker","Manual output selection");
+                Check(AudioRoutePolicy.Select(new AudioEndpointSnapshot("speaker",new[]{new RenderEndpoint("speaker",false)}),supportedRoutes,"headphones","headphones",oldRoutes,true)=="speaker","Fallback after headphone disconnection");
+                Check(AudioRoutePolicy.Select(routeSnapshot,new[]{"speaker"},"headphones",null,null,true)=="speaker","Only supported native endpoints");
+                var actualEndpoints=WindowsAudioEndpoints.Read();if(actualEndpoints!=null)Check(actualEndpoints.Active.All(x=>!string.IsNullOrWhiteSpace(x.Id)),"Windows Core Audio enumeration");
                 Check(Playback.LoudnessOptions("auto").Contains("--audio-filter=normvol")&&Playback.LoudnessOptions("auto").Contains("--audio-replay-gain-mode=none"),"Opt-in dynamic level control");
                 var boosted=Playback.EffectiveEq(new float[10],0,false,6,true);Check(boosted.Bands[0]==6&&boosted.Preamp< -6,"Bass boost with conservative EQ headroom");
                 var unprotected=Playback.EffectiveEq(new float[10],0,false,6,false);Check(unprotected.Preamp==0,"Optional headroom");

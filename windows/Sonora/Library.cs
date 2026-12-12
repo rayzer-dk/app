@@ -44,6 +44,8 @@ public sealed class Library
     public bool ProtectAudioPeaks {get;set;}=true;
     public string NetworkFolder {get;set;}="";
     public string OutputDevice {get;set;}="";
+    public bool AutoHeadphones {get;set;}=true;
+    public bool ResumeAfterDeviceLoss {get;set;}=true;
     public Dictionary<string,EqualizerProfile> EqualizerProfiles {get;set;}=new();
     public Track? LastTrack {get;set;}
     public List<Track> LastQueue {get;set;}=new();
