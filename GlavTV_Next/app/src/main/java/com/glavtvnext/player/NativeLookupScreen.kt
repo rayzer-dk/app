@@ -121,11 +121,16 @@ internal fun NativeLookupScreen(source: SourceDescriptor, onPlay: (Video) -> Uni
                             favorites = toggleLookupFavorite(favorites, row)
                             preferences.set("lookup_fav_"+source.id, encodeLookupFavorites(source.id, favorites))
                         }) { Text(if (favorites.any { it.url == row.url }) "Убрать из избранного" else "В избранное") }
-                        if(source.id=="nasa_video" || source.id in blenderChannels.keys) TextButton(onClick={
+                        if(source.id=="nasa_video" || source.id in blenderChannels.keys || source.id in archiveCollections || source.id=="commons_video") TextButton(onClick={
                             busy=true
                             scope.launch {
                                 try {
-                                    val video=if(source.id=="nasa_video")resolveNasaVideo(row) else resolveOpenFilm(source.id,row)
+                                    val video=when(source.id){
+                                        "nasa_video"->resolveNasaVideo(row)
+                                        "commons_video"->resolveCommonsFilm(row)
+                                        in archiveCollections->resolveArchiveFilm(source.id,row)
+                                        else->resolveOpenFilm(source.id,row)
+                                    }
                                     if(video!=null)onPlay(video) else message="Открытый поток не найден; доступна страница поставщика"
                                 } catch(e:CancellationException){throw e}
                                 catch(e:Exception){message=catalogError(e)}

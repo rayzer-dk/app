@@ -12,7 +12,9 @@ internal fun defaultPublicQuery(source:String)=when(source){
     "nasa_video"->"space"
     "loc_video"->"history"
     "commons_video"->"nature"
-    "prelinger"->"history"
+    "prelinger","archive_government"->"history"
+    "archive_films"->"film"
+    "archive_animation"->"animation"
     in blenderChannels.keys->"library"
     else->""
 }
@@ -138,4 +140,29 @@ internal suspend fun resolveNasaVideo(row:LookupItem):Video?=withContext(Dispatc
         publicHost(it.toString(),setOf("images-api.nasa.gov"))
     }
     nasaVideoAsset(body)?.let{Video(videoId(it),row.title,it,row.image,"NASA",row.description,"video/mp4",sourceId="nasa_video")}
+}
+
+
+internal fun commonsPublicStream(body:String,expectedPage:String):OpenStream?{
+    require(body.length<=CatalogTransport.MAX_BYTES && validPublicVideoPage("commons_video",expectedPage))
+    val pages=JSONObject(body).optJSONObject("query")?.optJSONArray("pages")?:return null
+    for(i in 0 until minOf(pages.length(),5)){
+        val row=pages.optJSONObject(i)?:continue
+        val info=row.optJSONArray("imageinfo")?.optJSONObject(0)?:continue
+        val license=info.optJSONObject("extmetadata")?.optJSONObject("LicenseShortName")?.str("value").orEmpty().lowercase(java.util.Locale.ROOT)
+        if(license !in setOf("public domain","cc0","cc0 1.0") || info.str("descriptionurl")!=expectedPage)continue
+        val mime=info.str("mime")
+        if(mime !in setOf("video/webm","video/ogg"))continue
+        val raw=info.str("url")
+        if(publicHost(raw,setOf("upload.wikimedia.org")) && URI(raw).rawQuery==null &&
+           (URI(raw).path.endsWith(".webm",true)||URI(raw).path.endsWith(".ogv",true)))return OpenStream(raw,mime)
+    }
+    return null
+}
+internal suspend fun resolveCommonsFilm(row:LookupItem):Video?=withContext(Dispatchers.IO){
+    require(validPublicVideoPage("commons_video",row.url))
+    val title=URI(row.url).path.removePrefix("/wiki/").replace('_',' ')
+    val endpoint="https://commons.wikimedia.org/w/api.php?action=query&format=json&formatversion=2&titles="+encode(title)+"&prop=imageinfo&iiprop=url%7Cmime%7Cextmetadata"
+    val body=CatalogTransport.get(endpoint){publicHost(it.toString(),setOf("commons.wikimedia.org"))}
+    commonsPublicStream(body,row.url)?.let{Video(videoId(it.url),row.title,it.url,row.image,"Wikimedia Commons",row.description,it.mime,sourceId="commons_video")}
 }

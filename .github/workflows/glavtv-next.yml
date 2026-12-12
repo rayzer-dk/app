@@ -61,7 +61,7 @@ jobs:
             GlavTV_Next/app/src/main/assets/catalog-snapshots/report.json
       - uses: actions/upload-artifact@v4
         with:
-          name: GlavTV-Next-0.5.5-debug
+          name: GlavTV-Next-0.5.6-debug
           path: GlavTV_Next/app/build/outputs/apk/debug/*.apk
   playback:
     needs: build
@@ -115,7 +115,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: GlavTV-Next-playback-results-0.5.5
+          name: GlavTV-Next-playback-results-0.5.6
           path: |
             GlavTV_Next/app/build/reports/androidTests/
             GlavTV_Next/app/build/outputs/androidTest-results/
@@ -179,7 +179,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: GlavTV-Next-TV-results-0.5.5
+          name: GlavTV-Next-TV-results-0.5.6
           path: |
             GlavTV_Next/app/build/reports/androidTests/
             GlavTV_Next/app/build/outputs/androidTest-results/
@@ -441,7 +441,7 @@ jobs:
             "loc":"https://www.loc.gov/film-and-videos/?q=history&fo=json&fa=online-format%3Avideo&c=25",
             "commons":"https://commons.wikimedia.org/w/api.php?action=query&format=json&formatversion=2&generator=search&gsrnamespace=6&gsrsearch=nature%20filetype%3Avideo&gsrlimit=25&prop=imageinfo&iiprop=url%7Cmime%7Cextmetadata&iiurlwidth=320"
           }
-          req=urllib.request.Request(urls[provider],headers={"User-Agent":"GlavTV-Next/0.5.5 (https://github.com/rayzer-dk/app)"})
+          req=urllib.request.Request(urls[provider],headers={"User-Agent":"GlavTV-Next/0.5.6 (https://github.com/rayzer-dk/app)"})
           with urllib.request.urlopen(req,timeout=30) as resp:
               data=resp.read(8*1024*1024+1)
           assert len(data)<=8*1024*1024
@@ -475,7 +475,7 @@ jobs:
               url="https://archive.org/advancedsearch.php?"+urllib.parse.urlencode({"q":q,"fl[]":["identifier","licenseurl"],"rows":25,"output":"json"},doseq=True)
           else:
               url="https://video.blender.org/api/v1/video-channels/"+provider+"/videos?start=0&count=25&nsfw=false"
-          req=urllib.request.Request(url,headers={"User-Agent":"GlavTV-Next/0.5.5 (https://github.com/rayzer-dk/app)"})
+          req=urllib.request.Request(url,headers={"User-Agent":"GlavTV-Next/0.5.6 (https://github.com/rayzer-dk/app)"})
           with urllib.request.urlopen(req,timeout=35) as response:
               data=response.read(8388609)
           assert len(data)<=8388608
@@ -483,7 +483,33 @@ jobs:
           if provider=="prelinger":
               assert obj["response"]["docs"]
           else:
-              rows=[x for x in obj["data"] if x.get("isLocal") and not x.get("nsfw") and x.get("privacy",{}).get("id")==1 and x.get("channel",{}).get("name")==provider and x.get("channel",{}).get("host")=="video.blender.org" and x.get("licence",{}).get("id") in range(1,8)]
+              rows=[x for x in obj["data"] if x.get("isLocal") and not x.get("nsfw") and x.get("privacy",{}).get("id")==1 and x.get("channel",{}).get("name")==provider and x.get("channel",{}).get("host")=="video.blender.org" and (provider=="blender_studio" or (x.get("licence") or {}).get("id") in range(1,8))]
               assert rows,"No matching official public licensed entries"
           print(provider+" catalogue OK")
+          PY
+
+  public-archive-collections:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        collection: [feature_films, animationandcartoons, usgovfilms]
+    steps:
+      - name: Check public-domain catalogue records
+        env:
+          COLLECTION: ${{ matrix.collection }}
+        run: |
+          python3 - <<'PY'
+          import json, urllib.request, urllib.parse, os
+          c=os.environ["COLLECTION"]
+          q='collection:'+c+' AND mediatype:movies AND (licenseurl:"http://creativecommons.org/licenses/publicdomain/" OR licenseurl:"https://creativecommons.org/publicdomain/mark/1.0/" OR licenseurl:"https://creativecommons.org/publicdomain/zero/1.0/")'
+          url="https://archive.org/advancedsearch.php?"+urllib.parse.urlencode({"q":q,"fl[]":["identifier","licenseurl","collection","mediatype"],"rows":25,"output":"json"},doseq=True)
+          req=urllib.request.Request(url,headers={"User-Agent":"GlavTV-Next/0.5.6 (https://github.com/rayzer-dk/app)"})
+          with urllib.request.urlopen(req,timeout=40) as response:
+              data=response.read(8388609)
+          assert len(data)<=8388608
+          obj=json.loads(data)
+          assert obj["response"]["docs"],"No explicitly marked public-domain entries"
+          print(c+" catalogue OK")
           PY

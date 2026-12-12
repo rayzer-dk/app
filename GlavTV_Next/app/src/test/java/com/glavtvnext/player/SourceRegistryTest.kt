@@ -6,10 +6,10 @@ class SourceRegistryTest {
         assertEquals(53, originalServiceCount)
         assertEquals(6, restrictedServiceCount)
         assertEquals(originalServiceCount, originalSources.size)
-        assertEquals(60, visibleSources(false).size)
-        assertEquals(66, visibleSources(true).size)
+        assertEquals(63, visibleSources(false).size)
+        assertEquals(69, visibleSources(true).size)
         assertEquals(7,additionalSources.size)
-        assertEquals(66,visibleSources(true).map{it.id}.distinct().size)
+        assertEquals(69,visibleSources(true).map{it.id}.distinct().size)
         assertTrue(visibleSources(false).none { it.ageRestricted })
         assertEquals(originalSources.size, originalSources.map{it.id}.distinct().size)
     }

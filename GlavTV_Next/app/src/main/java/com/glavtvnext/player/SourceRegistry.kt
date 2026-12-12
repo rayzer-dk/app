@@ -85,10 +85,13 @@ val additionalSources = listOf(
 val externalSources = listOf(
     SourceDescriptor("nasa_video","NASA Video","Официальный видеокаталог NASA: поиск, изображения, открытые MP4"),
     SourceDescriptor("loc_video","Library of Congress","Официальная коллекция фильмов и видео: поиск и просмотр на сайте"),
-    SourceDescriptor("commons_video","Wikimedia Commons","Открытые видео Public Domain / CC0: поиск и просмотр на сайте"),
+    SourceDescriptor("commons_video","Wikimedia Commons","Открытые видео Public Domain / CC0: поиск и внутренний просмотр"),
     SourceDescriptor("blender_movies","Blender Open Movies","Официальные открытые анимационные фильмы: просмотр HLS и MP4"),
-    SourceDescriptor("blender_studio","Blender Studio","Официальные видео о создании анимации: HLS и MP4"),
-    SourceDescriptor("prelinger","Prelinger Archives","Исторические фильмы с отметкой Public Domain; просмотр на сайте")
+    SourceDescriptor("blender_studio","Blender Studio","Публичные видео студии; HLS/MP4 только при явной открытой лицензии"),
+    SourceDescriptor("prelinger","Prelinger Archives","Исторические фильмы Public Domain; открытые MP4"),
+    SourceDescriptor("archive_films","Archive Classic Films","Классическое кино с явной отметкой Public Domain; открытые MP4"),
+    SourceDescriptor("archive_animation","Archive Animation","Архивная анимация с явной отметкой Public Domain; открытые MP4"),
+    SourceDescriptor("archive_government","US Government Films","Исторические государственные фильмы Public Domain; открытые MP4")
 )
 fun visibleSources(showRestricted: Boolean): List<SourceDescriptor> = (originalSources+additionalSources+externalSources).distinctBy{it.id}.filter { showRestricted || !it.ageRestricted }
 fun canAttachCatalog(source: SourceDescriptor): Boolean = !source.ageRestricted && source.id !in externalVideoSources && source.id !in setOf("epg","fav","globalsearch","playlists","vkt","enigma2","akado","radiopotok","themoviedb","kpapiunofficial")
