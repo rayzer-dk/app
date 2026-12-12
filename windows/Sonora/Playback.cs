@@ -31,6 +31,8 @@ public sealed class Playback : IDisposable
     private Slot? prepared;
     private Track? preparedTrack;
     internal bool Overlapping=>overlapping;
+    internal bool SkipDigitalSilence {get;set;}
+    internal long SilenceEndMs=>selected.Silence.EndMs;
     public MediaPlayer Player=>selected.Player;
     internal bool ReadFailed=>selected.Input?.ReadFailed==true;
     internal event Action? EndReached,EncounteredError,Playing,Paused,Stopped;
@@ -45,6 +47,7 @@ public sealed class Playback : IDisposable
         internal HttpResponseMessage? Response;
         internal CancellationTokenSource? Active;
         internal double Gain=1;
+        internal SilenceBounds Silence;
         internal int LastRequestedVolume=-1;
         internal Slot(LibVLC vlc){Player=new MediaPlayer(vlc);}
         internal void Stop()
@@ -52,7 +55,7 @@ public sealed class Playback : IDisposable
             Active?.Cancel();Response?.Dispose();
             if(Media!=null)Player.Stop();
             Media?.Dispose();Media=null;StreamInput?.Dispose();StreamInput=null;Input?.Dispose();Input=null;
-            Response=null;Active?.Dispose();Active=null;LastRequestedVolume=-1;
+            Response=null;Active?.Dispose();Active=null;LastRequestedVolume=-1;Silence=default;
         }
         public void Dispose(){Stop();Player.Dispose();}
     }
@@ -303,6 +306,8 @@ public sealed class Playback : IDisposable
                 await Open(next,track,providers,ct).ConfigureAwait(false);
             }
             ct.ThrowIfCancellationRequested();
+            next.Silence=SkipDigitalSilence&&track.Local?WaveSilence.Analyze(track.LocalFile,ct):default;
+            if(!recovering&&next.Silence.StartMs>0&&next.Player.IsSeekable&&next.Player.Time<next.Silence.StartMs)next.Player.Time=next.Silence.StartMs;
             selected=next;
             overlapping=overlap&&old.Player.IsPlaying;
             var remaining=overlapping?Math.Max(0,old.Player.Length-old.Player.Time):0;

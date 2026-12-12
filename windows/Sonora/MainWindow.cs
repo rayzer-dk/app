@@ -168,7 +168,7 @@ public sealed class MainWindow:Window
     {
         testMode=smokeTest;
         library.MiniLayoutRevision=1;
-        if(smokeTest&&!deferAudio){audioEngine=CreatePlayback(smokeTest,library.ReplayGain,library.Volume,library.EqualizerBands.ToArray(),library.EqualizerPreamp,library.EqualizerEnabled,library.OutputDevice,library.CrossfadeMs,library.FadeInMs,library.FadeOutMs);audioEngine.SetSoundEnhancements(library.BassBoostDb,library.ProtectAudioPeaks);BindAudio(audioEngine);}
+        if(smokeTest&&!deferAudio){audioEngine=CreatePlayback(smokeTest,library.ReplayGain,library.Volume,library.EqualizerBands.ToArray(),library.EqualizerPreamp,library.EqualizerEnabled,library.OutputDevice,library.CrossfadeMs,library.FadeInMs,library.FadeOutMs);audioEngine.SetSoundEnhancements(library.BassBoostDb,library.ProtectAudioPeaks);audioEngine.SkipDigitalSilence=library.SkipDigitalSilence;BindAudio(audioEngine);}
         current=library.LastTrack;resumePosition=Math.Max(0,library.LastPosition);if(current!=null){
             queue=library.LastQueue.ToList();
             var restored=queue.Any(t=>t.Id==current.Id);
@@ -178,7 +178,7 @@ public sealed class MainWindow:Window
                queue.All(t=>saved.Sources.Contains(t.Source)))
                 queuePages=new QueuePageState(saved.Source,saved.Query??"",saved.Sources.Distinct().ToArray(),saved.Page,saved.Ended);
         }
-        Title="Sonora v0.5.2";
+        Title="Sonora v0.5.3";
         var initialScale=Math.Clamp(library.UiScale,90,125)/100.0;
         var initialSize=ResolveMainSize(library.MainWidth,library.MainHeight,initialScale,SystemParameters.WorkArea.Height);
         MinWidth=440*initialScale;MaxWidth=650*initialScale;MinHeight=390*initialScale;
@@ -318,7 +318,7 @@ public sealed class MainWindow:Window
         var engine=await Task.Run(()=>CreatePlayback(testMode,gain,volume,bands,preamp,eqEnabled,output,crossfade,fadeIn,fadeOut));
         if(exiting){await Task.Run(engine.Dispose);throw new OperationCanceledException();}
         // Volume may have been changed while the native engine was starting.
-        try{engine.SetVolume(library.Volume);engine.ApplyEqualizer(library.EqualizerBands,library.EqualizerPreamp,library.EqualizerEnabled);engine.SetSoundEnhancements(library.BassBoostDb,library.ProtectAudioPeaks);audioEngine=engine;BindAudio(engine);}
+        try{engine.SetVolume(library.Volume);engine.ApplyEqualizer(library.EqualizerBands,library.EqualizerPreamp,library.EqualizerEnabled);engine.SetSoundEnhancements(library.BassBoostDb,library.ProtectAudioPeaks);engine.SkipDigitalSilence=library.SkipDigitalSilence;audioEngine=engine;BindAudio(engine);}
         catch{await Task.Run(engine.Dispose);audioEngine=null;throw;}
     }
     internal async Task CloseStartupProbeAsync()
@@ -414,7 +414,7 @@ public sealed class MainWindow:Window
         g.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star)});g.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});
         var brand=Horizontal();var logo=new Border{Width=22,Height=22,CornerRadius=new CornerRadius(6),Background=B("Accent"),Child=new LucideGlyph{Icon="music",Width=15,Height=15,Foreground=B("AccentInk"),HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center}};
         brand.Children.Add(logo);var text=Label(compact?"Sonora":"Sonora",compact?13:15,false,true);text.Margin=new Thickness(6,0,0,0);brand.Children.Add(text);
-        if(!compact){var version=Label("v0.5.2",11,true);version.Margin=new Thickness(7,1,0,0);brand.Children.Add(version);}
+        if(!compact){var version=Label("v0.5.3",11,true);version.Margin=new Thickness(7,1,0,0);brand.Children.Add(version);}
 
         Add(g,brand,0);
         var buttons=Horizontal();
@@ -1328,6 +1328,8 @@ public sealed class MainWindow:Window
         if(current==null||current.Source==Radio.Source||queue.Count==0)return;
         PrefetchQueue();
         var length=playerSnapshot.Length;var position=playerSnapshot.Time;
+        var silenceEnd=library.SkipDigitalSilence?audio.SilenceEndMs:0;
+        if(duration<=0&&silenceEnd>0&&length>silenceEnd&&position>=silenceEnd&&!audio.Overlapping){transitionTimer.Stop();Next(1,true);return;}
         if(duration<=0){
             if(library.SeamlessLocal&&!shuffle&&length>=5000&&position>=1000&&length-position is >0 and <=6000){
                 var candidate=repeat&&removedCurrentQueueIndex==null?current:QueueNext(current.Id,1);
@@ -2194,6 +2196,7 @@ public sealed class MainWindow:Window
         var fades=new[]{0,1000,1800,3000,5000};var fade=new ComboBox{ItemsSource=new[]{"Отключён","1 секунда","1,8 секунды","3 секунды","5 секунд"},SelectedIndex=Math.Max(0,Array.IndexOf(fades,library.CrossfadeMs)),Margin=new Thickness(0,5,0,10)};s.Children.Add(fade);
         var crossfadeNote=Label("Для онлайн-песен — обычный переход без наложения, чтобы избежать тишины при буферизации.",11,true);crossfadeNote.TextWrapping=TextWrapping.Wrap;s.Children.Add(crossfadeNote);
         var seamlessLocal=new CheckBox{Content="Предзагрузка следующего локального файла",Foreground=B("Fg"),IsChecked=library.SeamlessLocal,Margin=new Thickness(0,0,0,8),ToolTip="При отключённом Crossfade уменьшает паузу между локальными файлами. Точная бесшовность зависит от декодера."};s.Children.Add(seamlessLocal);
+        var skipSilence=new CheckBox{Content="Пропуск цифровой тишины (PCM16 WAV)",Foreground=B("Fg"),IsChecked=library.SkipDigitalSilence,ToolTip="Только точные нулевые отсчёты в начале и конце локального WAV, до 5 секунд. Оставляет запас 150 мс. Конец пропускается при выключенном Crossfade."};s.Children.Add(skipSilence);
         var starts=new[]{0,350,500,1000,2000,3000};var startFade=new ComboBox{ItemsSource=new[]{"Отключено","0,35 секунды","0,5 секунды","1 секунда","2 секунды","3 секунды"},SelectedIndex=Math.Max(0,Array.IndexOf(starts,library.FadeInMs)),Margin=new Thickness(0,5,0,10)};s.Children.Add(Label("Плавное начало / продолжение вручную",15,false,true));s.Children.Add(startFade);
         var endFade=new ComboBox{ItemsSource=startFade.ItemsSource,SelectedIndex=Math.Max(0,Array.IndexOf(starts,library.FadeOutMs)),Margin=new Thickness(0,5,0,10)};s.Children.Add(Label("Плавное затухание / пауза вручную",15,false,true));s.Children.Add(endFade);
         s.Children.Add(Label("Визуализатор звука",15,false,true));
@@ -2219,7 +2222,7 @@ public sealed class MainWindow:Window
             var restart=library.ReplayGain!=nextGain;
             var routeChanged=library.OutputDevice!=nextDevice||library.AutoHeadphones!=(autoHeadphones.IsChecked==true)||library.ResumeAfterDeviceLoss!=(resumeDevice.IsChecked==true);
             library.OutputDevice=nextDevice;library.ReplayGain=nextGain;library.SystemTheme=theme.SelectedIndex==0;library.Light=theme.SelectedIndex==1;
-            library.StartMode=mode.SelectedIndex==1?"tray":"window";library.ResumeOnStartup=resume.IsChecked==true;library.CompactRows=compact.IsChecked==true;library.SeamlessLocal=seamlessLocal.IsChecked==true;library.UiScale=scales[Math.Max(0,scaleChoice.SelectedIndex)];library.ParallelDownloads=Math.Max(0,parallel.SelectedIndex)+1;library.CrossfadeMs=fades[Math.Max(0,fade.SelectedIndex)];audio.CrossfadeMilliseconds=library.CrossfadeMs;library.FadeInMs=starts[Math.Max(0,startFade.SelectedIndex)];library.FadeOutMs=starts[Math.Max(0,endFade.SelectedIndex)];audio.FadeInMilliseconds=library.FadeInMs;audio.FadeOutMilliseconds=library.FadeOutMs;library.MainSpectrum=mainVisual.IsChecked==true;library.MiniSpectrum=miniVisual.IsChecked==true;PumpDownloads();
+            library.StartMode=mode.SelectedIndex==1?"tray":"window";library.ResumeOnStartup=resume.IsChecked==true;library.CompactRows=compact.IsChecked==true;library.SeamlessLocal=seamlessLocal.IsChecked==true;library.SkipDigitalSilence=skipSilence.IsChecked==true;audio.SkipDigitalSilence=library.SkipDigitalSilence;library.UiScale=scales[Math.Max(0,scaleChoice.SelectedIndex)];library.ParallelDownloads=Math.Max(0,parallel.SelectedIndex)+1;library.CrossfadeMs=fades[Math.Max(0,fade.SelectedIndex)];audio.CrossfadeMilliseconds=library.CrossfadeMs;library.FadeInMs=starts[Math.Max(0,startFade.SelectedIndex)];library.FadeOutMs=starts[Math.Max(0,endFade.SelectedIndex)];audio.FadeInMilliseconds=library.FadeInMs;audio.FadeOutMilliseconds=library.FadeOutMs;library.MainSpectrum=mainVisual.IsChecked==true;library.MiniSpectrum=miniVisual.IsChecked==true;PumpDownloads();
             library.AutoHeadphones=autoHeadphones.IsChecked==true;library.ResumeAfterDeviceLoss=resumeDevice.IsChecked==true;
             if(routeChanged){audioRouteRevision++;knownRenderEndpoints=null;effectiveAudioEndpoint=null;routeNeedsApply=true;
                 if(nextDevice.Length>0)audio.SetDevice(nextDevice);

@@ -253,6 +253,15 @@ internal static class SelfTest
                 Directory.CreateDirectory(Path.Combine(folder,"album"));
                 var nested=Path.Combine(folder,"album","nested.wav");
                 File.Copy(wave,nested);File.WriteAllText(Path.Combine(folder,"ignore.txt"),"not audio");
+                var trimFile=Path.Combine(folder,"silence.wav");
+                using(var writer=new BinaryWriter(File.Create(trimFile))){
+                    const int rate=8000,frames=rate*6,bytes=frames*2;
+                    void Four(string s)=>writer.Write(System.Text.Encoding.ASCII.GetBytes(s));
+                    Four("RIFF");writer.Write(36+bytes);Four("WAVE");Four("fmt ");writer.Write(16);writer.Write((short)1);writer.Write((short)1);writer.Write(rate);writer.Write(rate*2);writer.Write((short)2);writer.Write((short)16);Four("data");writer.Write(bytes);
+                    for(int i=0;i<frames;i++)writer.Write((short)(i<rate||i>=rate*5?0:1));
+                }
+                try{var trim=WaveSilence.Analyze(trimFile,CancellationToken.None);if(new DriveInfo(Path.GetPathRoot(trimFile)!).DriveType==DriveType.Fixed)Check(trim.StartMs==850&&trim.EndMs==5150&&trim.DurationMs==6000,"Trim exact edge silence, retain quiet nonzero samples");}
+                finally{File.Delete(trimFile);}
                 var davRoot=WebDavClient.Root("https://nas.example/music")!;
                 Check(davRoot.AbsoluteUri=="https://nas.example/music/"&&WebDavClient.Root("http://nas.example/music")==null&&WebDavClient.Root("https://user:pw@nas.example/music")==null,"WebDAV HTTPS root and credential separation");
                 Check(!WebDavClient.Within(davRoot,new Uri("https://other.example/music/a.mp3"))&&!WebDavClient.Within(davRoot,new Uri("https://nas.example/music-other/a.mp3")),"WebDAV scope boundary");

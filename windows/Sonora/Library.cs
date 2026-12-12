@@ -25,6 +25,7 @@ public sealed class Library
     public int CrossfadeMs {get;set;}=0;
     public int FadeInMs {get;set;}=0;
     public bool SeamlessLocal {get;set;}=true;
+    public bool SkipDigitalSilence {get;set;}
     public int FadeOutMs {get;set;}=0;
     public int LoudnessRevision {get;set;}
     public bool MainSpectrum {get;set;}=true;
