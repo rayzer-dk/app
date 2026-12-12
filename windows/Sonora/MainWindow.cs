@@ -178,7 +178,7 @@ public sealed class MainWindow:Window
                queue.All(t=>saved.Sources.Contains(t.Source)))
                 queuePages=new QueuePageState(saved.Source,saved.Query??"",saved.Sources.Distinct().ToArray(),saved.Page,saved.Ended);
         }
-        Title="Sonora v0.5.3";
+        Title="Sonora v0.5.4";
         var initialScale=Math.Clamp(library.UiScale,90,125)/100.0;
         var initialSize=ResolveMainSize(library.MainWidth,library.MainHeight,initialScale,SystemParameters.WorkArea.Height);
         MinWidth=440*initialScale;MaxWidth=650*initialScale;MinHeight=390*initialScale;
@@ -414,7 +414,7 @@ public sealed class MainWindow:Window
         g.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star)});g.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});
         var brand=Horizontal();var logo=new Border{Width=22,Height=22,CornerRadius=new CornerRadius(6),Background=B("Accent"),Child=new LucideGlyph{Icon="music",Width=15,Height=15,Foreground=B("AccentInk"),HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center}};
         brand.Children.Add(logo);var text=Label(compact?"Sonora":"Sonora",compact?13:15,false,true);text.Margin=new Thickness(6,0,0,0);brand.Children.Add(text);
-        if(!compact){var version=Label("v0.5.3",11,true);version.Margin=new Thickness(7,1,0,0);brand.Children.Add(version);}
+        if(!compact){var version=Label("v0.5.4",11,true);version.Margin=new Thickness(7,1,0,0);brand.Children.Add(version);}
 
         Add(g,brand,0);
         var buttons=Horizontal();
@@ -2186,9 +2186,10 @@ public sealed class MainWindow:Window
         var resumeDevice=new CheckBox{Content="Продолжать песню после отключения аудиоустройства",Foreground=B("Fg"),IsChecked=library.ResumeAfterDeviceLoss};s.Children.Add(resumeDevice);
         var routeHint=Label("Использует активные устройства Windows. При отключении Bluetooth выбирается доступный аудиовыход. Не возобновляет музыку после ручной паузы.",11,true);routeHint.TextWrapping=TextWrapping.Wrap;s.Children.Add(routeHint);
         s.Children.Add(Label("Выравнивание громкости (ReplayGain)",15,false,true));
-        var gain=new ComboBox{ItemsSource=new[]{"Между песнями (ReplayGain)","По альбому","Выключено","Автоматическое ограничение громкости (DSP)"},SelectedIndex=library.ReplayGain=="album"?1:library.ReplayGain=="none"?2:library.ReplayGain=="auto"?3:0,Margin=new Thickness(0,6,0,12)};s.Children.Add(gain);
+        var gain=new ComboBox{ItemsSource=new[]{"Между песнями (ReplayGain)","По альбому","Выключено","Автоматическое ограничение громкости (DSP)","Измерение громкости LUFS (локальные файлы)"},SelectedIndex=library.ReplayGain=="album"?1:library.ReplayGain=="none"?2:library.ReplayGain=="auto"?3:library.ReplayGain=="lufs"?4:0,Margin=new Thickness(0,6,0,12)};s.Children.Add(gain);
         var gainHint=Label("Постоянная поправка по метаданным записи. Тихие и громкие фрагменты внутри песни сохраняются. Без метаданных исходная громкость не изменяется. Режим вступает в силу после перезапуска.",11,true);gainHint.TextWrapping=TextWrapping.Wrap;s.Children.Add(gainHint);
         var autoHint=Label("DSP ограничивает слишком громкие участки без метаданных. Может менять динамику записи; применяется после перезапуска.",11,true);autoHint.TextWrapping=TextWrapping.Wrap;s.Children.Add(autoHint);
+        var lufsHint=Label("LUFS: постоянная поправка к -16 LUFS для декодируемых моно/стерео файлов; максимум +12 дБ, запас по пику. При недоступном анализе используется исходный уровень. Онлайн-потоки не анализируются.",11,true);lufsHint.TextWrapping=TextWrapping.Wrap;s.Children.Add(lufsHint);
         s.Children.Add(Label("Усиление басов",15,false,true));
         var bassValues=new[]{0,3,6,9};var bass=new ComboBox{ItemsSource=new[]{"Выключено","+3 дБ","+6 дБ","+9 дБ"},SelectedIndex=Math.Max(0,Array.IndexOf(bassValues,library.BassBoostDb))};s.Children.Add(bass);
         var protect=new CheckBox{Content="Запас по уровню при усилении (защита от клиппинга)",Foreground=B("Fg"),IsChecked=library.ProtectAudioPeaks};s.Children.Add(protect);
@@ -2196,7 +2197,7 @@ public sealed class MainWindow:Window
         var fades=new[]{0,1000,1800,3000,5000};var fade=new ComboBox{ItemsSource=new[]{"Отключён","1 секунда","1,8 секунды","3 секунды","5 секунд"},SelectedIndex=Math.Max(0,Array.IndexOf(fades,library.CrossfadeMs)),Margin=new Thickness(0,5,0,10)};s.Children.Add(fade);
         var crossfadeNote=Label("Для онлайн-песен — обычный переход без наложения, чтобы избежать тишины при буферизации.",11,true);crossfadeNote.TextWrapping=TextWrapping.Wrap;s.Children.Add(crossfadeNote);
         var seamlessLocal=new CheckBox{Content="Предзагрузка следующего локального файла",Foreground=B("Fg"),IsChecked=library.SeamlessLocal,Margin=new Thickness(0,0,0,8),ToolTip="При отключённом Crossfade уменьшает паузу между локальными файлами. Точная бесшовность зависит от декодера."};s.Children.Add(seamlessLocal);
-        var skipSilence=new CheckBox{Content="Пропуск цифровой тишины (PCM16 WAV)",Foreground=B("Fg"),IsChecked=library.SkipDigitalSilence,ToolTip="Только точные нулевые отсчёты в начале и конце локального WAV, до 5 секунд. Оставляет запас 150 мс. Конец пропускается при выключенном Crossfade."};s.Children.Add(skipSilence);
+        var skipSilence=new CheckBox{Content="Пропуск цифровой тишины (локальные файлы)",Foreground=B("Fg"),IsChecked=library.SkipDigitalSilence,ToolTip="Точные нулевые отсчёты в начале и конце декодируемых файлов, до 5 секунд. Оставляет запас 150 мс. Конец пропускается при выключенном Crossfade."};s.Children.Add(skipSilence);
         var starts=new[]{0,350,500,1000,2000,3000};var startFade=new ComboBox{ItemsSource=new[]{"Отключено","0,35 секунды","0,5 секунды","1 секунда","2 секунды","3 секунды"},SelectedIndex=Math.Max(0,Array.IndexOf(starts,library.FadeInMs)),Margin=new Thickness(0,5,0,10)};s.Children.Add(Label("Плавное начало / продолжение вручную",15,false,true));s.Children.Add(startFade);
         var endFade=new ComboBox{ItemsSource=startFade.ItemsSource,SelectedIndex=Math.Max(0,Array.IndexOf(starts,library.FadeOutMs)),Margin=new Thickness(0,5,0,10)};s.Children.Add(Label("Плавное затухание / пауза вручную",15,false,true));s.Children.Add(endFade);
         s.Children.Add(Label("Визуализатор звука",15,false,true));
@@ -2217,7 +2218,7 @@ public sealed class MainWindow:Window
         var startup=new CheckBox{Content="Запускать вместе с Windows",Foreground=B("Fg"),IsChecked=StartupEnabled(),Margin=new Thickness(0,4,0,10)};s.Children.Add(startup);
         s.Children.Add(Btn("Сохранить",()=>{
             var nextDevice=devices[Math.Max(0,output.SelectedIndex)].Id;
-            var nextGain=new[]{"track","album","none","auto"}[Math.Max(0,gain.SelectedIndex)];
+            var nextGain=new[]{"track","album","none","auto","lufs"}[Math.Max(0,gain.SelectedIndex)];
             library.BassBoostDb=bassValues[Math.Max(0,bass.SelectedIndex)];library.ProtectAudioPeaks=protect.IsChecked==true;audio.SetSoundEnhancements(library.BassBoostDb,library.ProtectAudioPeaks);
             var restart=library.ReplayGain!=nextGain;
             var routeChanged=library.OutputDevice!=nextDevice||library.AutoHeadphones!=(autoHeadphones.IsChecked==true)||library.ResumeAfterDeviceLoss!=(resumeDevice.IsChecked==true);

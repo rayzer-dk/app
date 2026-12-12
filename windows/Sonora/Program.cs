@@ -255,9 +255,9 @@ internal static class SelfTest
                 File.Copy(wave,nested);File.WriteAllText(Path.Combine(folder,"ignore.txt"),"not audio");
                 var trimFile=Path.Combine(folder,"silence.wav");
                 using(var writer=new BinaryWriter(File.Create(trimFile))){
-                    const int rate=8000,frames=rate*6,bytes=frames*2;
+                    const int rate=8000,frames=rate*6,trimBytes=frames*2;
                     void Four(string s)=>writer.Write(System.Text.Encoding.ASCII.GetBytes(s));
-                    Four("RIFF");writer.Write(36+bytes);Four("WAVE");Four("fmt ");writer.Write(16);writer.Write((short)1);writer.Write((short)1);writer.Write(rate);writer.Write(rate*2);writer.Write((short)2);writer.Write((short)16);Four("data");writer.Write(bytes);
+                    Four("RIFF");writer.Write(36+trimBytes);Four("WAVE");Four("fmt ");writer.Write(16);writer.Write((short)1);writer.Write((short)1);writer.Write(rate);writer.Write(rate*2);writer.Write((short)2);writer.Write((short)16);Four("data");writer.Write(trimBytes);
                     for(int i=0;i<frames;i++)writer.Write((short)(i<rate||i>=rate*5?0:1));
                 }
                 try{var trim=WaveSilence.Analyze(trimFile,CancellationToken.None);if(new DriveInfo(Path.GetPathRoot(trimFile)!).DriveType==DriveType.Fixed)Check(trim.StartMs==850&&trim.EndMs==5150&&trim.DurationMs==6000,"Trim exact edge silence, retain quiet nonzero samples");}
@@ -307,6 +307,15 @@ internal static class SelfTest
                 Check(Playback.Ease(.5)==.5&&Playback.OutputVolume(75,1)==75&&Playback.OutputVolume(75,0)==0,"Independent manual fade and master level");
                 Check(Playback.LoudnessOptions("track").Contains("--audio-replay-gain-mode=track")&&Playback.LoudnessOptions("track").Contains("--audio-filter=")&&Playback.LoudnessOptions("track").Contains("--audio-replay-gain-default=0"),"Static tagged ReplayGain without compressor");
                 Check(Playback.LoudnessOptions("none").Contains("--audio-replay-gain-mode=none"),"Normalization disabled");
+                Check(Playback.LoudnessOptions("lufs").Contains("--audio-replay-gain-mode=none"),"Measured loudness must not stack with ReplayGain");
+                var meter=new LoudnessMeter(48000,2);var tone=new float[48000*2];
+                for(int i=0;i<48000;i++)tone[i*2]=tone[i*2+1]=(float)(.1*Math.Sin(2*Math.PI*1000*i/48000));
+                meter.Add(tone);meter.Add(tone);meter.Add(new float[tone.Length]);var measure=meter.Complete();
+                Check(Math.Abs(measure.Lufs+20)<.6&&Math.Abs(measure.SamplePeak-.1)<.00001&&measure.Silence.EndMs==2150,"K-weighted stereo tone, gated silence and digital peak");
+                Check(Math.Abs(measure.CorrectionDb()-4)<.6,"Measured constant gain");
+                Check(new MeasuredAudio(-30,.99,default).CorrectionDb()<0,"Peak-capped correction");
+                var silentMeter=new LoudnessMeter(48000,2);silentMeter.Add(new float[96000]);Check(!double.IsFinite(silentMeter.Complete().Lufs),"Silent file is not amplified");
+                var decoded=LocalAudioAnalysis.Analyze(wave,CancellationToken.None);if(new DriveInfo(Path.GetPathRoot(wave)!).DriveType==DriveType.Fixed)Check(decoded.HasValue&&double.IsFinite(decoded.Value.Lufs),"Decode real local WAV for loudness");
                 var routeSnapshot=new AudioEndpointSnapshot("speaker",new[]{new RenderEndpoint("speaker",false),new RenderEndpoint("headphones",true)});
                 var supportedRoutes=new[]{"speaker","headphones"};
                 var oldRoutes=new System.Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase){"speaker"};

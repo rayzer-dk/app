@@ -17,6 +17,7 @@ public sealed class Playback : IDisposable
     private Slot? second;
     private volatile Slot selected;
     private int volume=75;
+    private readonly bool measuredLoudness;
     private float[] bands=new float[10];
     private float preamp;
     private bool equalizerEnabled=true;
@@ -48,6 +49,7 @@ public sealed class Playback : IDisposable
         internal CancellationTokenSource? Active;
         internal double Gain=1;
         internal SilenceBounds Silence;
+        internal double CorrectionDb,SamplePeak;
         internal int LastRequestedVolume=-1;
         internal Slot(LibVLC vlc){Player=new MediaPlayer(vlc);}
         internal void Stop()
@@ -55,14 +57,14 @@ public sealed class Playback : IDisposable
             Active?.Cancel();Response?.Dispose();
             if(Media!=null)Player.Stop();
             Media?.Dispose();Media=null;StreamInput?.Dispose();StreamInput=null;Input?.Dispose();Input=null;
-            Response=null;Active?.Dispose();Active=null;LastRequestedVolume=-1;Silence=default;
+            Response=null;Active?.Dispose();Active=null;LastRequestedVolume=-1;Silence=default;CorrectionDb=0;SamplePeak=0;
         }
         public void Dispose(){Stop();Player.Dispose();}
     }
     internal static string[] LoudnessOptions(string replayGain)
     {
         var automatic=replayGain=="auto";
-        var mode=replayGain is "album" or "none"?replayGain:automatic?"none":"track";
+        var mode=replayGain is "album" or "none"?replayGain:automatic||replayGain=="lufs"?"none":"track";
         // ReplayGain is a constant gain from the recording's tags. Do not
         // inherit VLC's global compressor, normvol or other dynamic effects.
         // Untagged tracks use unity gain, not a guessed correction.
@@ -71,6 +73,7 @@ public sealed class Playback : IDisposable
     }
     public Playback(bool test=false,string replayGain="track")
     {
+        measuredLoudness=replayGain=="lufs";
         var options=new List<string>{"--no-video","--network-caching=2500"};
         options.AddRange(LoudnessOptions(replayGain));
         // Decode to PCM for ordinary desktop playback; do not negotiate encoded passthrough.
@@ -128,10 +131,15 @@ public sealed class Playback : IDisposable
     }
     private bool ApplyEq(Slot slot)
     {
-        if(!equalizerEnabled&&bassBoostDb==0)return slot.Player.UnsetEqualizer();
+        if(!equalizerEnabled&&bassBoostDb==0&&slot.CorrectionDb==0)return slot.Player.UnsetEqualizer();
         var settings=EffectiveEq(bands,preamp,equalizerEnabled,bassBoostDb,protectAudioPeaks);
         using var equalizer=new Equalizer();
-        equalizer.SetPreamp(settings.Preamp);
+        var adjusted=settings.Preamp+slot.CorrectionDb;
+        if(protectAudioPeaks&&slot.SamplePeak>0){
+            var eqBoost=settings.Bands.Where(x=>x>0).Sum();
+            adjusted=(float)Math.Min(adjusted,-1-20*Math.Log10(slot.SamplePeak)-eqBoost);
+        }
+        equalizer.SetPreamp((float)Math.Clamp(adjusted,-20,20));
         for(uint i=0;i<equalizer.BandCount&&i<settings.Bands.Length;i++)equalizer.SetAmp(settings.Bands[i],i);
         return slot.Player.SetEqualizer(equalizer);
     }
@@ -167,6 +175,9 @@ public sealed class Playback : IDisposable
         if(track.Local)
         {
             if(!File.Exists(track.LocalFile))throw new IOException("Файл удалён или перемещён");
+            var measurement=measuredLoudness||SkipDigitalSilence?LocalAudioAnalysis.Analyze(track.LocalFile,ct):null;
+            if(measuredLoudness&&measurement is { } level){slot.CorrectionDb=level.CorrectionDb();slot.SamplePeak=level.SamplePeak;}
+            if(SkipDigitalSilence)slot.Silence=measurement?.Silence??WaveSilence.Analyze(track.LocalFile,ct);
             slot.Media=new Media(vlc,new Uri(Path.GetFullPath(track.LocalFile)));
             if(demux!=null)slot.Media.AddOption(":demux="+demux);
         }
@@ -180,6 +191,7 @@ public sealed class Playback : IDisposable
             slot.Media=track.Source==WebDavClient.Source?new Media(vlc,slot.StreamInput,":network-caching=2500",":file-caching=2500"):new Media(vlc,slot.StreamInput,":demux=mpga",":network-caching=2500",":live-caching=2500",":file-caching=2500");
         }
         ct.ThrowIfCancellationRequested();
+        lock(mixLock)ApplyEq(slot);
         if(!slot.Player.Play(slot.Media))throw new IOException("Не удалось запустить аудиодвижок");
         var verifyProgress=track.Local&&Path.GetExtension(track.LocalFile).Equals(".ape",StringComparison.OrdinalIgnoreCase);
         var wait=Stopwatch.StartNew();
@@ -306,7 +318,7 @@ public sealed class Playback : IDisposable
                 await Open(next,track,providers,ct).ConfigureAwait(false);
             }
             ct.ThrowIfCancellationRequested();
-            next.Silence=SkipDigitalSilence&&track.Local?WaveSilence.Analyze(track.LocalFile,ct):default;
+            if(!SkipDigitalSilence)next.Silence=default;
             if(!recovering&&next.Silence.StartMs>0&&next.Player.IsSeekable&&next.Player.Time<next.Silence.StartMs)next.Player.Time=next.Silence.StartMs;
             selected=next;
             overlapping=overlap&&old.Player.IsPlaying;
