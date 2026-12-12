@@ -30,6 +30,9 @@ export ZLIB_LIBS="-lz"
 printf '#include <zlib.h>\nint main(void) { return zlibVersion() == 0; }\n' > "$work/zlib-probe.c"
 "$CC" $ZLIB_CFLAGS "$work/zlib-probe.c" $ZLIB_LIBS -o "$work/zlib-probe"
 
+# Android bionic does not expose the private re-entrant resolver API.
+# Follow the Android PHP build convention: do not select res_nsearch.
+export ac_cv_func_res_nsearch=no
 # Initial offline ABI probe, not a complete provider runtime.
 ./configure --build="$(gcc -dumpmachine)" --host="$triplet" \
   --enable-embed=shared --enable-cli --disable-cgi --disable-phpdbg \
@@ -38,6 +41,8 @@ printf '#include <zlib.h>\nint main(void) { return zlibVersion() == 0; }\n' > "$
   --with-zlib --without-libxml \
   --with-config-file-path=/nonexistent --with-config-file-scan-dir=/nonexistent \
   2>&1 | tee "$work/configure.log"
+# Also guard against cross-configure library probes incorrectly defining the macro.
+sed -i '/^#define HAVE_RES_NSEARCH 1$/d' main/php_config.h
 make -j"$(nproc)" 2>&1 | tee "$work/build.log"
 test -f libs/libphp.so
 mkdir -p "$out/$abi" "$out/licenses"
