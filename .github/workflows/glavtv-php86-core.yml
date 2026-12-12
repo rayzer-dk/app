@@ -25,6 +25,13 @@ jobs:
         run: |
           export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
           bash GlavTV_Next/native-php86/build-android.sh "${{ matrix.abi }}" "$RUNNER_TEMP/php86"
+      - name: Save native build diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: PHP86-build-diagnostics-${{ matrix.abi }}
+          path: ${{ runner.temp }}/php86/diagnostics/
+          if-no-files-found: warn
       - uses: actions/upload-artifact@v4
         with:
           name: PHP86-ABI-probe-${{ matrix.abi }}
@@ -52,7 +59,7 @@ jobs:
           gradle-version: '8.13'
       - name: Install build SDK
         run: |
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'build-tools;36.0.0'
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'build-tools;36.0.0' 'build-tools;36.0.0'
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -104,7 +111,7 @@ jobs:
           gradle-version: '8.13'
       - name: Install Android SDK
         run: |
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'build-tools;36.0.0'
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'build-tools;36.0.0' 'build-tools;36.0.0'
       - name: Build experimental native APK
         working-directory: GlavTV_Next
         run: gradle --no-daemon :app:assembleDebug :app:lintDebug

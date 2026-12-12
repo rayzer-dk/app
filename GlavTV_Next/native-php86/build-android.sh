@@ -11,7 +11,20 @@ tc="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64"
 test -x "$tc/bin/$triplet"26-clang
 here="$(cd "$(dirname "$0")" && pwd)"
 work="$(mktemp -d)"
-trap 'rm -rf "$work"' EXIT
+mkdir -p "$out/diagnostics"
+# Preserve only build logs and generated feature definitions, even on failure.
+cleanup() {
+    local rc=$?
+    for file in configure.log build.log private-resolver-symbols; do
+        if [ -f "$work/$file" ]; then cp "$work/$file" "$out/diagnostics/$file" || true; fi
+    done
+    if [ -f "$work/php-8.6.0/main/php_config.h" ]; then
+        grep -E '^#define (HAVE_(RES_NSEARCH|RES_SEARCH|DN_SKIPNAME|DN_EXPAND|DNS_SEARCH)|PHP_VERSION)' "$work/php-8.6.0/main/php_config.h" > "$out/diagnostics/dns-features.txt" || true
+    fi
+    printf '%s\n' "$rc" > "$out/diagnostics/exit-code.txt"
+    rm -rf "$work"
+}
+trap cleanup EXIT
 cd "$work"
 version=8.6.0
 curl -fL --proto '=https' --proto-redir '=https' --retry 2 -o php.tar.xz "https://www.php.net/distributions/php-$version.tar.xz"
@@ -34,9 +47,11 @@ printf '#include <zlib.h>\nint main(void) { return zlibVersion() == 0; }\n' > "$
 # Follow the Android PHP build convention: do not select res_nsearch.
 export ac_cv_func_res_nsearch=no ac_cv_func___res_nsearch=no
 export ac_cv_func_dn_skipname=no ac_cv_func___dn_skipname=no
+# PHP 8.6 Embed SAPI requires CLI enabled at configure time. The CLI
+# executable is a build dependency only and is never packaged in the APK.
 # Initial offline ABI probe, not a complete provider runtime.
 ./configure --build="$(gcc -dumpmachine)" --host="$triplet" \
-  --enable-embed=shared --disable-cli --disable-cgi --disable-phpdbg \
+  --enable-embed=shared --enable-cli --disable-cgi --disable-phpdbg \
   --disable-all --without-pear --without-pcre-jit \
   --enable-ctype --enable-filter --enable-session --enable-tokenizer \
   --with-zlib --without-libxml \
@@ -59,7 +74,7 @@ mkdir -p "$out/$abi" "$out/licenses"
 cp -L libs/libphp.so "$out/$abi/libphp.so"
 "$CC" $CFLAGS -shared $LDFLAGS -Wl,--no-undefined \
   -I. -Imain -IZend -ITSRM -Isapi/embed \
-  "$here/php86_jni.c" -L"$out/$abi" -lphp -o "$out/$abi/libglavtv_php86.so"
+  "$here/php86_jni.c" -L"$out/$abi" -lphp -o "$out/$abi/libglavtv_php86.so" 2>&1 | tee "$out/diagnostics/jni-link.log"
 # Refuse accidentally shipping a dependency on the desktop loader or a private resolver symbol.
 if "$tc/bin/llvm-readelf" --dyn-syms -W "$out/$abi/libphp.so" | grep -E " UND .*(__res_nsearch|__dn_skipname|dn_skipname)(@|$)" > "$work/private-resolver-symbols"; then
     cat "$work/private-resolver-symbols" >&2; exit 1
