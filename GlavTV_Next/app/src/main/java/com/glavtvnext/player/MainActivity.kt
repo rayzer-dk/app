@@ -121,6 +121,7 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
     var autoRefresh by remember { mutableStateOf(store.get("autoRefresh", "true") == "true") }
     var notice by remember { mutableStateOf("") }
     var adding by remember { mutableStateOf(false) }
+    var maintenanceFeed by remember { mutableStateOf<Feed?>(null) }
     var showRestricted by remember { mutableStateOf(store.get("showRestricted", "false") == "true") }
     var confirmRestricted by remember { mutableStateOf(false) }
     var selectedSource by remember { mutableStateOf<SourceDescriptor?>(null) }
@@ -404,6 +405,7 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
                                             Card { Row(Modifier.fillMaxWidth().padding(12.dp),verticalAlignment=Alignment.CenterVertically) {
                                                 SourceMark(feed.name,feed.logo,sourceId=feed.sourceId);Spacer(Modifier.width(10.dp))
                                                 Column(Modifier.weight(1f)){Text(feed.name,style=MaterialTheme.typography.titleMedium);Text(sourceStatus[feed.id] ?: "Подключён; ожидает обновления",style=MaterialTheme.typography.bodySmall)}
+                                                if(canMaintainFeed(feed)) TextButton(onClick={maintenanceFeed=feed},enabled=!busy&&!refreshing&&pagingGroup==null){Text("Настроить")}
                                                 TextButton(onClick={val next=feeds-feed;feeds=next;store.feeds(next);refresh(next)},enabled=!busy&&!refreshing&&pagingGroup==null){Text("Удалить")}
                                             }}
                                         }
@@ -446,7 +448,7 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
                                     Text("Оформление",style=MaterialTheme.typography.titleLarge)
                                     Options(listOf("Системная","Тёмная","Светлая"),theme){theme=it;store.set("theme",it)}
                                     OutlinedButton(onClick={history=emptySet();store.ids("history",history)}){Text("Очистить историю")}
-                                    Text("Версия 0.4.5 • Media3 / Compose")
+                                    Text("Версия 0.4.6 • Media3 / Compose")
                                 }
                                 else -> {
                                     if(page=="Каталог" && activeGroup==null){
@@ -537,6 +539,12 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
                 }
             }
             if(confirmRestricted) AlertDialog(onDismissRequest={confirmRestricted=false},title={Text("Показать разделы 18+?")},text={Text("Только для совершеннолетних. Настройка не снимает ограничений поставщика и не подтверждает возраст.")},confirmButton={TextButton(onClick={showRestricted=true;store.set("showRestricted","true");confirmRestricted=false;page="Каталог";openCatalog(null);catalogFilter="18+"}){Text("Мне есть 18")}},dismissButton={TextButton(onClick={confirmRestricted=false}){Text("Отмена")}})
+            maintenanceFeed?.let { feed ->
+                FeedMaintenanceDialog(feed, onDismiss={maintenanceFeed=null}, onSave={ name ->
+                    val next=renameFeed(feeds,feed.id,name)
+                    feeds=next;store.feeds(next);maintenanceFeed=null
+                })
+            }
             if(adding && !refreshing) AddFeed(source=selectedSource,onDismiss={adding=false;selectedSource=null},onAdd={f-> if(feeds.none{it.url==f.url}){val next=feeds+f;feeds=next;store.feeds(next);refresh(next)};adding=false;selectedSource=null;page="Каталог";openCatalog(catalogKey(f))})
         }
     }
