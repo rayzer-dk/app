@@ -7,7 +7,7 @@ const val restrictedServiceCount = 6
 // Names are extracted from installed GlavTV 5.0.6 + SP1 service.xml descriptors.
 // They are an inventory, not working stream adapters. No remote PHP or credentials are bundled.
 val originalSources = listOf(
-    SourceDescriptor("akado", "radio.akado.ru", "Радио, не видеокаталог; доступ не проверен"),
+    SourceDescriptor("akado", "radio.akado.ru", "Kotlin: экспериментальный HTTPS-радиокаталог; доступ не подтверждён"),
     SourceDescriptor("anidub", "Anidub", "Описание найдено; каталог и видео не проверены"),
     SourceDescriptor("animespirit", "AnimeSpirit", "Экран в старом GlavTV открылся; каталог и видео не подтверждены"),
     SourceDescriptor("antenasport", "AntenaSport", "Экран в старом GlavTV открылся; каталог и видео не подтверждены"),
@@ -15,7 +15,7 @@ val originalSources = listOf(
     SourceDescriptor("baskino", "BasKino", "Экран в старом GlavTV открылся; каталог и видео не подтверждены"),
     SourceDescriptor("dokonline", "DokOnline", "Экран в старом GlavTV открылся; каталог и видео не подтверждены"),
     SourceDescriptor("domatvnet", "DomaTVnet", "Экран в старом GlavTV открылся; каталог и видео не подтверждены"),
-    SourceDescriptor("enigma2", "enigma2", "Нужна настройка собственного ресивера"),
+    SourceDescriptor("enigma2", "enigma2", "Kotlin: собственный HTTPS-ресивер, каналы, EPG и вход"),
     SourceDescriptor("epg", "EPG", "Телепрограмма Kotlin; доступ к Vsetv проверяется"),
     SourceDescriptor("fav", "Favorites", "Служебный раздел, не видеопоставщик"),
     SourceDescriptor("filmix", "Filmix", "Kotlin: импорт метаданных; сетевой адаптер не подключён"),
@@ -83,7 +83,7 @@ val additionalSources = listOf(
     SourceDescriptor("svoyaigra","Своя игра","Адаптер официального каталога НТВ; воспроизведение проверяется")
 )
 fun visibleSources(showRestricted: Boolean): List<SourceDescriptor> = (originalSources+additionalSources).distinctBy{it.id}.filter { showRestricted || !it.ageRestricted }
-fun canAttachCatalog(source: SourceDescriptor): Boolean = !source.ageRestricted && source.id !in setOf("epg","fav","globalsearch","playlists","akado","radiopotok","themoviedb","kpapiunofficial")
+fun canAttachCatalog(source: SourceDescriptor): Boolean = !source.ageRestricted && source.id !in setOf("epg","fav","globalsearch","playlists","enigma2","akado","radiopotok","themoviedb","kpapiunofficial")
 
 // The original registry is authoritative even when an imported row omits its age flag.
 private val restrictedSourceIds by lazy {

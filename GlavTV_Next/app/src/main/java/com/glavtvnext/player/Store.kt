@@ -50,6 +50,7 @@ private fun readCatalog(input: java.io.InputStream): String = input.use {
 }
 suspend fun loadFeed(feed: Feed, context: Context): List<Video> = withContext(Dispatchers.IO) { loadFeedRaw(feed, context).map { it.copy(sourceId=feed.sourceId, feedId=feed.id, ageRestricted=it.isRestricted() || feed.isRestricted()) } }
 private suspend fun loadFeedRaw(feed: Feed, context: Context): List<Video> = withContext(Dispatchers.IO) {
+    if(feed.type==AKADO_CATALOG){require(feed==akadoFeed);return@withContext loadAkado()}
     if(feed.type==RADIOPOTOK_CATALOG){require(feed==radioPotokFeed);return@withContext loadRadioPotok()}
     if(feed.type==PEREDELKA_CATALOG){require(feed in peredelkaFeeds);return@withContext loadPeredelka(feed)}
     if(feed.type==MOSFILM_CATALOG){require(feed.url==MOSFILM_URL && feed.sourceId=="mosfilm");return@withContext loadMosfilm()}
