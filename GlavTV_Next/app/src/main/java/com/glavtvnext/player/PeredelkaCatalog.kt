@@ -1,7 +1,5 @@
 package com.glavtvnext.player
 import java.net.URI
-import java.net.URL
-import javax.net.ssl.HttpsURLConnection
 import org.jsoup.Jsoup
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -64,27 +62,8 @@ fun peredelkaMedia(html:String,base:String):Pair<String,String>?{
     }
     return null
 }
-private fun readPeredelka(url:String):String{
-    var current=publisherUrl(url,PEREDELKA_KV)?:error("Некорректный адрес")
-    repeat(4){
-        val conn=URL(current).openConnection() as HttpsURLConnection
-        try{
-            conn.instanceFollowRedirects=false;conn.connectTimeout=10000;conn.readTimeout=15000
-            val status=conn.responseCode
-            if(status in setOf(301,302,303,307,308)){
-                current=publisherUrl(conn.getHeaderField("Location").orEmpty(),current)?:error("Перенаправление за пределы сервиса")
-            }else{
-                check(status in 200..299){"Переделка: HTTP "+status}
-                return conn.inputStream.use{input->
-                    val out=java.io.ByteArrayOutputStream();val buf=ByteArray(8192)
-                    while(true){val k=input.read(buf);if(k<0)break;check(out.size()+k<=8*1024*1024);out.write(buf,0,k)}
-                    out.toString("UTF-8")
-                }
-            }
-        }finally{conn.disconnect()}
-    }
-    error("Слишком много перенаправлений")
-}
+private fun readPeredelka(url: String): String = CatalogTransport.get(url) { publisherUrl(it.toString(), PEREDELKA_KV) != null }
+
 suspend fun loadPeredelka(feed:Feed,page:Int=1):List<Video> = withContext(Dispatchers.IO){
     parsePeredelkaCatalog(readPeredelka(peredelkaPageUrl(feed,page)),feed)
 }

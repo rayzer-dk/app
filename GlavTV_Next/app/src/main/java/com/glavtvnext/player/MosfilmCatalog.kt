@@ -1,7 +1,5 @@
 package com.glavtvnext.player
 import java.net.URI
-import java.net.URL
-import javax.net.ssl.HttpsURLConnection
 import org.jsoup.Jsoup
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -59,27 +57,8 @@ fun mosfilmDirectMedia(html:String,base:String):Pair<String,String>?{
     }
     return null
 }
-private fun readMosfilm(url:String):String{
-    var current=officialMosfilmUrl(url)?:error("Некорректный адрес")
-    repeat(4){
-        val conn=URL(current).openConnection() as HttpsURLConnection
-        try{
-            conn.instanceFollowRedirects=false;conn.connectTimeout=10000;conn.readTimeout=15000
-            val status=conn.responseCode
-            if(status in setOf(301,302,303,307,308)){
-                current=officialMosfilmUrl(conn.getHeaderField("Location").orEmpty(),current)?:error("Недопустимый переход")
-            }else{
-                check(status in 200..299){"Мосфильм: HTTP $status"}
-                return conn.inputStream.use{input->
-                    val out=java.io.ByteArrayOutputStream();val buf=ByteArray(8192)
-                    while(true){val n=input.read(buf);if(n<0)break;check(out.size()+n<=8*1024*1024);out.write(buf,0,n)}
-                    out.toString("UTF-8")
-                }
-            }
-        }finally{conn.disconnect()}
-    }
-    error("Слишком много перенаправлений")
-}
+private fun readMosfilm(url: String): String = CatalogTransport.get(url) { officialMosfilmUrl(it.toString()) != null }
+
 suspend fun loadMosfilm():List<Video> = withContext(Dispatchers.IO){parseMosfilmCatalog(readMosfilm(MOSFILM_URL))}
 suspend fun resolveMosfilm(video:Video):Video? = withContext(Dispatchers.IO){
     require(video.mime==MOSFILM_PAGE && mosfilmFilmUrl(video.url))

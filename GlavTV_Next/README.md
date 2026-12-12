@@ -72,3 +72,8 @@ The supplied universal APK hash is pinned. Its original JNI ABI takes script nam
 ### Independent PHP 8.6 engine build
 
 PHP 8.6.0 official source tarball is SHA-256 pinned. `native-php86/build-android.sh` cross-compiles an initial offline embed SAPI and independent JNI bridge with NDK r28. ARM64 and x86_64 are built separately; the build verifies ELF LOAD alignment for 16 KiB pages. The Android instrumentation test verifies two native requests. This initial build deliberately excludes external provider code and the external networking/XML/database dependency set; it is not a full provider runtime. Future expansion requires curl/TLS, libxml2, mbstring, SQLite and ZIP and independent runtime validation. Normal APKs remain independent of native PHP until the probe passes. No new YouTube feeds.
+
+
+### 0.3.9 — Kotlin-only migration, first increment
+
+The APK no longer offers the PHP JNI build option or contains the experimental native PHP loader. The separate automatic PHP build workflow and legacy PHP test job are retired; archived PHP source experiments remain for reference only. Four existing public publisher adapters (First Channel, NTV, Mosfilm, Peredelka) now use one bounded Kotlin HTTPS transport with strict host checks, TLS validation, redirect limits and response-size limits. Unit tests cover redirect validation, byte bounds and UTF-8. Existing catalogues, user-imported playlists and optional XML server client remain supported. No new YouTube feeds; no new original provider is claimed working. Actual device and live provider tests remain required. This is the first migration increment, not a complete port of all original services.

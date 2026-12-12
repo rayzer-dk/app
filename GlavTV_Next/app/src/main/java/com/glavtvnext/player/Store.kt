@@ -53,7 +53,7 @@ private suspend fun loadFeedRaw(feed: Feed, context: Context): List<Video> = wit
     if(feed.type==PEREDELKA_CATALOG){require(feed in peredelkaFeeds);return@withContext loadPeredelka(feed)}
     if(feed.type==MOSFILM_CATALOG){require(feed.url==MOSFILM_URL && feed.sourceId=="mosfilm");return@withContext loadMosfilm()}
     if(feed.type==NTV_CATALOG){require(feed.url==NTV_CATALOG_URL && feed.sourceId=="svoyaigra");return@withContext loadNtvCatalog()}
-    if(feed.type==FIRST_CHANNEL_CATALOG){ require(feed.url==FIRST_CHANNEL_URL);return@withContext loadFirstChannel() }
+    if(feed.type==FIRST_CHANNEL_CATALOG){ require(feed.url==FIRST_CHANNEL_URL && feed.sourceId=="chto_gde_kogda");return@withContext loadFirstChannel() }
     if (feed.type == "Файл") {
         val uri = android.net.Uri.parse(feed.url)
         require(uri.scheme == "content") { "Требуется документ Android" }

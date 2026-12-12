@@ -1,9 +1,7 @@
 package com.glavtvnext.player
 
 import java.net.URI
-import java.net.URL
 import java.io.StringReader
-import javax.net.ssl.HttpsURLConnection
 import javax.xml.parsers.DocumentBuilderFactory
 import org.xml.sax.InputSource
 import kotlinx.coroutines.Dispatchers
@@ -86,27 +84,8 @@ fun ntvMedia(xml:String):Pair<String,String>?{
     }
     return null
 }
-private fun readNtv(url:String):String{
-    var current=ntvUrl(url)?:error("Неверный адрес НТВ")
-    repeat(4){
-        val conn=URL(current).openConnection() as HttpsURLConnection
-        try{
-            conn.instanceFollowRedirects=false;conn.connectTimeout=10000;conn.readTimeout=15000
-            val status=conn.responseCode
-            if(status in setOf(301,302,303,307,308)){
-                current=ntvUrl(conn.getHeaderField("Location").orEmpty(),current)?:error("Недопустимый адрес перенаправления")
-            }else{
-                check(status in 200..299){"НТВ: HTTP $status"}
-                return conn.inputStream.use{input->
-                    val out=java.io.ByteArrayOutputStream();val buf=ByteArray(8192)
-                    while(true){val n=input.read(buf);if(n<0)break;check(out.size()+n<=8*1024*1024);out.write(buf,0,n)}
-                    out.toString("UTF-8")
-                }
-            }
-        }finally{conn.disconnect()}
-    }
-    error("НТВ: слишком много перенаправлений")
-}
+private fun readNtv(url: String): String = CatalogTransport.get(url, ::ntvHost)
+
 suspend fun loadNtvCatalog(page:Int=1):List<Video> = withContext(Dispatchers.IO){require(page in 1..1000);parseNtvCatalog(readNtv(NTV_CATALOG_URL.substringBefore("?")+"?page=$page"))}
 suspend fun resolveNtv(video:Video):Video = withContext(Dispatchers.IO){
     require(video.mime==NTV_PAGE && ntvHost(URI(video.url)) && episodePath.matches(URI(video.url).path))

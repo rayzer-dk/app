@@ -1,15 +1,8 @@
 plugins { id("com.android.application"); id("org.jetbrains.kotlin.android"); id("org.jetbrains.kotlin.plugin.compose") }
-val php86Jni = providers.gradleProperty("php86Jni").orNull
 android {
-    if (php86Jni != null) {
-        val staged = file(php86Jni)
-        require(staged.isDirectory) { "Build PHP 8.6 Android libraries first" }
-        sourceSets.getByName("debug").jniLibs.srcDir(staged)
-        packaging.jniLibs.useLegacyPackaging = true
-    }
     namespace = "com.glavtvnext.player"
     compileSdk = providers.gradleProperty("androidCompileSdk").orNull?.toInt() ?: 36
-    defaultConfig { applicationId = "com.glavtvnext.player"; minSdk = 26; targetSdk = providers.gradleProperty("androidTargetSdk").orNull?.toInt() ?: 36; versionCode = 31; versionName = "0.3.8"; testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner" }
+    defaultConfig { applicationId = "com.glavtvnext.player"; minSdk = 26; targetSdk = providers.gradleProperty("androidTargetSdk").orNull?.toInt() ?: 36; versionCode = 32; versionName = "0.3.9"; testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner" }
     buildFeatures { compose = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }

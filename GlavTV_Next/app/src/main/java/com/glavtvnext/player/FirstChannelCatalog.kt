@@ -1,8 +1,6 @@
 package com.glavtvnext.player
 
 import java.net.URI
-import java.net.URL
-import javax.net.ssl.HttpsURLConnection
 import org.json.JSONObject
 import org.json.JSONArray
 import kotlinx.coroutines.Dispatchers
@@ -72,35 +70,8 @@ fun firstChannelMedia(playlist: String): Pair<String,String>? {
     return candidates.firstOrNull{it.second=="application/x-mpegURL"} ?: candidates.firstOrNull{it.second=="application/dash+xml"} ?: candidates.firstOrNull()
 }
 
-private fun fetchOfficial(url: String): String {
-    require(officialHost(URI(url)))
-    var current=url
-    repeat(4){
-        val connection=URL(current).openConnection() as HttpsURLConnection
-        try {
-            connection.instanceFollowRedirects=false
-            connection.connectTimeout=10000
-            connection.readTimeout=15000
-            val status=connection.responseCode
-            if(status in setOf(301,302,303,307,308)){
-                current=safeOfficialUrl(connection.getHeaderField("Location") ?: error("Нет адреса перенаправления"),current) ?: error("Перенаправление за пределы сервиса")
-            }else{
-                check(status in 200..299){"Первый канал: HTTP $status"}
-                return connection.inputStream.use{input->
-                    val bytes=java.io.ByteArrayOutputStream()
-                    val buffer=ByteArray(8192)
-                    while(true){
-                        val n=input.read(buffer);if(n<0)break
-                        check(bytes.size()+n<=8*1024*1024){"Ответ слишком большой"}
-                        bytes.write(buffer,0,n)
-                    }
-                    bytes.toString("UTF-8")
-                }
-            }
-        }finally{connection.disconnect()}
-    }
-    error("Слишком много перенаправлений")
-}
+private fun fetchOfficial(url: String): String = CatalogTransport.get(url, ::officialHost)
+
 suspend fun loadFirstChannel(page:Int=1): List<Video> = withContext(Dispatchers.IO) { require(page in 1..1000); parseFirstChannelCatalog(fetchOfficial(FIRST_CHANNEL_URL.replace("page=1&","page=$page&")),allowEmpty=page>1) }
 
 suspend fun resolveFirstChannel(video: Video): Video = withContext(Dispatchers.IO) {
