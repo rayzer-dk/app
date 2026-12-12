@@ -178,7 +178,7 @@ public sealed class MainWindow:Window
                queue.All(t=>saved.Sources.Contains(t.Source)))
                 queuePages=new QueuePageState(saved.Source,saved.Query??"",saved.Sources.Distinct().ToArray(),saved.Page,saved.Ended);
         }
-        Title="Sonora v0.5.5";
+        Title="Sonora v0.5.6";
         var initialScale=Math.Clamp(library.UiScale,90,125)/100.0;
         var initialSize=ResolveMainSize(library.MainWidth,library.MainHeight,initialScale,SystemParameters.WorkArea.Height);
         MinWidth=440*initialScale;MaxWidth=650*initialScale;MinHeight=390*initialScale;
@@ -415,7 +415,7 @@ public sealed class MainWindow:Window
         g.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star)});g.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});
         var brand=Horizontal();var logo=new Border{Width=22,Height=22,CornerRadius=new CornerRadius(6),Background=B("Accent"),Child=new LucideGlyph{Icon="music",Width=15,Height=15,Foreground=B("AccentInk"),HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center}};
         brand.Children.Add(logo);var text=Label(compact?"Sonora":"Sonora",compact?13:15,false,true);text.Margin=new Thickness(6,0,0,0);brand.Children.Add(text);
-        if(!compact){var version=Label("v0.5.5",11,true);version.Margin=new Thickness(7,1,0,0);brand.Children.Add(version);}
+        if(!compact){var version=Label("v0.5.6",11,true);version.Margin=new Thickness(7,1,0,0);brand.Children.Add(version);}
 
         Add(g,brand,0);
         var buttons=Horizontal();
@@ -1238,7 +1238,7 @@ public sealed class MainWindow:Window
         if(source!="Z3.FM"||section!="Каталог")return;
         var w=new Window{Title="Z3.FM",Owner=this,Width=340,SizeToContent=SizeToContent.Height,WindowStartupLocation=WindowStartupLocation.CenterOwner,Background=B("Panel"),Foreground=B("Fg"),ResizeMode=ResizeMode.NoResize};
         var stack=new StackPanel{Margin=new Thickness(12)};
-        var note=Label("Если Z3.FM отклонил прямой запрос (HTTP 403 / Cloudflare), можно открыть официальный сайт в браузере или веб-плеере. Если сайт просит подтвердить, что вы человек, выполните проверку самостоятельно. Импорт HTML содержит только названия, исполнителей и ссылки; доступ к аудио проверяется отдельно.",12,true);note.TextWrapping=TextWrapping.Wrap;stack.Children.Add(note);
+        var note=Label("Если Z3.FM отклонил прямой запрос (HTTP 403 / Cloudflare), можно открыть официальный сайт в браузере или веб-плеере. Если сайт просит подтвердить, что вы человек, выполните проверку самостоятельно. Импорт HTML содержит только названия, исполнителей и ссылки; доступ к аудио проверяется отдельно.\n\nПоследнее сообщение: "+status,12,true);note.TextWrapping=TextWrapping.Wrap;stack.Children.Add(note);
         stack.Children.Add(Btn("Веб-плеер внутри Sonora",()=>{w.Close();OpenZ3Web();},true));
         stack.Children.Add(Btn("Открыть каталог Z3.FM",()=>{try{System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Providers.Z3CatalogAddress(search?.Text??query).AbsoluteUri){UseShellExecute=true});}catch(Exception e){SetStatus("Не удалось открыть браузер: "+SafeError(e));}w.Close();},true));
         stack.Children.Add(Btn("Импорт HTML каталога",()=>{w.Close();_=ImportZ3Catalog();}));

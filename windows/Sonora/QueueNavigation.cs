@@ -47,6 +47,7 @@ internal static class QueueNavigation
     internal static bool Transient(Exception e)=>e switch
     {
         ProviderHttpException h=>h.Code is 408 or 500 or 502 or 503 or 504,
+        ProviderConnectionException=>true,
         HttpRequestException h=>h.StatusCode==null||(int)h.StatusCode is 408 or 500 or 502 or 503 or 504,
         OperationCanceledException or TimeoutException=>true,
         _=>false
@@ -56,4 +57,8 @@ internal sealed class ProviderHttpException(int code,string host="",string phase
 {
     internal int Code {get;}=code;
     internal bool BrowserChallenge {get;}=browserChallenge;
+    internal string Host {get;}=host;
+    internal string Phase {get;}=phase;
 }
+internal sealed class ProviderConnectionException(string host,string phase,HttpRequestError error,Exception inner)
+    :IOException("Z3.FM: ошибка соединения · "+host+" · "+phase+" · "+error,inner);

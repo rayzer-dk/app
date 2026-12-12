@@ -175,7 +175,11 @@ Rnnyp58XRStJ
             if(body!=null){req.Content=new StringContent(body,System.Text.Encoding.UTF8,"application/json");req.Headers.TryAddWithoutValidation("Origin","https://zaycev.net");}
             if(media)req.Headers.AcceptEncoding.ParseAdd("identity");
             var transport=media&&source=="Z3.FM"&&current.Host=="dll.z3.fm"?Z3Cdn.Value:source=="Z3.FM"&&siteSession!=null&&Host(source,current)?siteSession:media?mediaHttp:http;
-            var res=await transport.SendAsync(req,HttpCompletionOption.ResponseHeadersRead,ct).ConfigureAwait(false);
+            HttpResponseMessage res;
+            try{res=await transport.SendAsync(req,HttpCompletionOption.ResponseHeadersRead,ct).ConfigureAwait(false);}
+            catch(HttpRequestException e)when(source=="Z3.FM"&&e.StatusCode==null){
+                throw new ProviderConnectionException(current.Host,media?"аудио":"страница",e.HttpRequestError,e);
+            }
             if((int)res.StatusCode is 301 or 302 or 303 or 307 or 308)
             {
                 var next=res.Headers.Location;res.Dispose();
@@ -196,11 +200,10 @@ Rnnyp58XRStJ
     {
         if(page is <1 or >100)throw new ArgumentOutOfRangeException(nameof(page));
         query=query.Trim();if(query.Length>120)query=query[..120];
-        // The supplied mobile browser capture shows the ordinary public root
-        // document at m.z3.fm. Select that layout before making any request;
-        // never change host in response to an access denial.
-        var address=query.Length==0?"https://m.z3.fm/":"https://m.z3.fm/mp3/search?keywords="+Uri.EscapeDataString(query);
-        return new Uri(address+(page>1?(query.Length==0?"?":"&")+"page="+page:""));
+        // Match Android's canonical public catalog, including popularity sort.
+        // This is the initial URL, not a fallback after an access denial.
+        var address=query.Length==0?"https://z3.fm/?sort=views":"https://z3.fm/mp3/search?keywords="+Uri.EscapeDataString(query);
+        return new Uri(address+(page>1?"&page="+page:""));
     }
     internal static int TextTimeoutSeconds(string source,Uri uri)=>source=="Зайцев.NET"&&uri.AbsolutePath.StartsWith("/api/external/track/download/",StringComparison.Ordinal)?45:source.StartsWith("Easy Apps",StringComparison.Ordinal)?25:15;
     private static string ZaycevPhase(Uri uri)=>uri.AbsolutePath=="/api/external/track/filezmeta"?"получение разрешения":uri.AbsolutePath.StartsWith("/api/external/track/download/",StringComparison.Ordinal)?"получение ссылки скачивания":"получение ссылки воспроизведения";
