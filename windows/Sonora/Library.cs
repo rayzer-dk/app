@@ -48,6 +48,9 @@ public sealed class Library
     public string WebDavUser {get;set;}="";
     public List<Track> WebDavTracks {get;set;}=new();
     public string OutputDevice {get;set;}="";
+    public string AudioBackend {get;set;}="native";
+    public string AsioDriver {get;set;}="";
+    public bool PcmLimiter {get;set;}=true;
     public bool AutoHeadphones {get;set;}=true;
     public bool ResumeAfterDeviceLoss {get;set;}=true;
     public Dictionary<string,EqualizerProfile> EqualizerProfiles {get;set;}=new();

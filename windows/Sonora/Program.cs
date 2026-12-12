@@ -308,6 +308,12 @@ internal static class SelfTest
                 Check(Playback.LoudnessOptions("track").Contains("--audio-replay-gain-mode=track")&&Playback.LoudnessOptions("track").Contains("--audio-filter=")&&Playback.LoudnessOptions("track").Contains("--audio-replay-gain-default=0"),"Static tagged ReplayGain without compressor");
                 Check(Playback.LoudnessOptions("none").Contains("--audio-replay-gain-mode=none"),"Normalization disabled");
                 Check(Playback.LoudnessOptions("lufs").Contains("--audio-replay-gain-mode=none"),"Measured loudness must not stack with ReplayGain");
+                var peakLimiter=new PcmPeakLimiter();double limitedPeak=0;
+                for(int i=0;i<2400;i++){var value=(float)(1.4*Math.Sin(2*Math.PI*1000*i/48000));var limited=peakLimiter.Process(value,-value);limitedPeak=Math.Max(limitedPeak,Math.Abs(limited.Left));Check(Math.Abs(limited.Left+limited.Right)<.00001,"Linked stereo limiter");}
+                Check(limitedPeak is >.7 and <.9,"Oversampled lookahead limiter sample ceiling");
+                peakLimiter.Reset();Check(peakLimiter.Process(1,1)==(0f,0f),"Limiter resets delay on seek");
+                var liveGain=new StreamingLoudness();var quietBlock=Enumerable.Repeat(.02f,48000*2).ToArray();
+                for(int i=0;i<5;i++)liveGain.Process(quietBlock);liveGain.Reset();
                 var meter=new LoudnessMeter(48000,2);var tone=new float[48000*2];
                 for(int i=0;i<48000;i++)tone[i*2]=tone[i*2+1]=(float)(.1*Math.Sin(2*Math.PI*1000*i/48000));
                 meter.Add(tone);meter.Add(tone);meter.Add(new float[tone.Length]);var measure=meter.Complete();

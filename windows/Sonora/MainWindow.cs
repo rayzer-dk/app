@@ -168,7 +168,7 @@ public sealed class MainWindow:Window
     {
         testMode=smokeTest;
         library.MiniLayoutRevision=1;
-        if(smokeTest&&!deferAudio){audioEngine=CreatePlayback(smokeTest,library.ReplayGain,library.Volume,library.EqualizerBands.ToArray(),library.EqualizerPreamp,library.EqualizerEnabled,library.OutputDevice,library.CrossfadeMs,library.FadeInMs,library.FadeOutMs);audioEngine.SetSoundEnhancements(library.BassBoostDb,library.ProtectAudioPeaks);audioEngine.SkipDigitalSilence=library.SkipDigitalSilence;BindAudio(audioEngine);}
+        if(smokeTest&&!deferAudio){audioEngine=CreatePlayback(smokeTest,library.ReplayGain,library.Volume,library.EqualizerBands.ToArray(),library.EqualizerPreamp,library.EqualizerEnabled,library.OutputDevice,library.CrossfadeMs,library.FadeInMs,library.FadeOutMs,library.AudioBackend,library.AsioDriver,library.PcmLimiter);audioEngine.SetSoundEnhancements(library.BassBoostDb,library.ProtectAudioPeaks);audioEngine.SkipDigitalSilence=library.SkipDigitalSilence;BindAudio(audioEngine);}
         current=library.LastTrack;resumePosition=Math.Max(0,library.LastPosition);if(current!=null){
             queue=library.LastQueue.ToList();
             var restored=queue.Any(t=>t.Id==current.Id);
@@ -178,7 +178,7 @@ public sealed class MainWindow:Window
                queue.All(t=>saved.Sources.Contains(t.Source)))
                 queuePages=new QueuePageState(saved.Source,saved.Query??"",saved.Sources.Distinct().ToArray(),saved.Page,saved.Ended);
         }
-        Title="Sonora v0.5.4";
+        Title="Sonora v0.5.5";
         var initialScale=Math.Clamp(library.UiScale,90,125)/100.0;
         var initialSize=ResolveMainSize(library.MainWidth,library.MainHeight,initialScale,SystemParameters.WorkArea.Height);
         MinWidth=440*initialScale;MaxWidth=650*initialScale;MinHeight=390*initialScale;
@@ -226,20 +226,20 @@ public sealed class MainWindow:Window
         StateChanged+=(_,_)=>{if(WindowState==WindowState.Minimized){WindowState=WindowState.Normal;if(!mini)ToggleMini();else Hide();}};
         PreviewKeyDown+=(_,e)=>{if(e.Key==Key.MediaPlayPause){TogglePlay();e.Handled=true;return;}if(e.Key==Key.MediaNextTrack){Next(1);e.Handled=true;return;}if(e.Key==Key.MediaPreviousTrack){Next(-1);e.Handled=true;return;}if(e.Key==Key.Space&&Keyboard.FocusedElement is not TextBox&&Keyboard.FocusedElement is not Button&&Keyboard.FocusedElement is not ComboBox){TogglePlay();e.Handled=true;}};
     }
-    private static Playback CreatePlayback(bool test,string replayGain,int volume,float[] bands,float preamp,bool eqEnabled,string output,int crossfade,int fadeIn,int fadeOut)
+    private static Playback CreatePlayback(bool test,string replayGain,int volume,float[] bands,float preamp,bool eqEnabled,string output,int crossfade,int fadeIn,int fadeOut,string backend,string asioDriver,bool limiter)
     {
         LibVLCSharp.Shared.Core.Initialize();
-        var engine=new Playback(test:test,replayGain:replayGain){CrossfadeMilliseconds=Math.Clamp(crossfade,0,5000),FadeInMilliseconds=Math.Clamp(fadeIn,0,3000),FadeOutMilliseconds=Math.Clamp(fadeOut,0,3000)};
+        var engine=new Playback(test:test,replayGain:replayGain,outputBackend:backend,driver:asioDriver,limiter:limiter){CrossfadeMilliseconds=Math.Clamp(crossfade,0,5000),FadeInMilliseconds=Math.Clamp(fadeIn,0,3000),FadeOutMilliseconds=Math.Clamp(fadeOut,0,3000)};
         try{
             engine.SetVolume(volume);
             engine.ApplyEqualizer(bands,preamp,eqEnabled);
-            if(!test&&output.Length>0&&engine.Devices().Any(d=>d.Id==output))engine.SetDevice(output);
+            if(!test&&output.Length>0&&(engine.ProfessionalOutput||engine.Devices().Any(d=>d.Id==output)))engine.SetDevice(output);
             return engine;
         }catch{engine.Dispose();throw;}
     }
     private async Task<bool> CheckAudioRoute()
     {
-        if(exiting||testMode||audioEngine==null||(!routeNeedsApply&&!library.AutoHeadphones&&!library.ResumeAfterDeviceLoss))return false;
+        if(exiting||testMode||audioEngine==null||audioEngine.ProfessionalOutput||(!routeNeedsApply&&!library.AutoHeadphones&&!library.ResumeAfterDeviceLoss))return false;
         if(audioRouteWork is { } existing)return await existing;
         var task=CheckAudioRouteCore();audioRouteWork=task;
         try{return await task;}finally{if(ReferenceEquals(audioRouteWork,task))audioRouteWork=null;}
@@ -315,7 +315,8 @@ public sealed class MainWindow:Window
         // and enumerating the selected device happens on a worker thread.
         var gain=library.ReplayGain;var volume=library.Volume;var bands=library.EqualizerBands.ToArray();var preamp=library.EqualizerPreamp;
         var eqEnabled=library.EqualizerEnabled;var output=library.OutputDevice;var crossfade=library.CrossfadeMs;var fadeIn=library.FadeInMs;var fadeOut=library.FadeOutMs;
-        var engine=await Task.Run(()=>CreatePlayback(testMode,gain,volume,bands,preamp,eqEnabled,output,crossfade,fadeIn,fadeOut));
+        var backend=library.AudioBackend;var driver=library.AsioDriver;var limiter=library.PcmLimiter;
+        var engine=await Task.Run(()=>CreatePlayback(testMode,gain,volume,bands,preamp,eqEnabled,output,crossfade,fadeIn,fadeOut,backend,driver,limiter));
         if(exiting){await Task.Run(engine.Dispose);throw new OperationCanceledException();}
         // Volume may have been changed while the native engine was starting.
         try{engine.SetVolume(library.Volume);engine.ApplyEqualizer(library.EqualizerBands,library.EqualizerPreamp,library.EqualizerEnabled);engine.SetSoundEnhancements(library.BassBoostDb,library.ProtectAudioPeaks);engine.SkipDigitalSilence=library.SkipDigitalSilence;audioEngine=engine;BindAudio(engine);}
@@ -414,7 +415,7 @@ public sealed class MainWindow:Window
         g.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star)});g.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});
         var brand=Horizontal();var logo=new Border{Width=22,Height=22,CornerRadius=new CornerRadius(6),Background=B("Accent"),Child=new LucideGlyph{Icon="music",Width=15,Height=15,Foreground=B("AccentInk"),HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center}};
         brand.Children.Add(logo);var text=Label(compact?"Sonora":"Sonora",compact?13:15,false,true);text.Margin=new Thickness(6,0,0,0);brand.Children.Add(text);
-        if(!compact){var version=Label("v0.5.4",11,true);version.Margin=new Thickness(7,1,0,0);brand.Children.Add(version);}
+        if(!compact){var version=Label("v0.5.5",11,true);version.Margin=new Thickness(7,1,0,0);brand.Children.Add(version);}
 
         Add(g,brand,0);
         var buttons=Horizontal();
@@ -827,7 +828,7 @@ public sealed class MainWindow:Window
         if(list?.ItemTemplate.LoadContent() is not Grid template)throw new InvalidOperationException("Catalog row template");
         if(search?.Height!=29||sources?.Height!=29||MaxWidth>812.5||MinWidth>MaxWidth)throw new InvalidOperationException("Compact search");
         var entries=NavigationContent().Children.OfType<Button>().ToArray();
-        if(entries.Length!=18||entries.Any(b=>b.Height!=30||b.Margin!=new Thickness(0,0,0,4)||b.HorizontalContentAlignment!=HorizontalAlignment.Left))throw new InvalidOperationException("Consistent navigation spacing");
+        if(entries.Length!=20||entries.Any(b=>b.Height!=30||b.Margin!=new Thickness(0,0,0,4)||b.HorizontalContentAlignment!=HorizontalAlignment.Left))throw new InvalidOperationException("Consistent navigation spacing");
         var area=new Rect(0,0,1920,1040);var rightPanel=SidePanelBounds(new Rect(100,50,520,660),area,330);var leftPanel=SidePanelBounds(new Rect(1300,50,520,660),area,330);
         if(rightPanel.Left!=0||leftPanel.Right!=1294||!area.Contains(rightPanel)||!area.Contains(leftPanel))throw new InvalidOperationException("Side settings bounds");
         if(Application.Current.TryFindResource(typeof(ToolTip)) is not Style tooltipStyle||tooltipStyle.Setters.Count<5)throw new InvalidOperationException("Theme tooltip style");
@@ -1289,6 +1290,7 @@ public sealed class MainWindow:Window
         catch(Exception e){if(!token.IsCancellationRequested&&!exiting)failure=e;}
         finally{if(acquired){opening=false;playbackGate.Release();}if(playCancel==cts)pendingTrack=null;UpdatePlayer();}
         if(exiting||token.IsCancellationRequested||playCancel!=cts)return;
+        if(failure is ProfessionalAudioException){StopUnavailableQueue(SafeError(failure));return;}
         if(failure!=null){if(audioEngine==null){SetStatus("Не удалось запустить аудиодвижок: "+SafeError(failure));return;}HandleFailure(failure,false);return;}
         if(audio.Player.State==LibVLCSharp.Shared.VLCState.Playing)PlaybackStarted(cts);
         if(audio.Player.State==LibVLCSharp.Shared.VLCState.Error){HandleFailure(null,true);return;}
@@ -1324,14 +1326,15 @@ public sealed class MainWindow:Window
         if(exiting){transitionTimer.Stop();return;}
         if(opening||seekWorker||seekDisplayPosition.HasValue||failureHandled||stoppedForUnavailable||reconnect!=null)return;
         if(!playerSnapshot.Playing){if(playerSnapshot.State is LibVLCSharp.Shared.VLCState.Stopped or LibVLCSharp.Shared.VLCState.Paused)transitionTimer.Stop();return;}
-        var duration=audio.CrossfadeMilliseconds;
+        if(audio.OutputFailure is string outputError){StopUnavailableQueue(outputError);return;}
+        var duration=audio.ProfessionalOutput?0:audio.CrossfadeMilliseconds;
         if(current==null||current.Source==Radio.Source||queue.Count==0)return;
         PrefetchQueue();
         var length=playerSnapshot.Length;var position=playerSnapshot.Time;
         var silenceEnd=library.SkipDigitalSilence?audio.SilenceEndMs:0;
         if(duration<=0&&silenceEnd>0&&length>silenceEnd&&position>=silenceEnd&&!audio.Overlapping){transitionTimer.Stop();Next(1,true);return;}
         if(duration<=0){
-            if(library.SeamlessLocal&&!shuffle&&length>=5000&&position>=1000&&length-position is >0 and <=6000){
+            if(!audio.ProfessionalOutput&&library.SeamlessLocal&&!shuffle&&length>=5000&&position>=1000&&length-position is >0 and <=6000){
                 var candidate=repeat&&removedCurrentQueueIndex==null?current:QueueNext(current.Id,1);
                 if(candidate!=null){var local=QueueNavigation.PreferOffline(candidate,library.Downloads);if(local.Local&&preloadAttempt!=local.Id)_=PrepareNextLocal(local);}
             }
@@ -2179,6 +2182,12 @@ public sealed class MainWindow:Window
 
         s.Children.Add(Btn("Сетевая папка NAS / WebDAV",OpenNetworkFolder));
         s.Children.Add(Btn("Подключить WebDAV по HTTPS",OpenWebDav));
+        s.Children.Add(Label("Аудиодвижок вывода",15,false,true));
+        var backends=new[]{"native","shared","exclusive","asio"};
+        var backendChoice=new ComboBox{ItemsSource=new[]{"Обычный LibVLC","WASAPI Shared + PCM DSP (эксп.)","WASAPI Exclusive (эксп.)","ASIO (эксп.)"},SelectedIndex=Math.Max(0,Array.IndexOf(backends,library.AudioBackend))};s.Children.Add(backendChoice);
+        var asioDrivers=ProfessionalAudio.AsioDrivers();var asioChoice=new ComboBox{ItemsSource=asioDrivers,SelectedIndex=Math.Max(0,Array.IndexOf(asioDrivers,library.AsioDriver)),IsEnabled=asioDrivers.Length>0};s.Children.Add(asioChoice);
+        var pcmLimit=new CheckBox{Content="PCM-лимитер (4x, lookahead)",Foreground=B("Fg"),IsChecked=library.PcmLimiter};s.Children.Add(pcmLimit);
+        var backendNote=Label("Экспериментальный вывод: стерео PCM 48 кГц / 16 бит, без Crossfade и автоматического переключения устройств. ASIO требует установленного драйвера. Применяется после перезапуска.",11,true);backendNote.TextWrapping=TextWrapping.Wrap;s.Children.Add(backendNote);
         s.Children.Add(Label("Устройство вывода",15,false,true));
         var devices=new List<(string Id,string Name)>{("","По умолчанию Windows")};devices.AddRange(audio.Devices());
         var output=new ComboBox{ItemsSource=devices.Select(x=>x.Name).ToList(),SelectedIndex=Math.Max(0,devices.FindIndex(x=>x.Id==library.OutputDevice)),Margin=new Thickness(0,6,0,12)};s.Children.Add(output);
@@ -2189,7 +2198,7 @@ public sealed class MainWindow:Window
         var gain=new ComboBox{ItemsSource=new[]{"Между песнями (ReplayGain)","По альбому","Выключено","Автоматическое ограничение громкости (DSP)","Измерение громкости LUFS (локальные файлы)"},SelectedIndex=library.ReplayGain=="album"?1:library.ReplayGain=="none"?2:library.ReplayGain=="auto"?3:library.ReplayGain=="lufs"?4:0,Margin=new Thickness(0,6,0,12)};s.Children.Add(gain);
         var gainHint=Label("Постоянная поправка по метаданным записи. Тихие и громкие фрагменты внутри песни сохраняются. Без метаданных исходная громкость не изменяется. Режим вступает в силу после перезапуска.",11,true);gainHint.TextWrapping=TextWrapping.Wrap;s.Children.Add(gainHint);
         var autoHint=Label("DSP ограничивает слишком громкие участки без метаданных. Может менять динамику записи; применяется после перезапуска.",11,true);autoHint.TextWrapping=TextWrapping.Wrap;s.Children.Add(autoHint);
-        var lufsHint=Label("LUFS: постоянная поправка к -16 LUFS для декодируемых моно/стерео файлов; максимум +12 дБ, запас по пику. При недоступном анализе используется исходный уровень. Онлайн-потоки не анализируются.",11,true);lufsHint.TextWrapping=TextWrapping.Wrap;s.Children.Add(lufsHint);
+        var lufsHint=Label("LUFS: постоянная поправка к -16 LUFS для декодируемых моно/стерео файлов; максимум +12 дБ, запас по пику. При недоступном анализе используется исходный уровень. Для онлайн-песен в экспериментальном PCM-выводе — плавная коррекция по четырёхсекундным блокам, не измерение всей песни.",11,true);lufsHint.TextWrapping=TextWrapping.Wrap;s.Children.Add(lufsHint);
         s.Children.Add(Label("Усиление басов",15,false,true));
         var bassValues=new[]{0,3,6,9};var bass=new ComboBox{ItemsSource=new[]{"Выключено","+3 дБ","+6 дБ","+9 дБ"},SelectedIndex=Math.Max(0,Array.IndexOf(bassValues,library.BassBoostDb))};s.Children.Add(bass);
         var protect=new CheckBox{Content="Запас по уровню при усилении (защита от клиппинга)",Foreground=B("Fg"),IsChecked=library.ProtectAudioPeaks};s.Children.Add(protect);
@@ -2220,13 +2229,17 @@ public sealed class MainWindow:Window
             var nextDevice=devices[Math.Max(0,output.SelectedIndex)].Id;
             var nextGain=new[]{"track","album","none","auto","lufs"}[Math.Max(0,gain.SelectedIndex)];
             library.BassBoostDb=bassValues[Math.Max(0,bass.SelectedIndex)];library.ProtectAudioPeaks=protect.IsChecked==true;audio.SetSoundEnhancements(library.BassBoostDb,library.ProtectAudioPeaks);
-            var restart=library.ReplayGain!=nextGain;
+            var nextBackend=backends[Math.Max(0,backendChoice.SelectedIndex)];
+            if(nextBackend=="asio"&&asioChoice.SelectedItem is not string){SetStatus("Сначала установите ASIO-драйвер");return;}
+            var nextDriver=asioChoice.SelectedItem as string??"";var nextLimiter=pcmLimit.IsChecked==true;
+            var restart=library.ReplayGain!=nextGain||library.AudioBackend!=nextBackend||library.AsioDriver!=nextDriver||library.PcmLimiter!=nextLimiter||audio.ProfessionalOutput&&library.OutputDevice!=nextDevice;
+            library.AudioBackend=nextBackend;library.AsioDriver=nextDriver;library.PcmLimiter=nextLimiter;
             var routeChanged=library.OutputDevice!=nextDevice||library.AutoHeadphones!=(autoHeadphones.IsChecked==true)||library.ResumeAfterDeviceLoss!=(resumeDevice.IsChecked==true);
             library.OutputDevice=nextDevice;library.ReplayGain=nextGain;library.SystemTheme=theme.SelectedIndex==0;library.Light=theme.SelectedIndex==1;
             library.StartMode=mode.SelectedIndex==1?"tray":"window";library.ResumeOnStartup=resume.IsChecked==true;library.CompactRows=compact.IsChecked==true;library.SeamlessLocal=seamlessLocal.IsChecked==true;library.SkipDigitalSilence=skipSilence.IsChecked==true;audio.SkipDigitalSilence=library.SkipDigitalSilence;library.UiScale=scales[Math.Max(0,scaleChoice.SelectedIndex)];library.ParallelDownloads=Math.Max(0,parallel.SelectedIndex)+1;library.CrossfadeMs=fades[Math.Max(0,fade.SelectedIndex)];audio.CrossfadeMilliseconds=library.CrossfadeMs;library.FadeInMs=starts[Math.Max(0,startFade.SelectedIndex)];library.FadeOutMs=starts[Math.Max(0,endFade.SelectedIndex)];audio.FadeInMilliseconds=library.FadeInMs;audio.FadeOutMilliseconds=library.FadeOutMs;library.MainSpectrum=mainVisual.IsChecked==true;library.MiniSpectrum=miniVisual.IsChecked==true;PumpDownloads();
             library.AutoHeadphones=autoHeadphones.IsChecked==true;library.ResumeAfterDeviceLoss=resumeDevice.IsChecked==true;
             if(routeChanged){audioRouteRevision++;knownRenderEndpoints=null;effectiveAudioEndpoint=null;routeNeedsApply=true;
-                if(nextDevice.Length>0)audio.SetDevice(nextDevice);
+                if(nextDevice.Length>0&&!audio.ProfessionalOutput)audio.SetDevice(nextDevice);
                 _=CheckAudioRoute();
             }
             try{SetStartup(startup.IsChecked==true);}catch(Exception e){SetStatus("Не удалось изменить автозапуск: "+SafeError(e));}

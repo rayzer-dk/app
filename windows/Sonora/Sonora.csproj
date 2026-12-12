@@ -7,7 +7,7 @@
     <UseWindowsForms>true</UseWindowsForms>
     <ImplicitUsings>disable</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <Version>0.5.4</Version>
+    <Version>0.5.5</Version>
     <AssemblyName>Sonora</AssemblyName>
     <RootNamespace>Sonora</RootNamespace>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
@@ -24,6 +24,7 @@
     <PackageReference Include="VideoLAN.LibVLC.Windows" Version="3.0.24" />
     <PackageReference Include="TagLibSharp" Version="2.3.0" />
     <PackageReference Include="NAudio" Version="3.3.0" />
+    <PackageReference Include="NAudio.Asio" Version="3.3.0" />
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4314.35" />
     <PackageReference Include="HtmlAgilityPack" Version="1.13.1" />
   </ItemGroup>

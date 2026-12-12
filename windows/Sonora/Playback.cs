@@ -18,6 +18,10 @@ public sealed class Playback : IDisposable
     private volatile Slot selected;
     private int volume=75;
     private readonly bool measuredLoudness;
+    private readonly string backend,asioDriver;
+    private readonly bool pcmLimiter;
+    internal bool ProfessionalOutput=>backend!="native";
+    internal string? OutputFailure=>selected.Sink?.Failure;
     private float[] bands=new float[10];
     private float preamp;
     private bool equalizerEnabled=true;
@@ -42,6 +46,7 @@ public sealed class Playback : IDisposable
     private sealed class Slot : IDisposable
     {
         internal readonly MediaPlayer Player;
+        internal readonly ProfessionalAudio? Sink;
         internal Media? Media;
         internal StreamMediaInput? StreamInput;
         internal RangeMediaStream? Input;
@@ -51,15 +56,15 @@ public sealed class Playback : IDisposable
         internal SilenceBounds Silence;
         internal double CorrectionDb,SamplePeak;
         internal int LastRequestedVolume=-1;
-        internal Slot(LibVLC vlc){Player=new MediaPlayer(vlc);}
+        internal Slot(LibVLC vlc,string backend,string driver,bool limiter){Player=new MediaPlayer(vlc);if(backend!="native")Sink=new ProfessionalAudio(Player,backend,driver,limiter); }
         internal void Stop()
         {
-            Active?.Cancel();Response?.Dispose();
-            if(Media!=null)Player.Stop();
+            Active?.Cancel();Response?.Dispose();Sink?.Abort();
+            if(Media!=null)Player.Stop();Sink?.Close();
             Media?.Dispose();Media=null;StreamInput?.Dispose();StreamInput=null;Input?.Dispose();Input=null;
             Response=null;Active?.Dispose();Active=null;LastRequestedVolume=-1;Silence=default;CorrectionDb=0;SamplePeak=0;
         }
-        public void Dispose(){Stop();Player.Dispose();}
+        public void Dispose(){Stop();Player.Dispose();Sink?.Dispose();}
     }
     internal static string[] LoudnessOptions(string replayGain)
     {
@@ -71,9 +76,9 @@ public sealed class Playback : IDisposable
         return new[]{"--ignore-config",automatic?"--audio-filter=normvol":"--audio-filter=","--audio-replay-gain-mode="+mode,
             "--audio-replay-gain-preamp=0","--audio-replay-gain-default=0","--audio-replay-gain-peak-protection"};
     }
-    public Playback(bool test=false,string replayGain="track")
+    public Playback(bool test=false,string replayGain="track",string outputBackend="native",string driver="",bool limiter=true)
     {
-        measuredLoudness=replayGain=="lufs";
+        measuredLoudness=replayGain=="lufs";backend=!test&&outputBackend is "shared" or "exclusive" or "asio"?outputBackend:"native";asioDriver=driver;pcmLimiter=limiter;
         var options=new List<string>{"--no-video","--network-caching=2500"};
         options.AddRange(LoudnessOptions(replayGain));
         // Decode to PCM for ordinary desktop playback; do not negotiate encoded passthrough.
@@ -81,7 +86,7 @@ public sealed class Playback : IDisposable
         if(test)options.Add("--aout=dummy");
         vlc=new LibVLC(options.ToArray());
         if(test)vlc.Log+=(_,e)=>NativeDiagnostic?.Invoke(e.Module??"vlc",e.Message??"");
-        first=new Slot(vlc);selected=first;Bind(first);
+        first=new Slot(vlc,backend,asioDriver,pcmLimiter);selected=first;Bind(first);
     }
     private void Bind(Slot slot)
     {
@@ -96,12 +101,12 @@ public sealed class Playback : IDisposable
     {
         lock(mixLock)
         {
-            if(second==null){second=new Slot(vlc);Bind(second);ApplyEq(second);if(device.Length>0)second.Player.SetOutputDevice(device);}
+            if(second==null){second=new Slot(vlc,backend,asioDriver,pcmLimiter);Bind(second);ApplyEq(second);if(device.Length>0)second.Player.SetOutputDevice(device);}
             return old==first?second:first;
         }
     }
     internal static int OutputVolume(int master,double envelope)=>(int)Math.Round(Math.Clamp(master,0,100)*Math.Clamp(envelope,0,1));
-    private void ApplyGain(Slot slot,bool force=false){var target=OutputVolume(volume,slot.Gain);if(force||slot.LastRequestedVolume!=target){slot.Player.Volume=target;slot.LastRequestedVolume=target;}}
+    private void ApplyGain(Slot slot,bool force=false){var target=OutputVolume(volume,slot.Gain);if(force||slot.LastRequestedVolume!=target){if(slot.Sink!=null)slot.Sink.SetGain(target);else slot.Player.Volume=target;slot.LastRequestedVolume=target;}}
     internal double CurrentEnvelope{get{lock(mixLock)return selected.Gain;}}
     internal int CurrentRequestedVolume{get{lock(mixLock)return selected.LastRequestedVolume;}}
     public void SetVolume(int value)
@@ -113,7 +118,7 @@ public sealed class Playback : IDisposable
         lock(mixLock){incoming.Gain=gain;ApplyGain(incoming);if(outgoing!=null){outgoing.Gain=oldGain;ApplyGain(outgoing);}}
     }
     public (string Id,string Name)[] Devices()=>Player.AudioOutputDeviceEnum.Where(d=>!string.IsNullOrEmpty(d.DeviceIdentifier)).Select(d=>(d.DeviceIdentifier,d.Description??d.DeviceIdentifier)).ToArray();
-    public void SetDevice(string id){lock(mixLock){device=id;first.Player.SetOutputDevice(id);if(second!=null)second.Player.SetOutputDevice(id);}}
+    public void SetDevice(string id){lock(mixLock){device=id;if(!ProfessionalOutput){first.Player.SetOutputDevice(id);if(second!=null)second.Player.SetOutputDevice(id);}}}
     internal static (float[] Bands,float Preamp) EffectiveEq(float[] values,float level,bool enabled,int bass,bool protect)
     {
         var result=Enumerable.Range(0,10).Select(i=>enabled&&i<values.Length&&float.IsFinite(values[i])?Math.Clamp(values[i],-20,20):0f).ToArray();
@@ -156,7 +161,7 @@ public sealed class Playback : IDisposable
     {
         var demux=track.Local?LocalDemux(track.LocalFile):null;
         try{await OpenCore(slot,track,providers,ct,demux).ConfigureAwait(false);}
-        catch(Exception e)when(demux!=null&&!ct.IsCancellationRequested&&(e is IOException or TimeoutException)){
+        catch(Exception e)when(demux!=null&&!ct.IsCancellationRequested&&e is not ProfessionalAudioException&&(e is IOException or TimeoutException)){
             // Some files carry an unexpected container despite their suffix.
             // Allow one ordinary native detection attempt, local files only.
             Debug.WriteLine("Explicit local demux failed: "+demux+" · "+e.Message);
@@ -192,12 +197,14 @@ public sealed class Playback : IDisposable
         }
         ct.ThrowIfCancellationRequested();
         lock(mixLock)ApplyEq(slot);
+        if(slot.Sink!=null){slot.Sink.Open(device,measuredLoudness&&!track.Local&&track.Source!=Radio.Source);lock(mixLock)ApplyGain(slot,force:true);}
         if(!slot.Player.Play(slot.Media))throw new IOException("Не удалось запустить аудиодвижок");
         var verifyProgress=track.Local&&Path.GetExtension(track.LocalFile).Equals(".ape",StringComparison.OrdinalIgnoreCase);
         var wait=Stopwatch.StartNew();
         while(wait.ElapsedMilliseconds<18000)
         {
             ct.ThrowIfCancellationRequested();
+            if(slot.Sink?.Failure is string sinkError)throw new ProfessionalAudioException(sinkError);
             var state=slot.Player.State;
             if(state==VLCState.Playing&&slot.Player.Time>=(verifyProgress?100:0)){
                 lock(mixLock)ApplyGain(slot,force:true);return;
@@ -272,7 +279,7 @@ public sealed class Playback : IDisposable
     // Two independent VLC clocks do not guarantee sample-accurate gaplessness.
     internal async Task<bool> PrepareLocal(Track track,Providers providers,CancellationToken ct)
     {
-        if(!track.Local||!selected.Player.IsPlaying||!File.Exists(track.LocalFile))return false;
+        if(ProfessionalOutput||!track.Local||!selected.Player.IsPlaying||!File.Exists(track.LocalFile))return false;
         if(prepared!=null&&preparedTrack?.Id==track.Id&&preparedTrack.LocalFile==track.LocalFile&&prepared.Player.State==VLCState.Paused)return true;
         ClearPrepared();
         var slot=Other(selected);slot.Stop();Gains(slot,0);
@@ -297,9 +304,9 @@ public sealed class Playback : IDisposable
     public async Task Start(Track track,Providers providers,CancellationToken ct,bool seamless=false,bool automatic=false,bool recovering=false)
     {
         var old=selected;
-        var duration=Math.Clamp(CrossfadeMilliseconds,0,5000);
+        var duration=ProfessionalOutput?0:Math.Clamp(CrossfadeMilliseconds,0,5000);
         var overlap=!recovering&&duration>0&&CanCrossfade(selectedTrack,track)&&old.Player.IsPlaying&&old.Media!=null;
-        var gapless=seamless&&duration==0&&!old.Player.IsPlaying&&old.Media!=null;
+        var gapless=!ProfessionalOutput&&seamless&&duration==0&&!old.Player.IsPlaying&&old.Media!=null;
         var primed=gapless&&track.Local&&prepared!=null&&preparedTrack?.Id==track.Id&&preparedTrack.LocalFile==track.LocalFile&&prepared.Player.State==VLCState.Paused;
         var next=primed?prepared!:(overlap||gapless?Other(old):old);
         if(primed){prepared=null;preparedTrack=null;}else ClearPrepared();
