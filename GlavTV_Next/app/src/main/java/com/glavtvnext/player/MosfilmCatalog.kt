@@ -1,6 +1,7 @@
 package com.glavtvnext.player
 import java.net.URI
 import org.jsoup.Jsoup
+import org.json.JSONObject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -31,7 +32,7 @@ fun parseMosfilmCatalog(html:String,base:String=MOSFILM_URL):List<Video>{
         val title=heading.ifBlank{if(year!=null)text.substring(0,year.range.first).trim() else text}.ifBlank{a.attr("title")}.ifBlank{a.selectFirst("img[alt]")?.attr("alt").orEmpty()}.take(180)
         if(title.length<2)continue
         val details=year?.let{text.substring(it.range.first).take(200)}.orEmpty()
-        val genre=year?.let { text.substring(it.range.last+1).trim().take(100) }.orEmpty().ifBlank { "Фильмотека" }
+        val genre=a.select(".card-shiny__bottom span").getOrNull(1)?.text()?.trim()?.take(100).orEmpty().ifBlank { year?.let { text.substring(it.range.last+1).trim().take(100) }.orEmpty() }.ifBlank { "Фильмотека" }
         val image=a.select("img,[data-src],[data-original],[style]").firstNotNullOfOrNull{el->
             listOf("data-src","data-original","src").firstNotNullOfOrNull{attr->officialMosfilmUrl(el.attr(attr),base)}
                 ?:Regex("""url\(\s*['"]?([^'")]+)""",RegexOption.IGNORE_CASE).find(el.attr("style"))?.groupValues?.get(1)?.let{officialMosfilmUrl(it,base)}
@@ -60,7 +61,27 @@ fun mosfilmDirectMedia(html:String,base:String):Pair<String,String>?{
 }
 private fun readMosfilm(url: String): String = CatalogTransport.get(url) { officialMosfilmUrl(it.toString()) != null }
 
-suspend fun loadMosfilm():List<Video> = withContext(Dispatchers.IO){parseMosfilmCatalog(readMosfilm(MOSFILM_URL))}
+internal fun mosfilmPageUrl(page: Int): String {
+    require(page in 2..1000)
+    return MOSFILM_URL + "?component_code=catalog-filters&sort=news&page=" + page
+}
+
+internal fun parseMosfilmPage(body: String): List<Video> {
+    require(body.length <= CatalogTransport.MAX_BYTES)
+    val clean = body.trim().removePrefix("\uFEFF").trim()
+    if (!clean.startsWith("{")) return parseMosfilmCatalog(clean)
+    val payload = JSONObject(clean)
+    val html = payload.getString("content")
+    if (html.isBlank()) return emptyList()
+    return parseMosfilmCatalog(html)
+}
+
+suspend fun loadMosfilm(page: Int = 1): List<Video> = withContext(Dispatchers.IO) {
+    if (page == 1) parseMosfilmCatalog(readMosfilm(MOSFILM_URL))
+    else parseMosfilmPage(CatalogTransport.getAjax(mosfilmPageUrl(page)) {
+        httpsUrl(it.toString()) && it.port == -1 && it.host in setOf("www.mosfilm.ru", "mosfilm.ru")
+    })
+}
 suspend fun resolveMosfilm(video:Video):Video? = withContext(Dispatchers.IO){
     require(video.mime==MOSFILM_PAGE && mosfilmFilmUrl(video.url))
     mosfilmDirectMedia(readMosfilm(video.url),video.url)?.let{video.copy(url=it.first,mime=it.second)}

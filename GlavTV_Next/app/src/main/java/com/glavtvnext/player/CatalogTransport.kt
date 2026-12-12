@@ -38,7 +38,11 @@ internal object CatalogTransport {
 
     fun get(url: String, hostAllowed: (URI) -> Boolean): String = getEncoded(url, Charsets.UTF_8, hostAllowed)
 
-    fun getEncoded(url: String, fallbackCharset: Charset, hostAllowed: (URI) -> Boolean): String {
+    fun getEncoded(url: String, fallbackCharset: Charset, hostAllowed: (URI) -> Boolean): String = request(url, fallbackCharset, false, hostAllowed)
+
+    fun getAjax(url: String, hostAllowed: (URI) -> Boolean): String = request(url, Charsets.UTF_8, true, hostAllowed)
+
+    private fun request(url: String, fallbackCharset: Charset, ajax: Boolean, hostAllowed: (URI) -> Boolean): String {
         var current = URI(url)
         require(allowed(current, hostAllowed)) { "Недопустимый адрес" }
         val visited = hashSetOf<URI>()
@@ -49,6 +53,7 @@ internal object CatalogTransport {
                 connection.instanceFollowRedirects = false
                 connection.connectTimeout = 10000
                 connection.readTimeout = 15000
+                if (ajax) { connection.setRequestProperty("X-Requested-With", "XMLHttpRequest"); connection.setRequestProperty("Accept", "application/json, text/html") }
                 val status = connection.responseCode
                 if (status in redirects) {
                     current = redirect(current, connection.getHeaderField("Location"), hostAllowed)

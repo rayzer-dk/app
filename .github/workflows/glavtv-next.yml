@@ -61,7 +61,7 @@ jobs:
             GlavTV_Next/app/src/main/assets/catalog-snapshots/report.json
       - uses: actions/upload-artifact@v4
         with:
-          name: GlavTV-Next-0.4.9-debug
+          name: GlavTV-Next-0.5.0-debug
           path: GlavTV_Next/app/build/outputs/apk/debug/*.apk
   playback:
     needs: build
@@ -115,7 +115,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: GlavTV-Next-playback-results-0.4.9
+          name: GlavTV-Next-playback-results-0.5.0
           path: |
             GlavTV_Next/app/build/reports/androidTests/
             GlavTV_Next/app/build/outputs/androidTest-results/
@@ -179,7 +179,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: GlavTV-Next-TV-results-0.4.9
+          name: GlavTV-Next-TV-results-0.5.0
           path: |
             GlavTV_Next/app/build/reports/androidTests/
             GlavTV_Next/app/build/outputs/androidTest-results/
@@ -370,4 +370,29 @@ jobs:
           results=json.loads(data)["results"]
           assert any(isinstance(row,dict) and row.get("title") and row.get("id") for row in results), "RuTube returned no expected video records; rows="+str(len(results))
           print("RUTUBE_SEARCH_SCHEMA_OK")
+          PY
+
+  mosfilm-pages:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify publisher AJAX catalogue pages
+        run: |
+          python3 - <<'PY'
+          import json, urllib.request, urllib.parse, re
+          root="https://www.mosfilm.ru/cinema/films/"
+          seen=[]
+          for page in (2,3):
+              req=urllib.request.Request(root+"?component_code=catalog-filters&sort=news&page="+str(page),headers={"X-Requested-With":"XMLHttpRequest","Accept":"application/json, text/html"})
+              with urllib.request.urlopen(req,timeout=25) as response:
+                  assert urllib.parse.urlsplit(response.geturl()).hostname in ("www.mosfilm.ru","mosfilm.ru")
+                  data=response.read(8*1024*1024+1)
+              assert len(data)<=8*1024*1024
+              text=data.decode("utf-8-sig").strip()
+              html=json.loads(text)["content"] if text.startswith("{") else text
+              links=set(re.findall(r'/cinema/films/[^"\s/?#]+/',html))
+              assert links,"No film links"
+              seen.append(links)
+          assert seen[1]-seen[0],"No new films on next page"
+          print("MOSFILM_PAGES_OK")
           PY
