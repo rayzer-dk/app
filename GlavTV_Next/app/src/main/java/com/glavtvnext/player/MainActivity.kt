@@ -116,6 +116,7 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
     var sourceQuery by remember { mutableStateOf("") }
     var showSearch by remember { mutableStateOf(false) }
     var catalogFilter by remember { mutableStateOf("Доступные") }
+    var mediaFilter by remember { mutableStateOf<MediaKind?>(null) }
     var playing by remember { mutableStateOf<Video?>(null) }
     var busy by remember { mutableStateOf(false) }
     var refreshing by remember { mutableStateOf(false) }
@@ -138,14 +139,16 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
     val activeGroup = groups.firstOrNull { it.id==openedCatalog }
     val scopedVideos = remember(displayVideos,openedCatalog) { searchCatalog(displayVideos,openedCatalog,"") }
     val categories = remember(scopedVideos) { listOf("Все") + scopedVideos.map { it.category }.distinct().sorted() }
-    fun openCatalog(id:String?) { openedCatalog=id;query="";sourceQuery="";category="Все";showSearch=false;pagingError="" }
-    val shown = remember(displayVideos, query, page, favorites, history, category, openedCatalog, favoriteGroup) {
+    fun openCatalog(id:String?) { mediaFilter=null;openedCatalog=id;query="";sourceQuery="";category="Все";showSearch=false;pagingError="" }
+    val unfilteredShown = remember(displayVideos, query, page, favorites, history, category, openedCatalog, favoriteGroup) {
         when(page) {
             "Избранное" -> searchCatalog(displayVideos.filter{it.id in favorites},favoriteGroup,query)
             "История" -> searchCatalog(displayVideos.filter{it.id in history},null,query)
             else -> searchCatalog(displayVideos,openedCatalog,query,category)
         }
     }
+    val shown=remember(unfilteredShown,mediaFilter){unfilteredShown.filter{mediaFilter==null || it.mediaKind()==mediaFilter}}
+    LaunchedEffect(page,openedCatalog){mediaFilter=null}
     LaunchedEffect(categories) { if (category !in categories) category = "Все" }
     LaunchedEffect(showRestricted) { if(!showRestricted && catalogFilter=="18+") catalogFilter="Доступные" }
     LaunchedEffect(groups,openedCatalog) { if(openedCatalog!=null && groups.none{it.id==openedCatalog}) openCatalog(null) }
@@ -332,7 +335,8 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
             val current = playing
             if (current != null) {
                 BackHandler { playing = null }
-                Playback(current, quality, store, { quality = it; store.set("quality", it) }, { playing = null }, playerChanged)
+                if(current.mediaKind()==MediaKind.IMAGE)PhotoViewer(current){playing=null}
+                else Playback(current, quality, store, { quality = it; store.set("quality", it) }, { playing = null }, playerChanged)
             } else if(playlistsOpen){
                 PersonalPlaylistScreen(store, displayVideos, {playlistsOpen=false}, {play(it)})
             } else if(globalSearchOpen){
@@ -468,7 +472,7 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
                                     Text("Оформление",style=MaterialTheme.typography.titleLarge)
                                     Options(listOf("Системная","Тёмная","Светлая"),theme){theme=it;store.set("theme",it)}
                                     OutlinedButton(onClick={history=emptySet();store.ids("history",history)}){Text("Очистить историю")}
-                                    Text("Версия 0.5.7 • Media3 / Compose")
+                                    Text("Версия 0.5.8 • Media3 / Compose")
                                 }
                                 else -> {
                                     if(page=="Каталог" && activeGroup==null){
@@ -511,6 +515,11 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
                                             }
                                         }
                                         if(page=="Каталог" && categories.size>1) Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)){ categories.forEach{c-> FilterChip(selected=c==category,onClick={category=c},label={Text(c)})} }
+                                        val kinds=remember(unfilteredShown){unfilteredShown.map{it.mediaKind()}.distinct()}
+                                        if(kinds.size>1 || mediaFilter!=null)Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                                            FilterChip(selected=mediaFilter==null,onClick={mediaFilter=null},label={Text("Все медиа")})
+                                            MediaKind.entries.filter{it in kinds || it==mediaFilter}.forEach{k->FilterChip(selected=mediaFilter==k,onClick={mediaFilter=k},label={Text(k.label)})}
+                                        }
                                         if(shown.isEmpty()) Column(Modifier.fillMaxWidth().padding(top=24.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(12.dp)){
                                             Text(when{query.isNotBlank()->"Ничего не найдено";(busy||refreshing&&activeGroup?.connected==true)->"Загрузка каталога";activeGroup?.connected==false->"Каталог пока не подключён";else->"Нет доступных видео"},style=MaterialTheme.typography.titleLarge)
                                             if(page=="Каталог" && activeGroup!=null && !busy){
@@ -521,9 +530,9 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
                                             }
                                         }else{
                                             val group=openedCatalog
-                                            var visibleLimit by remember(page,group,query,category,favoriteGroup){mutableIntStateOf(30)}
-                                            val gridState=key(page,group,query,category,favoriteGroup){rememberLazyGridState()}
-                                            val canFetch=page=="Каталог" && group!=null && query.isBlank() && category=="Все" &&
+                                            var visibleLimit by remember(page,group,query,category,favoriteGroup,mediaFilter){mutableIntStateOf(30)}
+                                            val gridState=key(page,group,query,category,favoriteGroup,mediaFilter){rememberLazyGridState()}
+                                            val canFetch=page=="Каталог" && group!=null && query.isBlank() && category=="Все" && mediaFilter==null &&
                                                 feeds.any{catalogKey(it)==group && supportsCataloguePaging(it) && exhaustedPages[it.id]!=true && (!it.isRestricted()||showRestricted)}
                                             val visible=shown.take(visibleLimit)
                                             val nearEnd=remember(gridState,visible.size){
@@ -619,11 +628,12 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
     val image=if(alternate)fallback else imageUrl
     Card(onClick=play, colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surfaceVariant), modifier=Modifier.onFocusChanged{focused=it.isFocused}.border(if(focused)2.dp else 0.dp,if(focused)MaterialTheme.colorScheme.primary else Color.Transparent,RoundedCornerShape(12.dp)), shape=RoundedCornerShape(12.dp)) {
         Box(Modifier.fillMaxWidth().aspectRatio(16f/9f),contentAlignment=Alignment.Center){
-            Icon(painterResource(R.drawable.n_catalog),contentDescription=null,modifier=Modifier.size(30.dp),tint=MaterialTheme.colorScheme.onSurfaceVariant)
+            Icon(painterResource(if(v.mediaKind()==MediaKind.AUDIO)R.drawable.p_audio else R.drawable.n_catalog),contentDescription=null,modifier=Modifier.size(30.dp),tint=MaterialTheme.colorScheme.onSurfaceVariant)
             if(image.isNotBlank()) AsyncImage(model=image,contentDescription=v.title,modifier=Modifier.fillMaxSize(),contentScale=ContentScale.Crop,onError={if(!alternate && fallback.isNotBlank() && fallback!=image)alternate=true})
             Surface(Modifier.align(Alignment.TopEnd).padding(5.dp),shape=RoundedCornerShape(20.dp),color=Color.Black.copy(alpha=.65f)){
                 IconButton(onClick=toggle,modifier=Modifier.size(40.dp)){Icon(painterResource(R.drawable.n_favorite),contentDescription=if(favorite)"Удалить из избранного" else "Добавить в избранное",tint=if(favorite)Color(0xFFFF9A40) else Color.White,modifier=Modifier.size(21.dp))}
             }
+            if(v.mediaKind() in setOf(MediaKind.AUDIO,MediaKind.IMAGE))Surface(Modifier.align(Alignment.BottomStart).padding(5.dp),shape=RoundedCornerShape(5.dp),color=Color.Black.copy(alpha=.65f)){Text(v.mediaKind().label,Modifier.padding(horizontal=5.dp,vertical=2.dp),color=Color.White,style=MaterialTheme.typography.labelSmall)}
             if(v.mime in setOf(YOUTUBE_PAGE,MOSFILM_PAGE,PEREDELKA_PAGE)) Surface(Modifier.align(Alignment.BottomStart).padding(5.dp),shape=RoundedCornerShape(5.dp),color=Color.Black.copy(alpha=.65f)){
                 Icon(painterResource(R.drawable.p_play),contentDescription=if(v.mime==YOUTUBE_PAGE)"Просмотр в YouTube" else "Официальная страница фильма",tint=Color.White,modifier=Modifier.padding(4.dp).size(16.dp))
             }
@@ -667,6 +677,6 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
 }
 @Composable private fun AddFeed(source:SourceDescriptor?,onDismiss:()->Unit,onAdd:(Feed)->Unit) {
     var name by remember(source){mutableStateOf(source?.title.orEmpty())};var url by remember{mutableStateOf("")};var type by remember{mutableStateOf("M3U")};var restricted by remember{mutableStateOf(false)};var logo by remember{mutableStateOf("")}
-    AlertDialog(onDismissRequest=onDismiss,title={Text("Новый источник")},text={Column(verticalArrangement=Arrangement.spacedBy(8.dp)){Options(listOf("M3U","JSON","GlavTV XML","Видео"),type){type=it};OutlinedTextField(name,{name=it},label={Text("Название")},singleLine=true);OutlinedTextField(url,{url=it},label={Text(if(type=="Видео")"HTTPS / RTSP-адрес" else "HTTPS-адрес")},singleLine=true,isError=url.isNotEmpty()&&!(if(type=="Видео")playableUrl(url.trim()) else httpsUrl(url.trim())));OutlinedTextField(logo,{logo=it},label={Text("Логотип (HTTPS, необязательно)")},singleLine=true,isError=logo.isNotBlank()&&!httpsUrl(logo.trim()));Row(verticalAlignment=Alignment.CenterVertically){Checkbox(checked=restricted,onCheckedChange={restricted=it});Text("Пометить источник как 18+")}}},confirmButton={Button(onClick={onAdd(Feed(name.trim(),url.trim(),type,source?.id.orEmpty(),restricted,logo.trim()))},enabled=name.isNotBlank()&&(logo.isBlank()||httpsUrl(logo.trim()))&&(if(type=="Видео")playableUrl(url.trim()) else httpsUrl(url.trim()))){Text("Добавить")}},dismissButton={TextButton(onClick=onDismiss){Text("Отмена")}})
+    AlertDialog(onDismissRequest=onDismiss,title={Text("Новый источник")},text={Column(verticalArrangement=Arrangement.spacedBy(8.dp)){Options(listOf("M3U","JSON","GlavTV XML","Видео"),type){type=it};OutlinedTextField(name,{name=it},label={Text("Название")},singleLine=true);OutlinedTextField(url,{url=it},label={Text(if(type=="Видео")"HTTPS / RTSP: видео, аудио, фото" else "HTTPS-адрес")},singleLine=true,isError=url.isNotEmpty()&&!(if(type=="Видео")playableUrl(url.trim()) else httpsUrl(url.trim())));OutlinedTextField(logo,{logo=it},label={Text("Логотип (HTTPS, необязательно)")},singleLine=true,isError=logo.isNotBlank()&&!httpsUrl(logo.trim()));Row(verticalAlignment=Alignment.CenterVertically){Checkbox(checked=restricted,onCheckedChange={restricted=it});Text("Пометить источник как 18+")}}},confirmButton={Button(onClick={onAdd(Feed(name.trim(),url.trim(),type,source?.id.orEmpty(),restricted,logo.trim()))},enabled=name.isNotBlank()&&(logo.isBlank()||httpsUrl(logo.trim()))&&(if(type=="Видео")playableUrl(url.trim()) else httpsUrl(url.trim()))){Text("Добавить")}},dismissButton={TextButton(onClick=onDismiss){Text("Отмена")}})
 }
 

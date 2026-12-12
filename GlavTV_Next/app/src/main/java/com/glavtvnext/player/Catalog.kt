@@ -23,7 +23,7 @@ fun parseM3u(text: String, base: String): List<Video> {
             val comma = info.indexOfFirst { c -> if (c == '"') quoted = !quoted; c == ',' && !quoted }
             val title = if (comma >= 0) info.substring(comma + 1).trim() else ""
             result += Video(videoId(url), title.ifBlank { attrs["tvg-name"].orEmpty().ifBlank { URI(url).host } }, url,
-                attrs["tvg-logo"].orEmpty().takeIf(::httpsUrl).orEmpty(), attrs["group-title"].orEmpty().ifBlank { "Видео" }, ageRestricted = explicitlyAdult(attrs["group-title"].orEmpty()) || attrs["tvg-adult"]?.equals("true", true) == true || attrs["tvg-adult"] == "1")
+                artworkUrl(attrs["tvg-logo"].orEmpty(),base).ifBlank{artworkUrl(attrs["logo"].orEmpty(),base)}, attrs["group-title"].orEmpty().ifBlank { mediaCategory(resolveMediaMime(attrs["type"].orEmpty(),url),url) }, mime=resolveMediaMime(attrs["type"].orEmpty(),url), ageRestricted = explicitlyAdult(attrs["group-title"].orEmpty()) || attrs["tvg-adult"]?.equals("true", true) == true || attrs["tvg-adult"] == "1")
         }
         info = ""
     }
@@ -55,7 +55,7 @@ fun mergeFeedRows(items:List<Video>):List<Video>{
         val old=unique[key]
         val entry=if(old==null)item else old.copy(
             image=old.image.ifBlank{item.image},
-            description=old.description.ifBlank{item.description})
+            description=old.description.ifBlank{item.description},mime=old.mime.ifBlank{item.mime})
         unique[key]=if(item.id in restricted && !entry.ageRestricted)entry.copy(ageRestricted=true) else entry
     }
     return unique.values.toList()

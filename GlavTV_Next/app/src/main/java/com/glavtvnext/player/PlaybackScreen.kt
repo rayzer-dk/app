@@ -114,7 +114,7 @@ private fun PlayerIcon(icon: Int, label: String, onClick: ()->Unit, modifier: Mo
         playerAlive=true;player.addListener(listener);playerChanged(player)
         player.setAudioAttributes(AudioAttributes.DEFAULT,true)
         player.setHandleAudioBecomingNoisy(true)
-        val media=MediaItem.Builder().setUri(video.url).apply{if(video.mime.isNotEmpty())setMimeType(video.mime)}.build()
+        val media=MediaItem.Builder().setUri(video.url).apply{val mime=resolveMediaMime(video.mime,video.url);if(mime.isNotBlank() && mediaKind(mime,video.url)!=MediaKind.IMAGE)setMimeType(mime)}.build()
         player.setPlaybackSpeed(speed)
         player.setMediaItem(media);player.seekTo(store.position(video.id));player.prepare();player.playWhenReady=true
         onDispose{playerAlive=false;savePosition();player.removeListener(listener);player.release();playerChanged(null);if(activity!=null&&activity.requestedOrientation!=originalOrientation)activity.requestedOrientation=originalOrientation}
@@ -151,6 +151,9 @@ private fun PlayerIcon(icon: Int, label: String, onClick: ()->Unit, modifier: Mo
                 }
             }.focusable(tv)){
                 AndroidView(factory={PlayerView(it).apply{this.player=player;useController=false;keepScreenOn=false;isFocusable=false;isFocusableInTouchMode=false;resizeMode=AspectRatioFrameLayout.RESIZE_MODE_FIT}},update={if(it.player!==player)it.player=player;it.keepScreenOn=keepAwake;it.resizeMode=if(zoom)AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT},onRelease={it.player=null;it.keepScreenOn=false},modifier=Modifier.fillMaxSize())
+                if(video.mediaKind()==MediaKind.AUDIO)Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center){
+                    MediaArtwork(videoArtwork(video),video.title,Modifier.size(180.dp),false)
+                }
                 Box(Modifier.fillMaxSize().pointerInput(player,holdTimeout,seekSeconds){
                     detectTapGestures(
                         onTap={controls=!controls;touchVersion++},
@@ -213,7 +216,7 @@ private fun PlayerIcon(icon: Int, label: String, onClick: ()->Unit, modifier: Mo
                     }
                 }
                 if(error.isNotBlank())Surface(Modifier.align(Alignment.Center).padding(12.dp),shape=RoundedCornerShape(12.dp)){
-                    Column(Modifier.padding(12.dp),horizontalAlignment=Alignment.CenterHorizontally){Text("Не удалось воспроизвести видео");Text(error,style=MaterialTheme.typography.bodySmall);PlayerIcon(R.drawable.p_retry,"Повторить",{error="";player.prepare();player.play();touch()})}
+                    Column(Modifier.padding(12.dp),horizontalAlignment=Alignment.CenterHorizontally){Text("Не удалось воспроизвести медиа");Text(error,style=MaterialTheme.typography.bodySmall);PlayerIcon(R.drawable.p_retry,"Повторить",{error="";player.prepare();player.play();touch()})}
                 }
             }
             if(!full)Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){

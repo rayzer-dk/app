@@ -6,5 +6,5 @@ fun youtubeArtwork(url:String,variant:String="hqdefault"):String {
     return "https://i.ytimg.com/vi/"+id+"/"+variant+".jpg"
 }
 fun videoArtwork(video:Video):String = video.image.takeIf(::httpsUrl).orEmpty().ifBlank {
-    if(video.mime==YOUTUBE_PAGE) youtubeArtwork(video.url) else ""
+    if(video.mime==YOUTUBE_PAGE) youtubeArtwork(video.url) else if(video.mediaKind()==MediaKind.IMAGE)video.url.takeIf(::httpsUrl).orEmpty() else ""
 }

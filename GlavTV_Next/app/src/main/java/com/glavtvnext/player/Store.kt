@@ -28,13 +28,23 @@ class Store(context: Context) {
     fun cache(): List<Video> = runCatching { parseJson(get("cache", "[]")) }.getOrDefault(emptyList())
     fun cache(items: List<Video>) = set("cache", JSONArray().apply { items.forEach { put(JSONObject().put("title",it.title).put("url",it.url).put("image",it.image).put("category",it.category).put("description",it.description).put("mime",it.mime).put("ageRestricted",it.ageRestricted).put("sourceId",it.sourceId).put("feedId",it.feedId)) } }.toString())
 }
-fun parseJson(text: String): List<Video> {
+fun parseJson(text: String, base:String=""): List<Video> {
+    require(text.length<=CatalogTransport.MAX_BYTES)
     val a = JSONArray(text)
-    return (0 until a.length()).mapNotNull { i ->
+    return (0 until minOf(a.length(),10000)).mapNotNull { i ->
         val o = a.optJSONObject(i) ?: return@mapNotNull null
-        val url = o.optString("url")
+        fun field(vararg keys:String)=keys.asSequence().map{o.optString(it).trim()}.firstOrNull{it.isNotBlank() && it!="null"}.orEmpty()
+        val url=mediaUrl(field("url","media_url","mediaUrl","src","video_url","audio_url"),base)
         if (!playableUrl(url)) return@mapNotNull null
-        Video(videoId(url), o.optString("title").ifBlank { URI(url).host }, url, o.optString("image").takeIf(::httpsUrl).orEmpty(), o.optString("category").ifBlank { "Видео" }, o.optString("description"), o.optString("mime").takeIf { it in setOf("application/x-mpegURL", "application/dash+xml", "video/mp4", "application/vnd.ms-sstr+xml", "application/rtsp", YOUTUBE_PAGE, FIRST_CHANNEL_PAGE, NTV_PAGE, MOSFILM_PAGE, PEREDELKA_PAGE, RADIOPOTOK_PAGE, "audio/mpeg", "audio/aac", "audio/ogg") }.orEmpty(), ageRestricted = o.optBoolean("ageRestricted") || o.optBoolean("adult") || explicitlyAdult(o.optString("category")), sourceId = o.optString("sourceId"), feedId = o.optString("feedId"))
+        val rawType=field("mime","mimeType","mime_type","contentType","content_type","type")
+        val mime=resolveMediaMime(rawType,url)
+        val image=listOf("image","logo","poster","thumbnail","thumbnail_url","cover","coverUrl","image_url","preview").asSequence()
+            .map{artworkUrl(o.optString(it),base)}.firstOrNull{it.isNotBlank()}.orEmpty()
+        Video(videoId(url),field("title","name").ifBlank { URI(url).host },url,
+            image.ifBlank{if(mediaKind(mime,url)==MediaKind.IMAGE)url else ""},
+            field("category","genre","group").ifBlank{mediaCategory(mime,url)},field("description","summary"),mime,
+            ageRestricted=o.optBoolean("ageRestricted")||o.optBoolean("adult")||explicitlyAdult(field("category","genre","group")),
+            sourceId=o.optString("sourceId"),feedId=o.optString("feedId"))
     }.let(::mergeFeedRows)
 }
 private fun readCatalog(input: java.io.InputStream): String = input.use {
@@ -63,11 +73,12 @@ private suspend fun loadFeedRaw(feed: Feed, context: Context): List<Video> = wit
         return@withContext when {
             text.startsWith("[") -> parseJson(text)
             text.startsWith("#EXTM3U") -> parseM3u(text, "")
+            text.startsWith("<!DOCTYPE html",true) || text.startsWith("<html",true) -> parseLocalMediaHtml(text)
             text.startsWith("<") -> parseGlavXml(text)
-            else -> error("Поддерживаются M3U, JSON и GlavTV XML")
+            else -> error("Поддерживаются M3U, JSON, GlavTV XML и локальный HTML с медиатегами")
         }
     }
-    if (feed.type == "Видео") { require(playableUrl(feed.url)); return@withContext listOf(Video(videoId(feed.url), feed.name, feed.url)) }
+    if (feed.type == "Видео") { require(playableUrl(feed.url)); val mime=probeDirectMime(feed.url); return@withContext listOf(Video(videoId(feed.url),feed.name,feed.url,if(mediaKind(mime,feed.url)==MediaKind.IMAGE)feed.url else "",mediaCategory(mime,feed.url),mime=mime)) }
     require(httpsUrl(feed.url)) { "Требуется HTTPS" }
     val official = if(feed.type==YOUTUBE_ATOM) requireNotNull(officialChannelFor(feed)) { "Неизвестная официальная лента" } else null
     var current = feed.url
@@ -86,7 +97,7 @@ private suspend fun loadFeedRaw(feed: Feed, context: Context): List<Video> = wit
                 val body = bytes.toString(Charsets.UTF_8)
                 return@withContext when (feed.type) {
                     YOUTUBE_ATOM -> parseYoutubeAtom(body,requireNotNull(official).channelId)
-                    "JSON" -> parseJson(body)
+                    "JSON" -> parseJson(body,current)
                     "GlavTV XML" -> parseGlavXml(body,current)
                     else -> parseM3u(body, current)
                 }

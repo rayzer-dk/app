@@ -23,7 +23,7 @@ private fun xmlMediaUrl(raw:String,base:String):String{
     }.getOrDefault("")
 }
 private fun Element.artwork(base:String):String {
-    for(tag in listOf("thumbnail","mediathumbnail","media:thumbnail","poster","image","icon")){
+    for(tag in listOf("thumbnail","mediathumbnail","media:thumbnail","poster","image","icon","logo","cover","preview")){
         val el=children(tag).firstOrNull()?:continue
         val candidate=xmlMediaUrl(el.getAttribute("url").ifBlank{el.textContent.orEmpty()},base)
         if(httpsUrl(candidate))return candidate
@@ -34,14 +34,6 @@ private fun Element.restricted():Boolean =
     explicitlyAdult(text("category")) || explicitlyAdult(text("title")) ||
     text("ageRestricted").equals("true",true) || text("ageRestricted")=="1" ||
     text("age").trim().removeSuffix("+").toIntOrNull()?.let{it>=18}==true
-private fun xmlMime(value:String):String? {
-    val type=value.substringBefore(';').trim().lowercase(java.util.Locale.ROOT)
-    return when{
-        type in setOf("application/x-mpegurl","application/vnd.apple.mpegurl")->"application/x-mpegURL"
-        type in setOf("application/dash+xml","application/vnd.ms-sstr+xml","application/rtsp","video/mp4","video/mpeg","video/mp2t","video/webm","video/x-matroska","video/quicktime")->type
-        else->null
-    }
-}
 /** Imports explicit media from the original 2.0.813 XmlTools::channelToXml and
  * the alternate RSS-style Channel/Item serializer. Local menu actions are not video. */
 fun parseGlavXml(text:String,base:String=""):List<Video>{
@@ -69,9 +61,9 @@ fun parseGlavXml(text:String,base:String=""):List<Video>{
                 if(enc.getAttribute("headers").isNotBlank())continue
                 val url=xmlMediaUrl(enc.getAttribute("url"),base)
                 if(!playableUrl(url))continue
-                val mime=xmlMime(enc.getAttribute("type"))?:continue
+                val mime=resolveMediaMime(enc.getAttribute("type"),url).takeIf{it.isNotBlank() && mediaKind(it,url)!=MediaKind.UNKNOWN}?:continue
                 val details=(listOf(description).filter{it.isNotBlank()}+tags).joinToString(" · ").take(3000)
-                videos+=Video(videoId(url),title,url,image,group,details,mime,ageRestricted=restricted)
+                videos+=Video(videoId(url),title,url,image.ifBlank{if(mediaKind(mime,url)==MediaKind.IMAGE)url else ""},group,details,mime,ageRestricted=restricted)
                 require(videos.size<=10000){"Слишком много видео"}
             }
         }

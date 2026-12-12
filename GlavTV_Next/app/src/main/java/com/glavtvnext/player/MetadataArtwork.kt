@@ -26,11 +26,11 @@ internal fun safeMetadataImage(raw:String,base:String=""):String=runCatching{
     val u=if(base.isBlank())URI(raw.trim()) else URI(base).resolve(raw.trim())
     val path=u.path.lowercase(java.util.Locale.ROOT)
     u.toString().takeIf{httpsUrl(it) && u.port==-1 && u.rawQuery==null && u.fragment==null &&
-        (listOf(".jpg",".jpeg",".png",".webp",".gif").any(path::endsWith) || (u.host=="archive.org" && path.matches(Regex("/services/img/[a-z0-9_.-]{1,160}"))))}.orEmpty()
+        (mimeFromUrl(u.toString()).startsWith("image/") || (u.host=="archive.org" && path.matches(Regex("/services/img/[a-z0-9_.-]{1,160}"))))}.orEmpty()
 }.getOrDefault("")
 internal fun Element.posterArtwork(base:String=""):String =
-    select("img[src],img[data-src],img[data-original]").asSequence().take(20).flatMap{el->
-        sequenceOf(el.attr("data-src"),el.attr("data-original"),el.attr("src"))
+    select("img[src],img[data-src],img[data-original],img[data-lazy-src],img[data-poster]").asSequence().take(20).flatMap{el->
+        sequenceOf(el.attr("data-src"),el.attr("data-original"),el.attr("data-lazy-src"),el.attr("data-poster"),el.attr("src"))
     }.map{safeMetadataImage(it,base)}.firstOrNull{it.isNotBlank()}.orEmpty()
 
 internal fun originalChannelLogo(name:String):String?{
