@@ -22,6 +22,7 @@ class NativePhp86RuntimeTest {
         val capabilities=org.json.JSONObject(report.substringAfter("|"))
         assertEquals("127.0.0.1",capabilities.getString("loopback"))
         for(name in listOf("json","session","filter","zlib"))assertTrue("Missing "+name,capabilities.getBoolean(name))
-        assertFalse("Unsupported advanced DNS must not be exposed",capabilities.getBoolean("dns_records"))
+        for(name in listOf("dns_records","dns_mx","dns_mx_alias"))assertFalse("Unsupported advanced DNS exposed: "+name,capabilities.getBoolean(name))
+        assertTrue(capabilities.getBoolean("hostname_resolution"))
     }
 }

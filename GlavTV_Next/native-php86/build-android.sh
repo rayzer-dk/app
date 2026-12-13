@@ -68,6 +68,8 @@ fi
 printf '#include "main/php_config.h"\n#include "ext/standard/php_dns.h"\n#ifdef HAVE_FULL_DNS_FUNCS\n#error Unsupported advanced DNS functions selected\n#endif\nint main(void){return 0;}\n' > "$work/dns-config-probe.c"
 "$CC" -I. "$work/dns-config-probe.c" -o "$work/dns-config-probe"
 echo "PHP86_ANDROID_DNS_CONFIG_OK $abi (advanced DNS unavailable; normal hostname resolution retained)"
+# PHP 8.6 generated registrations must use the same guards as dns.c.
+python3 "$here/fix-dns-registration.py" "$PWD"
 # getdtablesize is not declared by Android API 26. Use the POSIX open-file
 # limit; dup() still validates the descriptor. Keep upstream non-Android code.
 python3 - <<'PY'
@@ -84,11 +86,16 @@ printf '#include <unistd.h>\n#include <limits.h>\nint main(void){long n=sysconf(
 "$CC" -Werror=implicit-function-declaration "$work/descriptor-probe.c" -o "$work/descriptor-probe"
 echo "PHP86_ANDROID_DESCRIPTOR_CONFIG_OK $abi"
 make -j"$(nproc)" 2>&1 | tee "$work/build.log"
+# Ensure both the C implementation and registration table were linked consistently.
+"$tc/bin/llvm-nm" --undefined-only ext/standard/basic_functions.o > "$out/diagnostics/basic-functions-undefined.txt"
+if grep -E "zif_dns_get_(record|mx)$" "$out/diagnostics/basic-functions-undefined.txt"; then
+    echo "Unexpected registration of unavailable advanced DNS functions" >&2; exit 1
+fi
 test -f libs/libphp.so
 mkdir -p "$out/$abi" "$out/licenses"
 cp -L libs/libphp.so "$out/$abi/libphp.so"
 "$CC" $CFLAGS -shared $LDFLAGS -Wl,--no-undefined \
-  -I. -Imain -IZend -ITSRM -Isapi/embed \
+  -I. -Imain -IZend -ITSRM -Isapi/embed -Iext -Iext/date/lib \
   "$here/php86_jni.c" -L"$out/$abi" -lphp -o "$out/$abi/libglavtv_php86.so" 2>&1 | tee "$out/diagnostics/jni-link.log"
 # Refuse accidentally shipping a dependency on the desktop loader or a private resolver symbol.
 if "$tc/bin/llvm-readelf" --dyn-syms -W "$out/$abi/libphp.so" | grep -E " UND .*(__res_nsearch|__dn_skipname|dn_skipname)(@|$)" > "$work/private-resolver-symbols"; then

@@ -37,7 +37,7 @@ Java_com_glavtvnext_player_NativePhp86_probe(JNIEnv *env, jobject self, jint pag
                 ? "echo PHP_VERSION, '|', json_encode(['page'=>1,'total'=>2]);"
                 : page==2
                 ? "echo PHP_VERSION, '|', json_encode(['page'=>2,'total'=>2]);"
-                : "echo PHP_VERSION, '|', json_encode(['loopback'=>gethostbyname('127.0.0.1'),'json'=>extension_loaded('json'),'session'=>extension_loaded('session'),'filter'=>extension_loaded('filter'),'zlib'=>extension_loaded('zlib'),'dns_records'=>function_exists('dns_get_record')]);";
+                : "echo PHP_VERSION, '|', json_encode(['loopback'=>gethostbyname('127.0.0.1'),'json'=>extension_loaded('json'),'session'=>extension_loaded('session'),'filter'=>extension_loaded('filter'),'zlib'=>extension_loaded('zlib'),'dns_records'=>function_exists('dns_get_record'),'dns_mx'=>function_exists('dns_get_mx'),'dns_mx_alias'=>function_exists('getmxrr'),'hostname_resolution'=>function_exists('gethostbyname')]);";
             ok=zend_eval_string((char*)code,NULL,"GlavTV PHP 8.6 offline probe")==SUCCESS;
         } zend_catch { ok=0; } zend_end_try();
         php_embed_shutdown();
