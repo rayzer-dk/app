@@ -1,0 +1,100 @@
+package com.glavtvnext.player
+
+import android.app.Service
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.ServiceConnection
+import android.os.Bundle
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.IBinder
+import android.os.Looper
+import android.os.Message
+import android.os.Messenger
+import android.os.RemoteException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+
+private const val PROBE=1
+private const val RESULT=2
+private const val OUTPUT="output"
+
+/**
+ * Private, separate Android process for the fixed runtime checks.
+ * Native fatal startup errors cannot terminate the catalogue UI.
+ * No external binding, arbitrary code execution or network requests.
+ */
+class NativePhp86Service: Service() {
+    private lateinit var worker:HandlerThread
+    private lateinit var endpoint:Messenger
+
+    override fun onCreate(){
+        super.onCreate()
+        worker=HandlerThread("GlavTV-PHP86").apply{start()}
+        endpoint=Messenger(Handler(worker.looper){msg->
+            if(msg.what!=PROBE || msg.arg1 !in 1..4 || msg.replyTo==null)return@Handler false
+            val result=NativePhp86.check(msg.arg1)
+            val reply=Message.obtain(null,RESULT).apply{
+                arg1=msg.arg1
+                data=Bundle().apply{putString(OUTPUT,result)}
+            }
+            try{msg.replyTo.send(reply)}catch(_:RemoteException){}
+            true
+        })
+    }
+
+    override fun onBind(intent:Intent?):IBinder=endpoint.binder
+    override fun onDestroy(){
+        worker.quitSafely()
+        super.onDestroy()
+    }
+}
+
+/** Only an explicit diagnostic call starts the private service. */
+internal suspend fun probeNativePhp86(context:Context,page:Int):String?=withContext(Dispatchers.Main.immediate){
+    require(page in 1..4)
+    val app=context.applicationContext
+    val result=CompletableDeferred<String?>()
+    val replies=Messenger(Handler(Looper.getMainLooper()){msg->
+        if(msg.what==RESULT && msg.arg1==page){
+            result.complete(msg.data.getString(OUTPUT))
+            true
+        }else false
+    })
+    val connection=object:ServiceConnection{
+        override fun onServiceConnected(name:ComponentName,binder:IBinder){
+            try{
+                Messenger(binder).send(Message.obtain(null,PROBE,page,0).apply{replyTo=replies})
+            }catch(_:RemoteException){result.complete(null)}
+        }
+        override fun onServiceDisconnected(name:ComponentName){result.complete(null)}
+        override fun onBindingDied(name:ComponentName){result.complete(null)}
+        override fun onNullBinding(name:ComponentName){result.complete(null)}
+    }
+    val bound=try{
+        app.bindService(Intent(app,NativePhp86Service::class.java),connection,Context.BIND_AUTO_CREATE)
+    }catch(_:RuntimeException){false}
+    if(!bound)return@withContext null
+    try{withTimeoutOrNull(15000){result.await()}}
+    finally{app.unbindService(connection)}
+}
+
+internal val legacyPhpExtensions=listOf("curl","mbstring","simplexml","dom","sqlite3","zip","openssl","iconv","gd")
+
+internal fun describeNativePhp86(output:String?):String{
+    if(output.isNullOrBlank())return "Встроенный PHP не запущен или отсутствует в этой сборке."
+    return runCatching{
+        val version=output.substringBefore('|')
+        require(version.matches(Regex("""\d+\.\d+\.\d+""")))
+        val report=org.json.JSONObject(output.substringAfter('|',""))
+        val items=report.getJSONArray("provider_extensions")
+        val enabled=(0 until items.length()).map{items.getString(it)}.toSet()
+        val missing=legacyPhpExtensions.filterNot{it in enabled}
+        "PHP $version запущен. "+if(missing.isEmpty())
+            "Проверяемые расширения доступны. Работа поставщиков ещё не подтверждена."
+        else "Недостающие расширения: "+missing.joinToString(", ")+". Это диагностика ядра, а не работа поставщиков."
+    }.getOrElse{"PHP вернул некорректный диагностический ответ."}
+}

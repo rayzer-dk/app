@@ -485,6 +485,9 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
                                     Text("Оформление",style=MaterialTheme.typography.titleLarge)
                                     Options(listOf("Системная","Тёмная","Светлая"),theme){theme=it;store.set("theme",it)}
                                     OutlinedButton(onClick={history=emptySet();store.ids("history",history)}){Text("Очистить историю")}
+                                    HorizontalDivider()
+                                    Text("Встроенный PHP",style=MaterialTheme.typography.titleLarge)
+                                    NativePhp86Diagnostics()
                                     Text("Версия 1.0.0 • тест совместимости ядра")
                                 }
                                 else -> {
@@ -693,3 +696,22 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
     AlertDialog(onDismissRequest=onDismiss,title={Text("Новый источник")},text={Column(verticalArrangement=Arrangement.spacedBy(8.dp)){Options(listOf("M3U","JSON","GlavTV XML","Видео"),type){type=it};OutlinedTextField(name,{name=it},label={Text("Название")},singleLine=true);OutlinedTextField(url,{url=it},label={Text(if(type=="Видео")"HTTPS / RTSP: видео, аудио, фото" else "HTTPS-адрес")},singleLine=true,isError=url.isNotEmpty()&&!(if(type=="Видео")playableUrl(url.trim()) else httpsUrl(url.trim())));OutlinedTextField(logo,{logo=it},label={Text("Логотип (HTTPS, необязательно)")},singleLine=true,isError=logo.isNotBlank()&&!httpsUrl(logo.trim()));Row(verticalAlignment=Alignment.CenterVertically){Checkbox(checked=restricted,onCheckedChange={restricted=it});Text("Пометить источник как 18+")}}},confirmButton={Button(onClick={onAdd(Feed(name.trim(),url.trim(),type,source?.id.orEmpty(),restricted,logo.trim()))},enabled=name.isNotBlank()&&(logo.isBlank()||httpsUrl(logo.trim()))&&(if(type=="Видео")playableUrl(url.trim()) else httpsUrl(url.trim()))){Text("Добавить")}},dismissButton={TextButton(onClick=onDismiss){Text("Отмена")}})
 }
 
+
+
+@Composable
+private fun NativePhp86Diagnostics(){
+    val context=LocalContext.current
+    val scope=rememberCoroutineScope()
+    var checking by remember{mutableStateOf(false)}
+    var status by remember{mutableStateOf("Не проверялся")}
+    Text(status,style=MaterialTheme.typography.bodyMedium)
+    if(checking) LinearProgressIndicator(Modifier.fillMaxWidth())
+    OutlinedButton(enabled=!checking,onClick={
+        checking=true
+        status="Проверка отдельного процесса PHP…"
+        scope.launch{
+            try{status=describeNativePhp86(probeNativePhp86(context,3))}
+            finally{checking=false}
+        }
+    }){Text("Проверить движок PHP")}
+}

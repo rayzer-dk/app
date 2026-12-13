@@ -6,7 +6,7 @@ internal object NativePhp86 {
         runCatching {
             System.loadLibrary("php")
             System.loadLibrary("glavtv_php86")
-        }.isSuccess
+        }.onFailure { android.util.Log.e("GlavTVPhp86", "Native library loading failed", it) }.isSuccess
     }
     private external fun probe(page: Int): ByteArray?
     fun check(page:Int):String? {
