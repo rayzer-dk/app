@@ -15,6 +15,18 @@ function gtv_embedded_catalogue() {
     if (!is_string($raw) || strlen($raw)>16384) throw new RuntimeException('Request');
     $query=json_decode($raw,true,16,JSON_THROW_ON_ERROR);
     if (!is_array($query)) throw new RuntimeException('Request');
+    // Internal diagnostics only: compile tokens without evaluating provider code.
+    if($query===['__audit'=>true]){
+        $count=0;$failed=[];
+        $it=new RecursiveIteratorIterator(new RecursiveDirectoryIterator('services',FilesystemIterator::SKIP_DOTS));
+        foreach($it as $file){
+            if(!$file->isFile()||$file->isLink()||!preg_match('/\.(inc|php)$/i',$file->getFilename()))continue;
+            if(++$count>1000||$file->getSize()>2097152)throw new RuntimeException('Audit limit');
+            try{token_get_all(file_get_contents($file->getPathname()),TOKEN_PARSE);}
+            catch(ParseError $e){$failed[]=$file->getPathname();}
+        }
+        return json_encode(['php'=>PHP_VERSION,'files'=>$count,'failed'=>$failed],JSON_THROW_ON_ERROR);
+    }
     $policy=[];
     if (is_file('glavtv-approved.json')) {
         if (filesize('glavtv-approved.json')>262144) throw new RuntimeException('Policy');

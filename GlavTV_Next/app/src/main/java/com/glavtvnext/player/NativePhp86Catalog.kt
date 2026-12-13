@@ -9,6 +9,8 @@ import org.json.JSONObject
 // This origin is an in-process identifier, not a network destination.
 internal const val EMBEDDED_CATALOG_ROOT="https://glavtv.local/GlavTV/"
 private const val SELF_TEST="embedded:selftest"
+private const val ORIGINAL_TEST="embedded:original-selftest"
+private const val SOURCE_AUDIT="embedded:source-audit"
 private const val MAX_QUERY=8192
 
 internal fun embeddedQuery(url:String):JSONObject {
@@ -31,11 +33,34 @@ private fun stageAsset(context:Context,asset:String,dest:File){
 }
 internal fun prepareEmbeddedCatalog(context:Context,request:String):File{
     val fixture=request==SELF_TEST
-    val core=if(fixture)File(context.cacheDir,"embedded-catalog-fixture").apply{mkdirs()}
-        else verifiedOriginalProviderCore(context) ?: error("Original source pack unavailable")
-    if(!fixture)File(core.parentFile,"GlavTV-cfg").mkdirs()
-    val params=if(fixture)JSONObject().put("srv","compatdemo").put("req","startPage").put("page","2")
-        else embeddedQuery(request)
+    val originalTest=request==ORIGINAL_TEST
+    val audit=request==SOURCE_AUDIT
+    val core=when{
+        fixture->File(context.cacheDir,"embedded-catalog-fixture").apply{mkdirs()}
+        originalTest->{
+            val source=verifiedOriginalProviderCore(context) ?: error("Original source pack unavailable")
+            val root=File(context.cacheDir,"original-dispatch-fixture")
+            root.deleteRecursively()
+            val dest=File(root,"www/GlavTV").apply{mkdirs()}
+            File(root,"www/GlavTV-cfg").mkdirs()
+            val common=listOf("invoker.inc","platform.ini","interfaces","coretools","tools","lang","services/utils")
+            for(path in common){
+                val from=File(source,path)
+                require(from.exists() && from.canonicalPath.startsWith(source.canonicalPath+File.separator))
+                check(from.copyRecursively(File(dest,path),overwrite=false))
+            }
+            stageAsset(context,"embedded/original-fixture-service.php",File(dest,"services/compatdemo/compatdemoService.inc"))
+            File(dest,"glavtv-approved.json").writeText("""[{"id":"compatdemo","title":"Fixture","start":"startPage","methods":["startPage"],"parameters":["page"]}]""")
+            dest
+        }
+        else->verifiedOriginalProviderCore(context) ?: error("Original source pack unavailable")
+    }
+    if(!fixture && !originalTest)File(core.parentFile,"GlavTV-cfg").mkdirs()
+    val params=when{
+        fixture || originalTest->JSONObject().put("srv","compatdemo").put("req","startPage").put("page","2")
+        audit->JSONObject().put("__audit",true)
+        else->embeddedQuery(request)
+    }
     stageAsset(context,"embedded/glavtv-embedded.php",File(core,"glavtv-embedded.php"))
     if(fixture){
         stageAsset(context,"embedded/fixture-invoker.php",File(core,"invoker.inc"))
@@ -63,4 +88,18 @@ internal suspend fun fetchEmbeddedLegacyPage(context:Context,url:String):LegacyP
 internal suspend fun embeddedCatalogueSelfTest(context:Context):LegacyPage{
     val xml=probeNativePhp86(context,7,SELF_TEST) ?: error("Embedded catalogue transport failed")
     return parseLegacyPage(xml,EMBEDDED_CATALOG_ROOT)
+}
+
+internal suspend fun inspectImportedPhpCompatibility(context:Context):String{
+    val raw=probeNativePhp86(context,7,SOURCE_AUDIT) ?: error("PHP syntax audit did not return a result")
+    val report=JSONObject(raw)
+    val version=report.getString("php")
+    val total=report.getInt("files")
+    val failures=report.getJSONArray("failed")
+    require(version.matches(Regex("""\d+\.\d+\.\d+""")) && total>0)
+    val xml=probeNativePhp86(context,7,ORIGINAL_TEST) ?: error("Original dispatcher test failed")
+    val page=parseLegacyPage(xml,EMBEDDED_CATALOG_ROOT)
+    require(page.title=="Original dispatcher" && page.currentPage==2 && page.nodes.single().title=="Sample 2")
+    return "PHP $version: синтаксис ${total-failures.length()}/$total файлов; оригинальный диспетчер и XML проверены. Онлайн-каталоги ещё не проверены."+
+        if(failures.length()>0)" Ошибки: "+(0 until minOf(failures.length(),10)).joinToString(", "){failures.getString(it)} else ""
 }

@@ -758,7 +758,7 @@ private fun NativeOriginalCoreDiagnostics(){
                     else{
                         val page=parseLegacyPage(output,LOCAL_COMPATIBILITY_ROOT)
                         check(page.title=="Compatibility test" && page.totalPages==3 && page.nodes.single().quality=="1080p" && page.nodes.single().translation=="Original")
-                        "Импортировано ${report.implementations} модулей, ${report.descriptors} описаний и ${report.files} файлов. PHP обработал тестовый XML. Запуск каталогов поставщиков ещё не подтверждён."
+                        "Импортировано ${report.implementations} модулей. "+inspectImportedPhpCompatibility(context)
                     }
                 }catch(e:CancellationException){throw e}
                 catch(e:Exception){status="Проверка ядра: "+(e.message?:"ошибка")}
@@ -770,5 +770,14 @@ private fun NativeOriginalCoreDiagnostics(){
     OutlinedButton(enabled=!checking,onClick={import.launch(arrayOf("application/zip","application/octet-stream"))}){
         Text("Импортировать 56 оригинальных модулей ZIP")
     }
+    OutlinedButton(enabled=!checking,onClick={
+        checking=true
+        scope.launch{
+            try{status=inspectImportedPhpCompatibility(context)}
+            catch(e:CancellationException){throw e}
+            catch(e:Exception){status="Проверка: "+(e.message?:"ошибка")}
+            finally{checking=false}
+        }
+    }){Text("Проверить синтаксис модулей и диспетчер")}
     if(checking)LinearProgressIndicator(Modifier.fillMaxWidth())
 }
