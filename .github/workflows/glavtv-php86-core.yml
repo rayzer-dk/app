@@ -148,5 +148,5 @@ jobs:
           PY
       - uses: actions/upload-artifact@v4
         with:
-          name: GlavTV-Next-1.0.2-PHP86-${{ env.PHP86_PROFILE }}-runtime-test
+          name: GlavTV-Next-1.0.3-PHP86-${{ env.PHP86_PROFILE }}-runtime-test
           path: GlavTV_Next/app/build/outputs/apk/debug/*.apk

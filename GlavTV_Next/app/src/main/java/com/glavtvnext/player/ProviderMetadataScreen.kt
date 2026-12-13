@@ -113,7 +113,7 @@ internal fun ProviderMetadataScreen(source: SourceDescriptor, onImportMedia:()->
             TextButton(onClick = onClose) { Text("Назад") }
             Text(source.title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
         }
-        Text(if(source.id=="yohoho")"Импорт списка вариантов озвучки и качества. Сетевой поиск не подключён." else if(source.id=="filmix") "Онлайн-каталог Filmix: фильмы, сериалы, постеры и описания. Доступность воспроизведения не подтверждена." else if(source.id in publicArchiveSources) "Справочный каталог мультфильмов. Только метаданные." else "Импорт справочных метаданных. Для воспроизведения используйте собственный каталог с прямыми медиассылками.", style = MaterialTheme.typography.bodySmall)
+        Text(if(source.id=="yohoho")"Импорт списка вариантов озвучки и качества. Сетевой поиск не подключён." else if(source.id=="kinobd") "KinoBD: актуальный справочник kino.is. Фильмы, сериалы и ссылки на легальные сервисы; собственного видеопотока нет." else if(source.id=="filmix") "Онлайн-каталог Filmix: фильмы, сериалы, постеры и описания. Доступность воспроизведения не подтверждена." else if(source.id in publicArchiveSources) "Справочный каталог мультфильмов. Только метаданные." else "Импорт справочных метаданных. Для воспроизведения используйте собственный каталог с прямыми медиассылками.", style = MaterialTheme.typography.bodySmall)
         if(source.id in bundledDirectorySources) OutlinedButton(onClick={loadBundled()},enabled=!busy){Text("Архивный справочник")}
         if(source.id in onlineMetadataSources) Button(onClick={loadOnline(false)},enabled=!busy){Text("Загрузить каталог") }
         Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)){
@@ -170,6 +170,9 @@ internal fun ProviderMetadataScreen(source: SourceDescriptor, onImportMedia:()->
         if(movie.kpRating.isNotBlank())Text("Кинопоиск: "+movie.kpRating)
         if(movie.imdbRating.isNotBlank())Text("IMDb: "+movie.imdbRating)
         if(movie.description.isNotBlank())Text(movie.description,maxLines=8)
+        if(source.id=="kinobd" && validKinoBdInformationUrl(movie.informationUrl)) TextButton(onClick={
+            try{context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,android.net.Uri.parse(movie.informationUrl)))}catch(_:android.content.ActivityNotFoundException){message="Браузер недоступен"}
+        }){Text("Где смотреть") }
     }},confirmButton={TextButton(onClick={detail=null}){Text("Закрыть")}})}
 }
 

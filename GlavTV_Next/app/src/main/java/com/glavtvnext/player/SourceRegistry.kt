@@ -27,7 +27,7 @@ val originalSources = listOf(
     SourceDescriptor("hdvb", "HDvb", "Kotlin: импорт метаданных оригинального формата; без сетевого воспроизведения"),
     SourceDescriptor("joyfilm", "JoyFilm", "Kotlin: импорт метаданных оригинального формата; без сетевого воспроизведения"),
     SourceDescriptor("kadikama", "Kadikama", "Kotlin: импорт метаданных исходного формата; без сетевого воспроизведения"),
-    SourceDescriptor("kinobd", "KinoBD", "Kotlin: импорт метаданных исходного формата; без сетевого воспроизведения"),
+    SourceDescriptor("kinobd", "KinoBD", "Публичный справочник kino.is: фильмы и легальные варианты просмотра; без собственного потока"),
     SourceDescriptor("kinobox", "KinoBox", "Kotlin: импорт метаданных исходного формата; без сетевого воспроизведения"),
     SourceDescriptor("kinokong", "KinoKong", "Kotlin: импорт метаданных исходного формата; без сетевого воспроизведения"),
     SourceDescriptor("kinopoisk", "Kinopoisk", "Kotlin: рейтинги по ID; сеть проверяется"),

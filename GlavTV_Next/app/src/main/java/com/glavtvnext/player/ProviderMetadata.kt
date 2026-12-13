@@ -10,7 +10,7 @@ internal data class ProviderMovie(
     val title: String, val description: String = "", val year: String = "",
     val genre: String = "", val quality: String = "", val rating: String = "", val image: String = "",
     val country: String = "", val serialInfo: String = "", val kind: String = "",
-    val imdbRating: String = "", val kpRating: String = "", val translation: String = ""
+    val imdbRating: String = "", val kpRating: String = "", val translation: String = "", val informationUrl: String = ""
 )
 internal val metadataSources = setOf("hdrezka", "filmix", "filmix2", "zona") + archiveMetadataSources + originalFilmMetadataSources + remainingMetadataSources + setOf("yohoho")
 private fun Element.value(selector: String) = selectFirst(selector)?.text().orEmpty().trim().take(500)

@@ -6,7 +6,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 internal val publicArchiveSources=setOf("mults")
-internal val onlineMetadataSources=publicArchiveSources+setOf("filmix")
+internal val onlineMetadataSources=publicArchiveSources+setOf("filmix","kinobd")
 internal data class PublicArchivePage(val rows: List<ProviderMovie>,val next: Boolean)
 
 internal fun multsMetadataUrl(page: Int): String {
@@ -27,6 +27,7 @@ internal suspend fun loadPublicArchiveMetadata(source: String,page:Int):PublicAr
  // never invoke account, access-check, player, token, or stream APIs.
 internal const val FILMIX_PUBLIC_METADATA="https://filmix.pub/"
 internal suspend fun loadOnlineProviderMetadata(source:String,page:Int):PublicArchivePage=withContext(Dispatchers.IO){
+    if(source=="kinobd")return@withContext loadKinoBdPublicDirectory(page)
     if(source!="filmix")return@withContext loadPublicArchiveMetadata(source,page)
     require(page==1)
     val html=CatalogTransport.get(FILMIX_PUBLIC_METADATA){
