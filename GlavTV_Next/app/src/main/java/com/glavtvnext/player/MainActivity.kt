@@ -116,7 +116,7 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
     var openedCatalog by remember { mutableStateOf<String?>(null) }
     var sourceQuery by remember { mutableStateOf("") }
     var showSearch by remember { mutableStateOf(false) }
-    var catalogFilter by remember { mutableStateOf("Доступные") }
+    var catalogFilter by remember { mutableStateOf("Оригинальные") }
     var mediaFilter by remember { mutableStateOf<MediaKind?>(null) }
     var playing by remember { mutableStateOf<Video?>(null) }
     var officialPlaying by remember { mutableStateOf<Video?>(null) }
@@ -139,7 +139,12 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
     var showSamples by remember { mutableStateOf(store.get("showSamples", "false") == "true") }
     val displayVideos = remember(videos, showSamples, showRestricted) { visibleVideos(mergeFeedRows(videos + if (showSamples) sampleVideos() else emptyList()), showRestricted) }
     val groups = remember(feeds,displayVideos,showRestricted) { catalogGroups(feeds,displayVideos,visibleSources(showRestricted),showRestricted) }
+    val originalCatalogIds = remember { (originalSources + additionalSources).map { it.id }.toSet() }
     val activeGroup = groups.firstOrNull { it.id==openedCatalog }
+    fun openOriginalSource(id:String) {
+        legacySession.requestedSource=id
+        legacyOpen=true
+    }
     val scopedVideos = remember(displayVideos,openedCatalog) { searchCatalog(displayVideos,openedCatalog,"") }
     val categories = remember(scopedVideos) { listOf("Все") + scopedVideos.map { it.category }.distinct().sorted() }
     fun openCatalog(id:String?) { mediaFilter=null;openedCatalog=id;query="";sourceQuery="";category="Все";showSearch=false;pagingError="" }
@@ -494,14 +499,15 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
                                 }
                                 else -> {
                                     if(page=="Каталог" && activeGroup==null){
-                                        if(legacySession.root.isNotBlank()&&legacySession.current!=null)OutlinedButton(onClick={legacyOpen=true},modifier=Modifier.fillMaxWidth()){Text("Оригинальные каталоги GlavTV")}
+                                        OutlinedButton(onClick={legacyOpen=true},modifier=Modifier.fillMaxWidth()){Text(if(validLegacyServer(legacySession.root)) "Оригинальные каталоги GlavTV" else "Подключить оригинальное ядро GlavTV")}
                                         if(showSearch || sourceQuery.isNotBlank()) OutlinedTextField(sourceQuery,{sourceQuery=it},modifier=Modifier.fillMaxWidth(),label={Text("Поиск каталога")},singleLine=true,trailingIcon={if(sourceQuery.isNotEmpty())IconButton(onClick={sourceQuery=""}){Icon(painterResource(R.drawable.p_close),contentDescription="Очистить поиск")}})
                                         Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)){
-                                            (listOf("Доступные","Настроенные","ТВ","Видео","Все")+if(showRestricted)listOf("18+") else emptyList()).forEach{kind ->
+                                            (listOf("Оригинальные","Доступные","Настроенные","ТВ","Видео","Все")+if(showRestricted)listOf("18+") else emptyList()).forEach{kind ->
                                                 FilterChip(selected=catalogFilter==kind,onClick={catalogFilter=kind},label={Text(kind)})
                                             }
                                         }
                                         val matching=groups.filter{it.title.contains(sourceQuery.trim(),true) && when(catalogFilter){
+                                            "Оригинальные" -> it.id.startsWith("source:") && it.id.removePrefix("source:") in originalCatalogIds
                                             "Доступные" -> it.count>0 || it.id.removePrefix("source:") in externalVideoSources || it.id.removePrefix("source:") in bundledDirectorySources
                                             "Настроенные" -> it.connected
                                             "ТВ" -> it.count>0 && it.television && !it.ageRestricted
@@ -519,7 +525,17 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
                                             }
                                         }
                                         else LazyVerticalGrid(columns=GridCells.Fixed(sourceColumns),modifier=Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(8.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                                            items(matching,key={it.id}) { group -> CatalogTile(group){ val id=group.id.removePrefix("source:"); if(id in externalVideoSources)lookupSource=externalSources.first{it.id==id} else if(id=="tvclub" && !group.connected)tvClubOpen=true else if(id in metadataSources && !group.connected)metadataSource=visibleSources(showRestricted).first{it.id==id} else openCatalog(group.id) } }
+                                            items(matching,key={it.id}) { group -> CatalogTile(group){
+                                                val id=group.id.removePrefix("source:")
+                                                when {
+                                                    id in externalVideoSources -> lookupSource=externalSources.first{it.id==id}
+                                                    id=="tvclub" && !group.connected -> tvClubOpen=true
+                                                    !group.connected && !group.ageRestricted && id in originalCatalogIds &&
+                                                        validLegacyServer(legacySession.root) -> openOriginalSource(id)
+                                                    id in metadataSources && !group.connected -> metadataSource=visibleSources(showRestricted).first{it.id==id}
+                                                    else -> openCatalog(group.id)
+                                                }
+                                            } }
                                         }
                                     }else{
                                         if(showSearch || query.isNotBlank()) OutlinedTextField(query,{query=it},modifier=Modifier.fillMaxWidth(),label={Text(if(page=="Каталог")"Поиск видео в каталоге" else "Поиск по названию")},singleLine=true,trailingIcon={if(query.isNotEmpty())IconButton(onClick={query=""}){Icon(painterResource(R.drawable.p_close),contentDescription="Очистить поиск")}})
@@ -544,7 +560,11 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
                                                 feeds.filter{catalogKey(it)==activeGroup.id}.forEach{f->Text(f.name+": "+(sourceStatus[f.id]?:"Ожидает загрузки"),style=MaterialTheme.typography.bodySmall)}
                                                 if(activeGroup.status.isNotBlank())Text(activeGroup.status,style=MaterialTheme.typography.bodySmall)
                                                 if(activeGroup.connected)OutlinedButton(onClick={refresh(group=activeGroup.id)},enabled=!refreshing){Text("Обновить этот каталог")}
-                                                else OutlinedButton(onClick={page="Источники";openCatalog(null)}){Text("Источники")}
+                                                else {
+                                                    val sourceId=activeGroup.id.removePrefix("source:")
+                                                    if(sourceId in originalCatalogIds && !activeGroup.ageRestricted) OutlinedButton(onClick={openOriginalSource(sourceId)}){Text("Открыть оригинальный каталог")}
+                                                    OutlinedButton(onClick={page="Источники";openCatalog(null)}){Text("Источники")}
+                                                }
                                             }
                                         }else{
                                             val group=openedCatalog

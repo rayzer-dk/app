@@ -41,7 +41,7 @@ class LegacySession(initial:String){
 }
 @Composable fun LegacyBrowser(session:LegacySession,showRestricted:Boolean,onSave:(String)->Unit,onClose:()->Unit,onPlay:(Video)->Unit){
     var input by remember(session.root){mutableStateOf(session.root)}
-    var configure by remember{mutableStateOf(session.root.isBlank())}
+    var configure by remember{mutableStateOf(!validLegacyServer(session.root))}
     var busy by remember{mutableStateOf(false)}
     var error by remember{mutableStateOf("")}
     var choice by remember{mutableStateOf<List<Video>>(emptyList())}
@@ -100,8 +100,8 @@ class LegacySession(initial:String){
             Text("Оригинальный PHP-каталог через совместимый сервер. HTTPS или локальный HTTP (127.0.0.1 / localhost). В этой тестовой сборке встроенный PHP ещё не подключён; требуется отдельно работающий совместимый сервер.",style=MaterialTheme.typography.bodyMedium)
             OutlinedTextField(input,{input=it},label={Text("Адрес XML-каталога")},singleLine=true,modifier=Modifier.fillMaxWidth(),isError=input.isNotBlank()&&!validLegacyServer(input.trim()))
             Button(onClick={
-                val url=input.trim();val unchanged=url==session.root;session.clear(url);onSave(url);configure=false
-                if(unchanged)load(url,false)
+                val url=input.trim();val unchanged=url==session.root;val requested=session.requestedSource;session.clear(url);onSave(url);configure=false
+                if(unchanged && requested==null)load(url,false)
             },enabled=!busy&&validLegacyServer(input.trim())){Text("Подключить")}
         }
         if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
