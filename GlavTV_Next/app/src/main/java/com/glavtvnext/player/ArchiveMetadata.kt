@@ -58,6 +58,21 @@ private fun labels(obj: JSONObject, key: String): String {
 internal fun parseMultsMetadata(html: String): List<ProviderMovie> {
     require(html.length<=CatalogTransport.MAX_BYTES)
     val doc=Jsoup.parse(html)
+    // The current catalogue uses /mults/?id=NNNN item anchors. Match the
+    // individual catalogue entry instead of collecting unrelated image labels.
+    val entries=doc.select("a[href]").take(5000).mapNotNull { a ->
+        val raw=a.attr("href")
+        val u=runCatching { java.net.URI("https://mults.info/mults/").resolve(raw) }.getOrNull() ?: return@mapNotNull null
+        if(u.scheme!="https" || u.host !in setOf("mults.info","www.mults.info") || u.userInfo!=null || u.port!=-1 || u.path!="/mults/" ||
+            !Regex("""id=\d+""").matches(u.rawQuery.orEmpty())) return@mapNotNull null
+        val title=a.text().trim().take(250).ifBlank { a.selectFirst("img[alt]")?.attr("alt")?.trim()?.take(250).orEmpty() }
+        val parent=a.closest("tr") ?: a.parent() ?: return@mapNotNull null
+        val detail=parent.text().trim().take(500)
+        val year=cleanYear(detail).ifBlank { cleanYear(a.selectFirst("img[title]")?.attr("title").orEmpty()) }
+        if(title.isBlank() || year.isBlank()) return@mapNotNull null
+        ProviderMovie(title,detail,year,"Мультфильмы",image=parent.posterArtwork("https://mults.info/"))
+    }.distinctBy { it.title to it.year }.take(1000)
+    if(entries.isNotEmpty())return entries
     val rows=doc.select("td[align=center] img[alt][title]").take(1000).mapNotNull { img ->
         val title=img.attr("alt").trim().take(250)
         val detail=img.attr("title").trim().take(500)

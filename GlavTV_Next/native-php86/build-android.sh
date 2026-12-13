@@ -68,6 +68,21 @@ fi
 printf '#include "main/php_config.h"\n#include "ext/standard/php_dns.h"\n#ifdef HAVE_FULL_DNS_FUNCS\n#error Unsupported advanced DNS functions selected\n#endif\nint main(void){return 0;}\n' > "$work/dns-config-probe.c"
 "$CC" -I. "$work/dns-config-probe.c" -o "$work/dns-config-probe"
 echo "PHP86_ANDROID_DNS_CONFIG_OK $abi (advanced DNS unavailable; normal hostname resolution retained)"
+# getdtablesize is not declared by Android API 26. Use the POSIX open-file
+# limit; dup() still validates the descriptor. Keep upstream non-Android code.
+python3 - <<'PY'
+from pathlib import Path
+p=Path("ext/standard/php_fopen_wrapper.c")
+s=p.read_text()
+old="#ifdef HAVE_UNISTD_H\n\t\tdtablesize = getdtablesize();\n#else\n\t\tdtablesize = INT_MAX;\n#endif"
+new="#if defined(__ANDROID__)\n\t\tlong open_max = sysconf(_SC_OPEN_MAX);\n\t\tdtablesize = (open_max > 0 && open_max < INT_MAX) ? (int)open_max : INT_MAX;\n#elif defined(HAVE_UNISTD_H)\n\t\tdtablesize = getdtablesize();\n#else\n\t\tdtablesize = INT_MAX;\n#endif"
+if s.count(old)!=1:
+    raise SystemExit("Unexpected upstream descriptor limit implementation")
+p.write_text(s.replace(old,new))
+PY
+printf '#include <unistd.h>\n#include <limits.h>\nint main(void){long n=sysconf(_SC_OPEN_MAX);return (n>0 && n<INT_MAX)?0:1;}\n' > "$work/descriptor-probe.c"
+"$CC" -Werror=implicit-function-declaration "$work/descriptor-probe.c" -o "$work/descriptor-probe"
+echo "PHP86_ANDROID_DESCRIPTOR_CONFIG_OK $abi"
 make -j"$(nproc)" 2>&1 | tee "$work/build.log"
 test -f libs/libphp.so
 mkdir -p "$out/$abi" "$out/licenses"

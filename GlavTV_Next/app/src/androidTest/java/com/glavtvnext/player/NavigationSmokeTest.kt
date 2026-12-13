@@ -19,11 +19,12 @@ class NavigationSmokeTest {
             val tv=InstrumentationRegistry.getInstrumentation().targetContext.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_TYPE_MASK == android.content.res.Configuration.UI_MODE_TYPE_TELEVISION
             if(tv) {
                 // Initial TV focus is on Catalog; exercise real remote D-pad events.
-                device.pressDPadDown()
-                device.pressDPadDown()
-                device.pressDPadDown()
-                device.pressDPadDown()
-                device.pressDPadCenter()
+                val menu=listOf("Избранное","История","Источники","Настройки")
+                for(label in menu){
+                    assertTrue("D-pad down failed",device.pressDPadDown())
+                    assertTrue("TV focus did not reach "+label,device.wait(Until.hasObject(By.desc(label).focused(true)),5000))
+                }
+                assertTrue("D-pad select failed",device.pressDPadCenter())
             } else {
                 val settings=device.wait(Until.findObject(By.desc("Настройки")),3000)
                 if(settings==null){

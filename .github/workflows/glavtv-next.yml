@@ -173,7 +173,7 @@ jobs:
           target: ${{ steps.tv-image.outputs.target }}
           arch: ${{ steps.tv-image.outputs.arch }}
           disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
           script: cd GlavTV_Next && gradle --no-daemon :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.glavtvnext.player.NavigationSmokeTest && bash ../.github/scripts/glavtv-device-audit.sh
       - name: Upload TV diagnostics
         if: always()
@@ -409,23 +409,35 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Check public animation metadata catalogue pages
+      - name: Check distinct real public animation metadata catalogue pages
         run: |
           python3 - <<'PY'
           import urllib.request, urllib.parse, re
+          from html.parser import HTMLParser
+          class Catalogue(HTMLParser):
+              def __init__(self):
+                  super().__init__()
+                  self.ids=set()
+              def handle_starttag(self,tag,attrs):
+                  if tag!="a":return
+                  url=urllib.parse.urlsplit(urllib.parse.urljoin("https://mults.info/mults/",dict(attrs).get("href","")))
+                  if url.scheme=="https" and url.netloc in ("mults.info","www.mults.info") and url.path=="/mults/" and re.fullmatch(r"id=\d+",url.query):
+                      self.ids.add(url.query)
           seen=[]
           for page in (1,2):
-              req=urllib.request.Request("https://mults.info/mults/?p="+str(page),headers={"Accept":"text/html"})
+              req=urllib.request.Request("https://mults.info/mults/?p="+str(page),headers={"Accept":"text/html","Cache-Control":"no-cache"})
               with urllib.request.urlopen(req,timeout=25) as response:
                   assert urllib.parse.urlsplit(response.geturl()).hostname in ("mults.info","www.mults.info")
                   charset=response.headers.get_content_charset() or "windows-1251"
                   data=response.read(8*1024*1024+1)
               assert len(data)<=8*1024*1024
               text=data.decode(charset,errors="replace")
-              titles=set(re.findall(r'(?:alt|title)\s*=\s*["\x27]([^"\x27]{3,250})["\x27]',text,re.I))
-              assert re.search(r'(?:19|20)\d{2}',text) and len(titles)>5
-              seen.append(titles)
-          assert seen[1]-seen[0],"No different metadata on page 2"
+              parser=Catalogue()
+              parser.feed(text)
+              assert len(parser.ids)>5, "No actual catalogue item links on page "+str(page)
+              seen.append(parser.ids)
+              print("Page",page,"unique catalogue item IDs",len(parser.ids))
+          assert seen[1]-seen[0] and seen[0]-seen[1],"No distinct catalogue item IDs between pages"
           print("MULTS_METADATA_PAGES_OK")
           PY
 

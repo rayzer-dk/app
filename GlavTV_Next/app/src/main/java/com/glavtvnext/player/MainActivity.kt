@@ -5,6 +5,7 @@ import android.app.UiModeManager
 import android.view.KeyEvent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.foundation.border
 import android.content.res.Configuration
@@ -333,7 +334,7 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
     }
     val landscape = androidx.compose.ui.platform.LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     val tv = (context.getSystemService(android.content.Context.UI_MODE_SERVICE) as UiModeManager).currentModeType == Configuration.UI_MODE_TYPE_TELEVISION
-    val initialFocus = remember { FocusRequester() }
+    val navFocus = remember { List(5) { FocusRequester() } }
     val pages = listOf("Каталог", "Избранное", "История", "Источники", "Настройки")
     val pageIcons = listOf(R.drawable.n_catalog,R.drawable.n_favorite,R.drawable.n_history,R.drawable.n_sources,R.drawable.p_settings)
     MaterialTheme(colorScheme = if (theme == "Тёмная" || theme == "Системная" && isSystemInDarkTheme()) night else day) {
@@ -373,7 +374,10 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
                         if (wide) Column(Modifier.width(menuWidth).fillMaxHeight().background(MaterialTheme.colorScheme.surface).padding(vertical=10.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(8.dp)) {
                             pages.forEachIndexed { index,p ->
                                 var focused by remember { mutableStateOf(false) }
-                                val mod=Modifier.size(52.dp).then(if(index==0 && tv) Modifier.focusRequester(initialFocus) else Modifier).onFocusChanged{focused=it.isFocused}.border(if(focused)2.dp else 0.dp,if(focused)MaterialTheme.colorScheme.primary else Color.Transparent,RoundedCornerShape(14.dp))
+                                val mod=Modifier.size(52.dp).then(if(tv) Modifier.focusRequester(navFocus[index]).focusProperties {
+                                    up=if(index>0)navFocus[index-1] else FocusRequester.Cancel
+                                    down=if(index<navFocus.lastIndex)navFocus[index+1] else FocusRequester.Cancel
+                                } else Modifier).onFocusChanged{focused=it.isFocused}.border(if(focused)2.dp else 0.dp,if(focused)MaterialTheme.colorScheme.primary else Color.Transparent,RoundedCornerShape(14.dp))
                                 IconButton(onClick={page=p;openCatalog(null)},modifier=mod){
                                     Surface(shape=RoundedCornerShape(14.dp),color=if(page==p)MaterialTheme.colorScheme.primaryContainer else Color.Transparent){
                                         Icon(painterResource(pageIcons[index]),contentDescription=p,modifier=Modifier.padding(12.dp).size(24.dp),tint=if(page==p)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
@@ -582,7 +586,7 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
                             }
                         }
                     }
-                    if(wide) Row(Modifier.fillMaxSize()){nav();body(Modifier.weight(1f).fillMaxHeight()); if(tv) LaunchedEffect(Unit){initialFocus.requestFocus()}} else Column(Modifier.fillMaxSize()){body(Modifier.weight(1f).fillMaxWidth());nav()}
+                    if(wide) Row(Modifier.fillMaxSize()){nav();body(Modifier.weight(1f).fillMaxHeight()); if(tv) LaunchedEffect(Unit){navFocus[pages.indexOf(page).coerceIn(0,navFocus.lastIndex)].requestFocus()}} else Column(Modifier.fillMaxSize()){body(Modifier.weight(1f).fillMaxWidth());nav()}
                 }
             }
             if(confirmRestricted) AlertDialog(onDismissRequest={confirmRestricted=false},title={Text("Показать разделы 18+?")},text={Text("Только для совершеннолетних. Настройка не снимает ограничений поставщика и не подтверждает возраст.")},confirmButton={TextButton(onClick={showRestricted=true;store.set("showRestricted","true");confirmRestricted=false;page="Каталог";openCatalog(null);catalogFilter="18+"}){Text("Мне есть 18")}},dismissButton={TextButton(onClick={confirmRestricted=false}){Text("Отмена")}})
