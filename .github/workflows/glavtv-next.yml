@@ -45,6 +45,8 @@ jobs:
           PY
       - name: Capture real public catalogue fallback data
         run: python3 legacy-runtime/capture-catalogs.py app/src/main/assets/catalog-snapshots
+      - name: Test private original source import and preflight
+        run: python3 -m unittest discover -s legacy-runtime -p "test_*.py"
       - run: gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:lintDebug
       - name: Print complete lint report
         if: always()

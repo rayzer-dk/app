@@ -117,14 +117,20 @@ def serve(root,port):
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument("command",choices=["prepare","probe","invoker-probe","diagnose","serve"])
+    p.add_argument("command",choices=["prepare","prepare-full","probe","invoker-probe","diagnose","serve"])
     p.add_argument("--root",type=pathlib.Path,required=True)
     p.add_argument("--apk",type=pathlib.Path)
+    p.add_argument("--archive",type=pathlib.Path)
+    p.add_argument("--authorized-service",action="append",default=[])
     p.add_argument("--port",type=int,default=19090)
     a=p.parse_args();root=a.root.expanduser().resolve()
     if a.command=="prepare":
         if a.apk is None:p.error("--apk is required")
         prepare(a.apk,root)
+    elif a.command=="prepare-full":
+        if a.archive is None or not a.authorized_service:p.error("--archive and explicitly authorized service IDs required")
+        from full_import import import_full
+        print(json.dumps(import_full(a.archive,root,a.authorized_service),indent=2))
     elif a.command=="probe":probe(root)
     elif a.command=="invoker-probe":invoker_probe(root)
     elif a.command=="diagnose":print(json.dumps(diagnose(root),indent=2))

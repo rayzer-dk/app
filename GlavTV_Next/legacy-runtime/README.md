@@ -23,3 +23,7 @@ No provider access is implied by installing this companion. The original module 
 ### Readiness preflight
 
 `python preflight.py --root ./private-runtime --require-ready` validates all seven common framework components, core files, local config presence and the explicit service approval policy. It does not read account settings or execute modules. Exit 2 means the installation is incomplete. Even a structural pass does not verify a live catalogue or embedded Android PHP. The base APK deliberately fails the readiness check because downloaded modules are absent; the CI test checks that this condition is correctly rejected. The server launcher refuses incomplete installations. Do not count this as an integrated provider or a production-ready standalone app.
+
+### Full local source archive
+
+The `prepare-full` command imports the exact inspected FULL archive into a new private runtime directory, with explicitly authorized service IDs. It copies common source and only those selected service folders, preserves original checks, and excludes the original account configuration and update packages. `approved-services.json` remains empty until a local approval policy and normal configuration are supplied. The import report distinguishes missing implementations from imported code. It does not claim live catalogue availability or standalone Android execution.
