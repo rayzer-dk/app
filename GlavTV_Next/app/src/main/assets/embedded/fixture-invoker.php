@@ -1,7 +1,12 @@
 <?php
 // Independent transport fixture, never a provider implementation.
 if (!class_exists('Invoker')) {
-    class ConfigFile {function __construct($path){} function set($key,$value){}}
+    class ConfigFile {
+        private $values=[];
+        function __construct($path){}
+        function set($key,$value){$this->values[$key]=$value;}
+        function get($key,$default=''){return $this->values[$key]??$default;}
+    }
     class LangTools {function __construct($lang){}}
     class Channel {}
     class Invoker {

@@ -107,6 +107,8 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
     val legacySession=remember { LegacySession(store.get("legacyServer")) }
     var theme by remember { mutableStateOf(store.get("theme", "Системная")) }
     var quality by remember { mutableStateOf(store.get("quality", "Авто")) }
+    var originalQuality by remember { mutableStateOf(store.get("originalQuality", "720p")) }
+    var originalPlayback by remember { mutableStateOf(false) }
     var feeds by remember { mutableStateOf(store.feeds()) }
     var videos by remember { mutableStateOf(store.cache()) }
     var favorites by remember { mutableStateOf(store.ids("favorites")) }
@@ -348,9 +350,12 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
             if(officialPlaying!=null){
                 OfficialSitePlayer(requireNotNull(officialPlaying)){officialPlaying=null}
             } else if (current != null) {
-                BackHandler { playing = null;nativeOrigin=null }
-                if(current.mediaKind()==MediaKind.IMAGE)PhotoViewer(current){playing=null}
-                else Playback(current, quality, store, { quality = it; store.set("quality", it) }, { playing = null;nativeOrigin=null }, playerChanged, onOfficialFallback=nativeOrigin?.let{original->{playing=null;nativeOrigin=null;playOfficialPage(original)}})
+                BackHandler { playing = null;nativeOrigin=null;originalPlayback=false }
+                if(current.mediaKind()==MediaKind.IMAGE)PhotoViewer(current){playing=null;originalPlayback=false}
+                else Playback(current, if(originalPlayback) originalQuality else quality, store, {
+                    if(originalPlayback){originalQuality=it;store.set("originalQuality",it)}
+                    else {quality=it;store.set("quality",it)}
+                }, { playing = null;nativeOrigin=null;originalPlayback=false }, playerChanged, onOfficialFallback=nativeOrigin?.let{original->{playing=null;nativeOrigin=null;originalPlayback=false;playOfficialPage(original)}})
             } else if(playlistsOpen){
                 PersonalPlaylistScreen(store, displayVideos, {playlistsOpen=false}, {play(it)})
             } else if(globalSearchOpen){
@@ -366,7 +371,7 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
             } else if(epgOpen){
                 EpgScreen(store){epgOpen=false}
             } else if(legacyOpen){
-                LegacyBrowser(legacySession,showRestricted,{store.set("legacyServer",it)},{legacyOpen=false},{play(it)})
+                LegacyBrowser(legacySession,showRestricted,{store.set("legacyServer",it)},{legacyOpen=false;originalPlayback=false},{video->originalPlayback=true;play(video)})
             } else {
                 BackHandler(enabled=page=="Каталог" && openedCatalog!=null) { openCatalog(null) }
                 BoxWithConstraints(Modifier.fillMaxSize().systemBarsPadding()) {
