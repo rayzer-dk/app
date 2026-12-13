@@ -27,7 +27,7 @@ internal fun NativeLookupScreen(source: SourceDescriptor, onPlay: (Video) -> Uni
     val scope = rememberCoroutineScope()
     val preferences = remember { Store(context) }
     val credentials = remember { LookupCredentials(context) }
-    var query by remember(source.id) { mutableStateOf(if(source.id in blenderChannels.keys)"" else defaultPublicQuery(source.id)) }
+    var query by remember(source.id) { mutableStateOf(if(source.id in blenderChannels.keys)"" else if(source.id=="rutube")"документальный фильм" else defaultPublicQuery(source.id)) }
     var token by remember(source.id) { mutableStateOf("") }
     var savedToken by remember(source.id) { mutableStateOf(false) }
     var rememberToken by remember(source.id) { mutableStateOf(true) }
@@ -81,14 +81,14 @@ internal fun NativeLookupScreen(source: SourceDescriptor, onPlay: (Video) -> Uni
             } finally { busy = false }
         }
     }
-    LaunchedEffect(source.id) { if(source.id in externalVideoSources)search(false) }
+    LaunchedEffect(source.id) { if(source.id in externalVideoSources || source.id=="rutube")search(false) }
     BackHandler(onBack = onClose)
     Column(Modifier.fillMaxSize().systemBarsPadding().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = onClose) { Text("Назад") }
             Text(source.title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
         }
-        Text(if (source.id == "vkt") "Мои видео VK через официальный API. Просмотр в VK; закрытые записи не импортируются." else if (source.id == "nasa_video") "Официальная видеотека NASA. Просмотр открытых MP4 в приложении или на сайте." else if(source.id in externalVideoSources) "Официальный видеокаталог; просмотр на сайте поставщика." else if (source.id == "rutube") "Поиск видео; просмотр на сайте поставщика." else "Поиск метаданных; фильмы не воспроизводятся этим модулем.", style = MaterialTheme.typography.bodySmall)
+        Text(if (source.id == "vkt") "Мои видео VK через официальный API. Просмотр в VK; закрытые записи не импортируются." else if (source.id == "nasa_video") "Официальная видеотека NASA. Просмотр открытых MP4 в приложении или на сайте." else if(source.id in externalVideoSources) "Официальный видеокаталог; просмотр на сайте поставщика." else if (source.id == "rutube") "Поиск видео и просмотр в официальном плеере внутри приложения." else "Поиск метаданных; фильмы не воспроизводятся этим модулем.", style = MaterialTheme.typography.bodySmall)
         if (source.id in credentialSources) {
             OutlinedTextField(token, { token = it.trim(); next = false }, Modifier.fillMaxWidth(), label = { Text(when(source.id) { "themoviedb" -> "Свой TMDB API Read Access Token"; "vkt" -> "Свой пользовательский VK access token"; else -> "Свой API-ключ Kinopoisk Unofficial" }) }, visualTransformation = PasswordVisualTransformation(), singleLine = true, enabled = !busy)
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -118,7 +118,7 @@ internal fun NativeLookupScreen(source: SourceDescriptor, onPlay: (Video) -> Uni
             (source.id != "vkt" && source.id !in blenderChannels.keys) ||
                 it.title.contains(query.trim(), true) || it.description.contains(query.trim(), true)
         }
-        val playable = source.id == "nasa_video" || source.id in blenderChannels.keys ||
+        val playable = source.id == "rutube" || source.id == "nasa_video" || source.id in blenderChannels.keys ||
             source.id in archiveCollections || source.id == "commons_video"
         if (!busy && visible.isEmpty()) {
             Text(if (onlyFavorites) "Избранное пока пусто" else if (rows.isNotEmpty()) "Нет совпадений" else "Каталог пока пуст. Обновите его или измените запрос.", style = MaterialTheme.typography.bodyMedium)
@@ -145,6 +145,7 @@ internal fun NativeLookupScreen(source: SourceDescriptor, onPlay: (Video) -> Uni
                         scope.launch {
                             try {
                                 val video=when(source.id){
+                                    "rutube"->Video(videoId(row.url),row.title,row.url,row.image,"RuTube",row.description,RUTUBE_PAGE,sourceId="rutube").takeIf(::officialPagePlayback)
                                     "nasa_video"->resolveNasaVideo(row)
                                     "commons_video"->resolveCommonsFilm(row)
                                     in archiveCollections->resolveArchiveFilm(source.id,row)

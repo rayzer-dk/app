@@ -6,7 +6,7 @@ import javax.net.ssl.HttpsURLConnection
 import org.jsoup.Jsoup
 
 internal enum class MediaKind(val label:String){VIDEO("Видео"),AUDIO("Аудио"),IMAGE("Фото"),UNKNOWN("Другие")}
-private val pageTypes by lazy { setOf(YOUTUBE_PAGE,FIRST_CHANNEL_PAGE,NTV_PAGE,MOSFILM_PAGE,PEREDELKA_PAGE,RADIOPOTOK_PAGE) }
+private val pageTypes by lazy { setOf(YOUTUBE_PAGE,FIRST_CHANNEL_PAGE,NTV_PAGE,MOSFILM_PAGE,PEREDELKA_PAGE,RADIOPOTOK_PAGE,RUTUBE_PAGE) }
 private val extensions=mapOf(
     "mp4" to "video/mp4","m4v" to "video/mp4","mov" to "video/quicktime","mkv" to "video/x-matroska",
     "webm" to "video/webm","avi" to "video/x-msvideo","mpg" to "video/mpeg","mpeg" to "video/mpeg",

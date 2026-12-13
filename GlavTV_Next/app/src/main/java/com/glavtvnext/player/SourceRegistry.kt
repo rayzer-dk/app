@@ -76,7 +76,7 @@ fun sampleVideos(): List<Video> = publicSamples.map {
 val additionalSources = listOf(
     SourceDescriptor("imdb","IMDb","Kotlin: метаданные и постер по ID; сеть проверяется"),
     SourceDescriptor("kinovod","KinoVod","В исходном архиве отсутствует обработчик каталога; доступен импорт собственного медиакаталога"),
-    SourceDescriptor("rutube","RuTube","Kotlin: поиск видео; просмотр на сайте; сеть проверяется"),
+    SourceDescriptor("rutube","RuTube","Kotlin: поиск видео и официальный плеер внутри приложения; сеть проверяется"),
     SourceDescriptor("kinogo","KinoGo","Исходный адаптер отсутствует в предоставленном архиве; доступен импорт собственного медиакаталога"),
     SourceDescriptor("chto_gde_kogda","Что? Где? Когда?","Официальная лента YouTube; доступ проверяется при загрузке"),
     SourceDescriptor("peredelka","Переделка","Официальные каталоги Квартирный вопрос и Дачный ответ; загрузка проверяется"),

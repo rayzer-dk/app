@@ -2,7 +2,7 @@ name: GlavTV PHP 8.6 Android runtime ABI
 on:
   push:
     branches: ['glavtv-next/v1.0.0']
-    paths: ['GlavTV_Next/native-php86/**', 'GlavTV_Next/app/src/main/java/com/glavtvnext/player/NativePhp86*.kt', 'GlavTV_Next/app/src/main/AndroidManifest.xml', '.github/scripts/glavtv-native-device-test.sh', 'GlavTV_Next/app/src/androidTest/java/com/glavtvnext/player/NativePhp86RuntimeTest.kt', '.github/workflows/glavtv-php86-core.yml']
+    paths: ['GlavTV_Next/native-php86/**', 'GlavTV_Next/app/src/main/assets/embedded/**', 'GlavTV_Next/app/build.gradle.kts', 'GlavTV_Next/app/src/main/java/com/glavtvnext/player/NativePhp86*.kt', 'GlavTV_Next/app/src/main/AndroidManifest.xml', '.github/scripts/glavtv-native-device-test.sh', 'GlavTV_Next/app/src/androidTest/java/com/glavtvnext/player/NativePhp86RuntimeTest.kt', '.github/workflows/glavtv-php86-core.yml']
   workflow_dispatch:
     inputs:
       profile:
@@ -148,5 +148,5 @@ jobs:
           PY
       - uses: actions/upload-artifact@v4
         with:
-          name: GlavTV-Next-1.0.0-PHP86-${{ env.PHP86_PROFILE }}-runtime-test
+          name: GlavTV-Next-1.0.1-PHP86-${{ env.PHP86_PROFILE }}-runtime-test
           path: GlavTV_Next/app/build/outputs/apk/debug/*.apk

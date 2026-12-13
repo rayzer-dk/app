@@ -329,6 +329,7 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
             }
             return
         }
+        if(video.mime==RUTUBE_PAGE){playOfficialPage(video);return}
         if(video.mime==YOUTUBE_PAGE){
             if(!youtubeWatchUrl(video.url)){notice="Некорректная ссылка YouTube";return}
             try {
@@ -500,7 +501,7 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
                                     Text("Встроенный PHP",style=MaterialTheme.typography.titleLarge)
                                     NativePhp86Diagnostics()
                                     NativeOriginalCoreDiagnostics()
-                                    Text("Версия 1.0.0 • тест совместимости ядра")
+                                    Text("Версия 1.0.1 • тест совместимости ядра")
                                 }
                                 else -> {
                                     if(page=="Каталог" && activeGroup==null){
@@ -513,10 +514,10 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
                                         }
                                         val matching=groups.filter{it.title.contains(sourceQuery.trim(),true) && when(catalogFilter){
                                             "Оригинальные" -> it.id.startsWith("source:") && it.id.removePrefix("source:") in originalCatalogIds
-                                            "Доступные" -> it.count>0 || it.id.removePrefix("source:") in externalVideoSources || it.id.removePrefix("source:") in bundledDirectorySources
+                                            "Доступные" -> it.count>0 || it.id.removePrefix("source:") in (externalVideoSources+setOf("rutube")) || it.id.removePrefix("source:") in bundledDirectorySources
                                             "Настроенные" -> it.connected
                                             "ТВ" -> it.count>0 && it.television && !it.ageRestricted
-                                            "Видео" -> (it.count>0 || it.id.removePrefix("source:") in externalVideoSources) && !it.television && !it.ageRestricted
+                                            "Видео" -> (it.count>0 || it.id.removePrefix("source:") in (externalVideoSources+setOf("rutube"))) && !it.television && !it.ageRestricted
                                             "18+" -> it.count>0 && it.ageRestricted
                                             else -> true
                                         }}
@@ -533,7 +534,7 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
                                             items(matching,key={it.id}) { group -> CatalogTile(group){
                                                 val id=group.id.removePrefix("source:")
                                                 when {
-                                                    id in externalVideoSources -> lookupSource=externalSources.first{it.id==id}
+                                                    id in externalVideoSources || id=="rutube" -> lookupSource=visibleSources(showRestricted).first{it.id==id}
                                                     id=="tvclub" && !group.connected -> tvClubOpen=true
                                                     !group.connected && !group.ageRestricted && id in originalCatalogIds &&
                                                         validLegacyServer(legacySession.root) -> openOriginalSource(id)

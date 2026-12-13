@@ -19,11 +19,13 @@ import java.util.Locale
 
 // The publisher's own page is shown as-is, with its normal ads, login, and access restrictions.
 // No JavaScript injection, bridge, request rewriting, certificate exceptions or token extraction.
+internal const val RUTUBE_PAGE = "application/vnd.glavtv.rutube-page"
 internal fun officialPagePlayback(video:Video):Boolean=runCatching{
     val u=URI(video.url)
     if(!httpsUrl(video.url) || u.port!=-1 || u.rawQuery!=null || u.fragment!=null)return@runCatching false
     val host=u.host.lowercase(Locale.ROOT)
     when(video.mime){
+        RUTUBE_PAGE->host=="rutube.ru" && u.path.matches(Regex("/video/[a-fA-F0-9]{32}/"))
         RADIOPOTOK_PAGE->radioPotokStationUrl(video.url)
         FIRST_CHANNEL_PAGE->host in setOf("www.1tv.ru","1tv.ru") &&
             u.path.startsWith("/shows/chto-gde-kogda/") && u.path.trimEnd('/')!="/shows/chto-gde-kogda/vypuski"
