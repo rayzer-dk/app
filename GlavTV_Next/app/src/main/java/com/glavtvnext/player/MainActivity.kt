@@ -510,7 +510,7 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
                                     Text("Встроенный PHP",style=MaterialTheme.typography.titleLarge)
                                     NativePhp86Diagnostics()
                                     NativeOriginalCoreDiagnostics()
-                                    Text("Версия 1.0.4 • тест совместимости ядра")
+                                    Text("Версия 1.0.5 • встроенный PHP")
                                 }
                                 else -> {
                                     if(page=="Каталог" && activeGroup==null){

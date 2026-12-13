@@ -77,7 +77,9 @@ internal fun prepareEmbeddedCatalog(context:Context,request:String):File{
 
 internal suspend fun fetchEmbeddedLegacyPage(context:Context,url:String):LegacyPage{
     embeddedQuery(url)
-    val xml=probeNativePhp86(context,7,url) ?: error("Встроенный каталог не запустился или превысил время ожидания")
+    check(NativePhp86.isAvailable()){"В этой сборке отсутствуют библиотеки PHP. Требуется полный APK с PHP 8.6."}
+    check(inspectOriginalProviderPack(context)!=null){"Оригинальные модули не импортированы или повреждены. Импортируйте проверенный GlavTV_FULL.zip в настройках."}
+    val xml=probeNativePhp86(context,7,url) ?: error("PHP загружен, но диспетчер не вернул ответ за 30 секунд.")
     val parsed=parseLegacyPage(xml,url)
     fun clean(node:LegacyNode):LegacyNode = node.copy(
         image=node.image.takeUnless{legacySameOrigin(EMBEDDED_CATALOG_ROOT,it)}.orEmpty(),

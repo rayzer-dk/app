@@ -2,7 +2,7 @@ name: GlavTV PHP 8.6 Android runtime ABI
 on:
   push:
     branches: ['glavtv-next/v1.0.0']
-    paths: ['GlavTV_Next/native-php86/**', 'GlavTV_Next/app/src/main/assets/embedded/**', 'GlavTV_Next/app/build.gradle.kts', 'GlavTV_Next/app/src/main/java/com/glavtvnext/player/NativePhp86*.kt', 'GlavTV_Next/app/src/main/AndroidManifest.xml', '.github/scripts/glavtv-native-device-test.sh', 'GlavTV_Next/app/src/androidTest/java/com/glavtvnext/player/NativePhp86RuntimeTest.kt', '.github/workflows/glavtv-php86-core.yml']
+    paths: ['GlavTV_Next/**', '.github/scripts/glavtv-native-device-test.sh', '.github/workflows/glavtv-php86-core.yml', '.github/workflows/glavtv-next.yml']
   workflow_dispatch:
     inputs:
       profile:
@@ -12,6 +12,7 @@ on:
         default: extensions
 permissions:
   contents: read
+  actions: read
 env:
   PHP86_PROFILE: ${{ inputs.profile || 'extensions' }}
 jobs:
@@ -128,9 +129,29 @@ jobs:
       - name: Install Android SDK
         run: |
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'build-tools;36.0.0' 'build-tools;36.0.0'
-      - name: Build experimental native APK
+      - name: Bundle recovered original GlavTV source artwork
+        env:
+          GH_TOKEN: ${{ github.token }}
         working-directory: GlavTV_Next
-        run: gradle --no-daemon :app:assembleDebug :app:lintDebug
+        run: |
+          gh run download 48654180254 --name catalog-arm64-export --dir "$RUNNER_TEMP/glavtv-original" --repo "$GITHUB_REPOSITORY"
+          python3 - <<'PY'
+          import pathlib, os, re, shutil
+          folder=pathlib.Path(os.environ["RUNNER_TEMP"])/"glavtv-original"/"original-logos"
+          dest=pathlib.Path("app/src/main/assets/source-logos")
+          dest.mkdir(parents=True,exist_ok=True)
+          for p in folder.glob("*.png"):
+              if re.fullmatch(r"[a-z0-9_]+\.png",p.name) and 8<p.stat().st_size<200000 and p.read_bytes()[:8]==b"\x89PNG\r\n\x1a\n":
+                  shutil.copyfile(p,dest/p.name)
+          assert len(list(dest.glob("*.png")))==28
+          print("ORIGINAL_LOGOS_OK: 28")
+          PY
+      - name: Capture real public catalogue fallback data
+        working-directory: GlavTV_Next
+        run: python3 legacy-runtime/capture-catalogs.py app/src/main/assets/catalog-snapshots
+      - name: Build unified APK with PHP and real catalogue snapshots
+        working-directory: GlavTV_Next
+        run: gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:lintDebug
       - name: Verify native libraries and 16 KiB ZIP alignment
         working-directory: GlavTV_Next
         run: |
@@ -148,5 +169,5 @@ jobs:
           PY
       - uses: actions/upload-artifact@v4
         with:
-          name: GlavTV-Next-1.0.4-PHP86-${{ env.PHP86_PROFILE }}-runtime-test
+          name: GlavTV-Next-1.0.5-PHP86-${{ env.PHP86_PROFILE }}
           path: GlavTV_Next/app/build/outputs/apk/debug/*.apk

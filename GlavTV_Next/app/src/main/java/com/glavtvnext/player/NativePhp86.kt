@@ -8,6 +8,7 @@ internal object NativePhp86 {
             System.loadLibrary("glavtv_php86")
         }.onFailure { android.util.Log.e("GlavTVPhp86", "Native library loading failed", it) }.isSuccess
     }
+    fun isAvailable():Boolean=loaded
     private external fun probe(page: Int, directory:String): ByteArray?
     fun check(page:Int,directory:java.io.File):String? {
         require(page in 1..7)

@@ -8,7 +8,8 @@ FEEDS=[("youtube","https://www.youtube.com/feeds/videos.xml?channel_id="+c,c) fo
     ("ntv","https://www.ntv.ru/peredacha/svoya_igra/issues/58980?page=1","ntv.ru"),
     ("mosfilm","https://www.mosfilm.ru/cinema/films/","mosfilm.ru"),
     ("peredelka","https://peredelka.tv/episodes/kv/","kv"),
-    ("peredelka","https://peredelka.tv/episodes/do/","do")
+    ("peredelka","https://peredelka.tv/episodes/do/","do"),
+    ("filmix-metadata","https://filmix.pub/","filmix")
 ]
 CAP=8*1024*1024
 OUT=pathlib.Path(sys.argv[1])
@@ -28,6 +29,14 @@ def count(kind,data,expected):
         return sum(e.findtext("y:channelId",namespaces=ns)==expected and bool(e.findtext("a:title",namespaces=ns)) and bool(re.fullmatch(r"[A-Za-z0-9_-]{11}",e.findtext("y:videoId",default="",namespaces=ns))) for e in root.findall("a:entry",ns))
     if kind=="1tv":
         return sum(isinstance(e,dict) and bool(e.get("title")) and "/shows/chto-gde-kogda/" in e.get("href","") for e in json.loads(data)["data"])
+    if kind=="filmix-metadata":
+        from html.parser import HTMLParser
+        class FilmCards(HTMLParser):
+            def __init__(self):super().__init__();self.cards=0
+            def handle_starttag(self,tag,attrs):
+                a=dict(attrs)
+                if tag=="article" and "shortstory" in a.get("class","").split():self.cards+=1
+        p=FilmCards();p.feed(data.decode("utf-8",errors="replace"));return p.cards
     if kind=="peredelka":
         from html.parser import HTMLParser
         class Cards(HTMLParser):

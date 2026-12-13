@@ -38,3 +38,19 @@ internal suspend fun loadOnlineProviderMetadata(source:String,page:Int,query:Str
     require(rows.isNotEmpty()){"Filmix: публичный каталог недоступен или формат изменился"}
     PublicArchivePage(rows,false)
 }
+
+// Only the previously captured public metadata from a successful HTTPS build fetch.
+// This is explicitly dated catalogue information, not a live playback result.
+internal data class FilmixMetadataSnapshot(val rows:List<ProviderMovie>,val captured:String)
+internal suspend fun loadFilmixMetadataSnapshot(context:android.content.Context):FilmixMetadataSnapshot?=withContext(Dispatchers.IO){
+    try{
+        val id=videoId(FILMIX_PUBLIC_METADATA)
+        val path="catalog-snapshots/"+id
+        val body=context.assets.open(path+".txt").use{CatalogTransport.readBounded(it)}
+        val date=context.assets.open(path+".date").use{CatalogTransport.readBounded(it,64)}.trim()
+        require(date.matches(Regex("""\d{4}-\d{2}-\d{2}""")))
+        val rows=parseProviderMetadata("filmix",body,FILMIX_PUBLIC_METADATA)
+        if(rows.isEmpty())null else FilmixMetadataSnapshot(rows,date)
+    }catch(e:kotlinx.coroutines.CancellationException){throw e}
+    catch(_:Exception){null}
+}

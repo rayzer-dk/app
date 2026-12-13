@@ -61,10 +61,6 @@ jobs:
             GlavTV_Next/app/build/reports/
             GlavTV_Next/app/build/test-results/
             GlavTV_Next/app/src/main/assets/catalog-snapshots/report.json
-      - uses: actions/upload-artifact@v4
-        with:
-          name: GlavTV-Next-1.0.4-debug
-          path: GlavTV_Next/app/build/outputs/apk/debug/*.apk
   playback:
     needs: build
     runs-on: ubuntu-latest
@@ -117,7 +113,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: GlavTV-Next-playback-results-1.0.4
+          name: GlavTV-Next-playback-results-1.0.5
           path: |
             GlavTV_Next/app/build/reports/androidTests/
             GlavTV_Next/app/build/outputs/androidTest-results/
@@ -182,7 +178,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: GlavTV-Next-TV-results-1.0.4
+          name: GlavTV-Next-TV-results-1.0.5
           path: |
             GlavTV_Next/app/build/reports/androidTests/
             GlavTV_Next/app/build/outputs/androidTest-results/

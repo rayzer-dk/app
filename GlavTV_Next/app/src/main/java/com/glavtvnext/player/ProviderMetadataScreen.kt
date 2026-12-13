@@ -67,7 +67,12 @@ internal fun ProviderMetadataScreen(source: SourceDescriptor, onImportMedia:()->
                 if(!append){year="";genre="";quality="";country="";kind="";ratingFilter="";translation=""}
                 message="Записей: "+rows.size
             }catch(e:CancellationException){throw e}
-            catch(e:Exception){message=catalogError(e)}
+            catch(e:Exception){
+                val reason=catalogError(e)
+                val snapshot=if(source.id=="filmix" && rows.isEmpty())loadFilmixMetadataSnapshot(context) else null
+                if(snapshot!=null){rows=snapshot.rows;online=false;hasNext=false;message="Сохранённый каталог от "+snapshot.captured+". "+reason+". Видео не проверено."}
+                else message=reason
+            }
             finally{busy=false}
         }
     }

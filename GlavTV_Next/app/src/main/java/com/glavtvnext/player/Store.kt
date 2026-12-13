@@ -123,8 +123,15 @@ suspend fun loadCatalogSnapshot(feed:Feed,context:Context):CatalogSnapshot?=with
 }
 fun catalogError(e:Exception):String{
     val status=Regex("""HTTP\s+([1-5]\d{2})""").find(e.message.orEmpty())?.groupValues?.get(1)
+    val causes=generateSequence<Throwable>(e){it.cause?.takeUnless{cause->cause===it}}.take(12).toList()
     return when{
         status!=null->"HTTP "+status
+        causes.any{it is java.security.cert.CertificateExpiredException}->"TLS: срок действия сертификата истёк"
+        causes.any{it is java.security.cert.CertificateNotYetValidException}->"TLS: сертификат ещё недействителен; проверьте дату устройства"
+        causes.any{it is java.security.cert.CertPathValidatorException}->"TLS: цепочка сертификатов не прошла проверку Android"
+        causes.any{it is javax.net.ssl.SSLPeerUnverifiedException}->"TLS: имя сервера или сертификат не подтверждены"
+        causes.any{it is javax.net.ssl.SSLHandshakeException}->"TLS: сервер и Android не смогли установить защищённое соединение"
+        causes.any{it is javax.net.ssl.SSLProtocolException}->"TLS: ошибка протокола защищённого соединения"
         e is java.net.UnknownHostException->"Сервер не найден (DNS)"
         e is java.net.SocketTimeoutException->"Сервер не отвечает"
         e is java.net.ConnectException->"Сервер отклонил соединение"
