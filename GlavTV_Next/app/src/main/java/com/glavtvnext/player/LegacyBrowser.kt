@@ -27,6 +27,7 @@ class LegacySession(initial:String){
     var currentUrl by mutableStateOf(initial)
     var trail by mutableStateOf<List<Pair<String,LegacyPage>>>(emptyList())
     var query by mutableStateOf("")
+    var requestedSource by mutableStateOf<String?>(null)
     var revision by mutableIntStateOf(0)
     var position by mutableStateOf(0 to 0)
     private val savedPositions=mutableMapOf<String,Pair<Int,Int>>()
@@ -65,7 +66,28 @@ class LegacySession(initial:String){
     }
     fun back(){if(!busy){if(!session.back())onClose();error=""}}
     BackHandler{if(choice.isNotEmpty())choice=emptyList() else if(configure && session.root.isNotBlank())configure=false else back()}
-    LaunchedEffect(session.root){if(validLegacyServer(session.root) && session.current==null)load(session.root,false)}
+    LaunchedEffect(session.root,session.requestedSource){
+        val id=session.requestedSource
+        if(id==null){
+            if(validLegacyServer(session.root) && session.current==null)load(session.root,false)
+        }else if(validLegacyServer(session.root)){
+            busy=true;error=""
+            try{
+                val menu=fetchLegacyPage(session.root,session.root)
+                val link=legacySourceLink(session.root,menu,id)
+                session.current=menu;session.currentUrl=session.root;session.trail=emptyList()
+                session.query="";session.position=0 to 0;session.revision++
+                if(link==null)error="Источник не опубликован на подключённом совместимом сервере"
+                else{
+                    val next=fetchLegacyPage(session.root,link)
+                    session.trail=listOf(session.root to menu)
+                    session.current=next;session.currentUrl=link;session.revision++
+                }
+            }catch(e:CancellationException){throw e}
+            catch(e:Exception){error=e.message?.take(200) ?: "Не удалось открыть оригинальный каталог"}
+            finally{session.requestedSource=null;busy=false}
+        }
+    }
     Column(Modifier.fillMaxSize().systemBarsPadding().padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
         Row(verticalAlignment=Alignment.CenterVertically){
             IconButton(onClick={back()}){Icon(painterResource(R.drawable.p_back),contentDescription="Назад")}

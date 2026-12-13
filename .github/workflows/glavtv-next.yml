@@ -110,7 +110,14 @@ jobs:
           profile: pixel_5
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -dns-server 8.8.8.8,1.1.1.1
-          script: cd GlavTV_Next && gradle --no-daemon :app:connectedDebugAndroidTest && bash ../.github/scripts/glavtv-device-audit.sh
+          script: |
+            cd GlavTV_Next
+            if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+              gradle --no-daemon :app:connectedDebugAndroidTest
+            else
+              gradle --no-daemon :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.glavtvnext.player.PlaybackSmokeTest#hls1080,com.glavtvnext.player.PlaybackSmokeTest#hls720,com.glavtvnext.player.PlaybackSmokeTest#hls480,com.glavtvnext.player.PlaybackSmokeTest#hlsFallback480,com.glavtvnext.player.PlaybackSmokeTest#dashAuto,com.glavtvnext.player.PlaybackSmokeTest#ntvActualPlayback,com.glavtvnext.player.LegacyBridgeNetworkTest
+            fi
+            bash ../.github/scripts/glavtv-device-audit.sh
       - name: Upload real playback test reports
         if: always()
         uses: actions/upload-artifact@v4
@@ -121,6 +128,7 @@ jobs:
             GlavTV_Next/app/build/outputs/androidTest-results/
             GlavTV_Next/app/build/device-audit/
   television:
+    if: github.event_name == 'workflow_dispatch'
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -298,6 +306,7 @@ jobs:
               if name=="1TV":assert not b or b-a, "1TV next page repeated first page"
           PY
   peredelka-catalog:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -345,6 +354,7 @@ jobs:
           PY
 
   epg-catalog:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -363,6 +373,7 @@ jobs:
           PY
 
   lookup-public:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

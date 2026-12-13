@@ -55,6 +55,20 @@ private fun legacyMediaMime(value:String,url:String):String? {
     return type.takeIf{it.startsWith("video/") || it.startsWith("audio/") || it.startsWith("image/") ||
         it in setOf("application/x-mpegURL","application/dash+xml","application/vnd.ms-sstr+xml","application/rtsp")}
 }
+// Match only a service actually advertised by the configured catalogue root.
+fun legacySourceLink(root:String,page:LegacyPage,id:String):String? {
+    if(id !in (originalSources+additionalSources).filterNot{it.ageRestricted}.map{it.id})return null
+    return page.nodes.firstNotNullOfOrNull{node->
+        if(node.restricted)return@firstNotNullOfOrNull null
+        val link=legacyNavigation(root,node.link.orEmpty())?:return@firstNotNullOfOrNull null
+        val params=runCatching{URI(link).rawQuery.orEmpty().split('&').map{
+            java.net.URLDecoder.decode(it.substringBefore('='),"UTF-8") to
+                java.net.URLDecoder.decode(it.substringAfter('=',""),"UTF-8")
+        }}.getOrNull()?:return@firstNotNullOfOrNull null
+        link.takeIf{params.filter{it.first=="srv"}.map{it.second}==listOf(id) &&
+            params.count{it.first=="req"}==1}
+    }
+}
 fun legacySearchUrl(base:String,endpoint:String,term:String):String? {
     val safe=legacyNavigation(base,endpoint)?:return null
     if(term.isBlank() || term.length>200)return null

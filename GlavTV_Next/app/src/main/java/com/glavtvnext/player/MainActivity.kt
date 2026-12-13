@@ -447,6 +447,7 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
                                                     Text(source.title,style=MaterialTheme.typography.titleMedium)
                                                     Text(if(connections.isEmpty()) source.status else "Настроено каталогов: ${connections.size}",style=MaterialTheme.typography.bodySmall)
                                                 }
+                                                if(!source.ageRestricted && source in (originalSources+additionalSources) && validLegacyServer(legacySession.root)) TextButton(onClick={legacySession.requestedSource=source.id;legacyOpen=true},enabled=!busy&&!refreshing){Text("Оригинал")}
                                                 val builtin=builtinFeeds.firstOrNull{it.sourceId==source.id}
                                                 if(builtin!=null && connections.isEmpty()) TextButton(onClick={val next=(feeds+builtinFeeds.filter{it.sourceId==source.id}).distinctBy{it.id};feeds=next;store.feeds(next);refresh(next)},enabled=!busy&&!refreshing&&pagingGroup==null){Text("Подключить")} else if(canAttachCatalog(source) && builtin==null) TextButton(onClick={selectedSource=source;adding=true},enabled=!busy&&!refreshing&&pagingGroup==null){Text("Подключить")}
                                                 if(source.id=="playlists") TextButton(onClick={playlistsOpen=true},enabled=!busy){Text("Открыть")}

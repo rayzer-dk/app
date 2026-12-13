@@ -55,4 +55,14 @@ class LegacyBridgeTest{
     val p=LegacyPage("Catalogue","",emptyList(),currentPage=1,totalPages=4)
     appendLegacyPage(p,p.copy(currentPage=3))
  }
+ @Test fun originalRegistryUsesAdvertisedServiceOnly(){
+    val p=parseLegacyPage("""<channel><item><title>Studio</title><link>?srv=mosfilm&amp;req=catalog</link></item><item><title>Other</title><link>?srv=ntv&amp;req=catalog</link></item></channel>""",base)
+    assertEquals(base+"?srv=mosfilm&req=catalog",legacySourceLink(base,p,"mosfilm"))
+    assertNull(legacySourceLink(base,p,"radiopotok"))
+    assertNull(legacySourceLink(base,p,"unknown"))
+ }
+ @Test fun rejectAmbiguousServiceLinks(){
+    val p=parseLegacyPage("""<channel><item><title>Studio</title><link>?srv=mosfilm&amp;srv=other&amp;req=catalog</link></item></channel>""",base)
+    assertNull(legacySourceLink(base,p,"mosfilm"))
+ }
 }
