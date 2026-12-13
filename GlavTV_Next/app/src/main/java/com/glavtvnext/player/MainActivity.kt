@@ -724,19 +724,21 @@ private fun NativeOriginalCoreDiagnostics(){
     val context=LocalContext.current
     val scope=rememberCoroutineScope()
     var checking by remember{mutableStateOf(false)}
-    var status by remember{mutableStateOf("Оригинальные общие классы ещё не проверены")}
+    var status by remember{mutableStateOf("Оригинальный комплект ещё не проверен")}
+    LaunchedEffect(Unit){ inspectOriginalProviderPack(context)?.let{status="Сохранено ${it.implementations} оригинальных модулей; выполнение каталогов ещё не подтверждено."} }
     val import=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->
         if(uri!=null){
             checking=true
             scope.launch{
                 try{
+                    val report=importOriginalProviderPack(context,uri)
                     val count=importOriginalCommonCore(context,uri)
                     val output=probeNativePhp86(context,5)
-                    status=if(output==null)"Импортировано $count классов. PHP пока не выполнил исходное ядро."
+                    status=if(output==null)"Импортировано ${report.implementations} модулей и $count общих классов. PHP ещё не выполнил исходное ядро."
                     else{
                         val page=parseLegacyPage(output,LOCAL_COMPATIBILITY_ROOT)
                         check(page.title=="Compatibility test" && page.totalPages==3 && page.nodes.single().quality=="1080p" && page.nodes.single().translation=="Original")
-                        "Оригинальные классы ($count): XML-каталог обработан PHP и Kotlin. Поставщики ещё не подключены."
+                        "Импортировано ${report.implementations} модулей, ${report.descriptors} описаний и ${report.files} файлов. PHP обработал тестовый XML. Запуск каталогов поставщиков ещё не подтверждён."
                     }
                 }catch(e:CancellationException){throw e}
                 catch(e:Exception){status="Проверка ядра: "+(e.message?:"ошибка")}
@@ -746,7 +748,7 @@ private fun NativeOriginalCoreDiagnostics(){
     }
     Text(status,style=MaterialTheme.typography.bodyMedium)
     OutlinedButton(enabled=!checking,onClick={import.launch(arrayOf("application/zip","application/octet-stream"))}){
-        Text("Импортировать оригинальное ядро ZIP")
+        Text("Импортировать 56 оригинальных модулей ZIP")
     }
     if(checking)LinearProgressIndicator(Modifier.fillMaxWidth())
 }
