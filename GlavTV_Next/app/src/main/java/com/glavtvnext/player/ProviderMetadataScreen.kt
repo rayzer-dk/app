@@ -6,8 +6,13 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -78,7 +83,7 @@ internal fun ProviderMetadataScreen(source: SourceDescriptor, onImportMedia:()->
             finally{busy=false}
         }
     }
-    LaunchedEffect(source.id) { if(source.id in bundledDirectorySources)loadBundled() }
+    LaunchedEffect(source.id) { if(source.id in bundledDirectorySources)loadBundled() else if(source.id in publicArchiveSources)loadOnline(false) }
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null && !busy) {
             busy = true
@@ -133,23 +138,28 @@ internal fun ProviderMetadataScreen(source: SourceDescriptor, onImportMedia:()->
         }
         val filtered = sortProviderMovies(filterProviderMovies(rows, query, year, genre, quality,country,kind,ratingFilter.toDoubleOrNull(),translation).filter{!onlyFavorites || metadataMovieId(it) in favorites},sort)
         Text("Найдено: " + filtered.size, style = MaterialTheme.typography.bodySmall)
-        LazyColumn(Modifier.weight(1f)) {
+        if(!busy && filtered.isEmpty()) Text(if(rows.isEmpty()) "Каталог пока не загружен. "+if(source.id in publicArchiveSources) "Повторите загрузку." else if(source.id in bundledDirectorySources) "Откройте архивный справочник." else "Доступен импорт описаний; сетевой адаптер ещё не подключён." else "Нет совпадений с фильтрами.",style=MaterialTheme.typography.bodySmall)
+        LazyVerticalGrid(columns=GridCells.Adaptive(150.dp),modifier=Modifier.weight(1f),
+            horizontalArrangement=Arrangement.spacedBy(10.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
             items(filtered) { movie ->
-                Row(Modifier.fillMaxWidth().padding(vertical = 8.dp),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
-                    val isChannel=source.id in bundledDirectorySources
-                    MediaArtwork(movie.image,movie.title,Modifier.width(if(isChannel)52.dp else 84.dp).height(if(isChannel)52.dp else 110.dp),isChannel)
-                    Column(Modifier.weight(1f)) {
-                    Text(movie.title, style = MaterialTheme.typography.titleMedium)
-                    Text(listOf(movie.year, movie.genre, movie.quality, movie.rating).filter { it.isNotBlank() }.joinToString(" · "), style = MaterialTheme.typography.bodySmall)
-                    if(movie.serialInfo.isNotBlank())Text(movie.serialInfo,color=MaterialTheme.colorScheme.primary,style=MaterialTheme.typography.bodySmall)
-                    if (movie.description.isNotBlank()) Text(movie.description, style = MaterialTheme.typography.bodySmall,maxLines=3)
-                    TextButton(onClick={detail=movie}){Text("Подробнее")}
-                    TextButton(onClick={toggleFavorite(movie)}){Text(if(metadataMovieId(movie) in favorites)"Убрать из избранного" else "В избранное")}
+                val isChannel=source.id in bundledDirectorySources
+                val favorite=metadataMovieId(movie) in favorites
+                Card(onClick={detail=movie},modifier=Modifier.fillMaxWidth(),shape=androidx.compose.foundation.shape.RoundedCornerShape(14.dp)){
+                    Column(Modifier.padding(8.dp),verticalArrangement=Arrangement.spacedBy(5.dp)){
+                        MediaArtwork(movie.image,movie.title,Modifier.fillMaxWidth().aspectRatio(if(isChannel)16f/9f else 3f/4f),isChannel)
+                        Text(movie.title,style=MaterialTheme.typography.titleSmall,minLines=2,maxLines=2,overflow=TextOverflow.Ellipsis)
+                        Text(listOf(movie.year,movie.genre,movie.quality,movie.rating).filter{it.isNotBlank()}.joinToString(" · "),style=MaterialTheme.typography.bodySmall,minLines=2,maxLines=2,overflow=TextOverflow.Ellipsis)
+                        Text(movie.description,style=MaterialTheme.typography.bodySmall,minLines=2,maxLines=2,overflow=TextOverflow.Ellipsis,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+                            TextButton(onClick={detail=movie},modifier=Modifier.weight(1f),contentPadding=PaddingValues(0.dp)){Text("Подробнее",maxLines=1)}
+                            IconButton(onClick={toggleFavorite(movie)},modifier=Modifier.size(36.dp)){
+                                Icon(painterResource(R.drawable.n_favorite),if(favorite)"Убрать из избранного" else "В избранное",Modifier.size(20.dp),tint=if(favorite)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
                     }
                 }
-                HorizontalDivider()
             }
-            if(online && hasNext) item { TextButton(onClick={loadOnline(true)},enabled=!busy){Text("Следующая страница")} }
+            if(online && hasNext) item(span={GridItemSpan(maxLineSpan)}) { OutlinedButton(onClick={loadOnline(true)},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text("Следующая страница")} }
         }
     }
     detail?.let{movie->AlertDialog(onDismissRequest={detail=null},title={Text(movie.title)},text={Column(Modifier.heightIn(max=450.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){

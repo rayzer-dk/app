@@ -4,8 +4,12 @@ import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.res.painterResource
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -110,42 +114,72 @@ internal fun NativeLookupScreen(source: SourceDescriptor, onPlay: (Video) -> Uni
         FilterChip(selected = onlyFavorites, onClick = { onlyFavorites = !onlyFavorites }, label = { Text("Избранное (" + favorites.size + ")") })
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (message.isNotBlank()) Text(message)
-        LazyColumn(Modifier.weight(1f)) {
-            items((if (onlyFavorites) favorites else rows).filter { (source.id != "vkt" && source.id !in blenderChannels.keys) || it.title.contains(query.trim(), true) || it.description.contains(query.trim(), true) }, key = { it.url }) { row ->
-                Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    MediaArtwork(row.image,row.title,Modifier.width(90.dp).height(66.dp),false)
-                    Column(Modifier.weight(1f).padding(start = 8.dp)) {
-                        Text(row.title, style = MaterialTheme.typography.titleMedium)
-                        if (row.description.isNotBlank()) Text(row.description, style = MaterialTheme.typography.bodySmall, maxLines = 4)
-                        TextButton(onClick = {
-                            favorites = toggleLookupFavorite(favorites, row)
-                            preferences.set("lookup_fav_"+source.id, encodeLookupFavorites(source.id, favorites))
-                        }) { Text(if (favorites.any { it.url == row.url }) "Убрать из избранного" else "В избранное") }
-                        if(source.id=="nasa_video" || source.id in blenderChannels.keys || source.id in archiveCollections || source.id=="commons_video") TextButton(onClick={
-                            busy=true
-                            scope.launch {
-                                try {
-                                    val video=when(source.id){
-                                        "nasa_video"->resolveNasaVideo(row)
-                                        "commons_video"->resolveCommonsFilm(row)
-                                        in archiveCollections->resolveArchiveFilm(source.id,row)
-                                        else->resolveOpenFilm(source.id,row)
-                                    }
-                                    if(video!=null)onPlay(video) else message="Открытый поток не найден; доступна страница поставщика"
-                                } catch(e:CancellationException){throw e}
-                                catch(e:Exception){message=catalogError(e)}
-                                finally{busy=false}
+        val visible = (if (onlyFavorites) favorites else rows).filter {
+            (source.id != "vkt" && source.id !in blenderChannels.keys) ||
+                it.title.contains(query.trim(), true) || it.description.contains(query.trim(), true)
+        }
+        val playable = source.id == "nasa_video" || source.id in blenderChannels.keys ||
+            source.id in archiveCollections || source.id == "commons_video"
+        if (!busy && visible.isEmpty()) {
+            Text(if (onlyFavorites) "Избранное пока пусто" else if (rows.isNotEmpty()) "Нет совпадений" else "Каталог пока пуст. Обновите его или измените запрос.", style = MaterialTheme.typography.bodyMedium)
+        }
+        LazyVerticalGrid(
+            columns = GridCells.Adaptive(150.dp),
+            modifier = Modifier.weight(1f),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            items(visible, key = { it.url }) { row ->
+                val favorite = favorites.any { it.url == row.url }
+                val openSite = {
+                    try { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(row.url))) }
+                    catch (_: android.content.ActivityNotFoundException) { message = "Браузер недоступен" }
+                }
+                val toggle = {
+                    favorites = toggleLookupFavorite(favorites, row)
+                    preferences.set("lookup_fav_"+source.id, encodeLookupFavorites(source.id, favorites))
+                }
+                val play = {
+                    if (!busy) {
+                        busy=true
+                        scope.launch {
+                            try {
+                                val video=when(source.id){
+                                    "nasa_video"->resolveNasaVideo(row)
+                                    "commons_video"->resolveCommonsFilm(row)
+                                    in archiveCollections->resolveArchiveFilm(source.id,row)
+                                    else->resolveOpenFilm(source.id,row)
+                                }
+                                if(video!=null)onPlay(video) else message="Открытый поток не найден; доступна страница поставщика"
+                            } catch(e:CancellationException){throw e}
+                            catch(e:Exception){message=catalogError(e)}
+                            finally{busy=false}
+                        }
+                    }
+                    Unit
+                }
+                Card(Modifier.fillMaxWidth(), shape=androidx.compose.foundation.shape.RoundedCornerShape(14.dp)) {
+                    Column(Modifier.padding(8.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
+                        MediaArtwork(row.image,row.title,Modifier.fillMaxWidth().aspectRatio(16f/10f))
+                        Text(row.title,style=MaterialTheme.typography.titleSmall,maxLines=2,minLines=2,overflow=TextOverflow.Ellipsis)
+                        Text(row.description,style=MaterialTheme.typography.bodySmall,maxLines=2,minLines=2,overflow=TextOverflow.Ellipsis,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                            TextButton(onClick=if(playable) play else openSite,enabled=!busy,modifier=Modifier.weight(1f),contentPadding=PaddingValues(0.dp)) {
+                                Text(if(playable) "Смотреть" else "Сайт",maxLines=1)
                             }
-                        },enabled=!busy){Text("Смотреть")}
-                        TextButton(onClick = {
-                            try { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(row.url))) }
-                            catch (_: android.content.ActivityNotFoundException) { message = "Браузер недоступен" }
-                        }) { Text("Открыть на сайте") }
+                            if(playable) IconButton(onClick=openSite,modifier=Modifier.size(36.dp)) {
+                                Icon(painterResource(R.drawable.p_external),"Открыть на сайте",Modifier.size(19.dp))
+                            }
+                            IconButton(onClick=toggle,modifier=Modifier.size(36.dp)) {
+                                Icon(painterResource(R.drawable.n_favorite),if(favorite)"Убрать из избранного" else "В избранное",Modifier.size(20.dp),tint=if(favorite)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
                     }
                 }
-                HorizontalDivider()
             }
-            if (next && !onlyFavorites) item { TextButton(onClick = { search(true) }, enabled = !busy) { Text("Следующая страница") } }
+            if(next && !onlyFavorites) item(span={GridItemSpan(maxLineSpan)}) {
+                OutlinedButton(onClick={search(true)},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text("Следующая страница")}
+            }
         }
     }
 }
