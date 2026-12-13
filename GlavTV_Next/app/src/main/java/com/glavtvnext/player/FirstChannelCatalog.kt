@@ -70,13 +70,34 @@ fun firstChannelMedia(playlist: String): Pair<String,String>? {
     return candidates.firstOrNull{it.second=="application/x-mpegURL"} ?: candidates.firstOrNull{it.second=="application/dash+xml"} ?: candidates.firstOrNull()
 }
 
+// A publisher may expose a standard HTML video element instead of a playlist.
+internal fun firstChannelHtmlMedia(html: String, base: String): Pair<String,String>? {
+    require(html.length <= CatalogTransport.MAX_BYTES && officialHost(URI(base)))
+    val doc = org.jsoup.Jsoup.parse(html, base)
+    for (element in doc.select("video[src], video source[src]")) {
+        val url = safeOfficialUrl(element.attr("src"), base) ?: continue
+        val path = URI(url).path.lowercase(java.util.Locale.ROOT)
+        val type = element.attr("type").substringBefore(';').trim().lowercase(java.util.Locale.ROOT)
+        val mime = when {
+            path.endsWith(".m3u8") || type in setOf("application/x-mpegurl", "application/vnd.apple.mpegurl") -> "application/x-mpegURL"
+            path.endsWith(".mpd") || type == "application/dash+xml" -> "application/dash+xml"
+            path.endsWith(".mp4") || type == "video/mp4" -> "video/mp4"
+            else -> continue
+        }
+        return url to mime
+    }
+    return null
+}
+
 private fun fetchOfficial(url: String): String = CatalogTransport.get(url, ::officialHost)
 
 suspend fun loadFirstChannel(page:Int=1): List<Video> = withContext(Dispatchers.IO) { require(page in 1..1000); parseFirstChannelCatalog(fetchOfficial(FIRST_CHANNEL_URL.replace("page=1&","page=$page&")),allowEmpty=page>1) }
 
 suspend fun resolveFirstChannel(video: Video): Video = withContext(Dispatchers.IO) {
     require(video.mime==FIRST_CHANNEL_PAGE && officialHost(URI(video.url)) && URI(video.url).path.startsWith("/shows/chto-gde-kogda/"))
-    val playlist=officialPlaylistUrl(fetchOfficial(video.url)) ?: error("Официальный плеер не предоставил открытый поток")
-    val media=firstChannelMedia(fetchOfficial(playlist)) ?: error("Нет поддерживаемого открытого потока")
+    val html=fetchOfficial(video.url)
+    val direct=firstChannelHtmlMedia(html,video.url)
+    val media=direct ?: officialPlaylistUrl(html)?.let { firstChannelMedia(fetchOfficial(it)) }
+        ?: error("Официальный плеер не предоставил открытый поток")
     video.copy(url=media.first,mime=media.second)
 }

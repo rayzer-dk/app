@@ -16,4 +16,10 @@ class FirstChannelTest {
   assertEquals("application/x-mpegURL",firstChannelMedia(list)?.second)
   assertNull(firstChannelMedia("""[{"sources":[{"src":"https://evil.example/a.m3u8"}]}]"""))
  }
+ @Test fun explicitHtmlVideoOnly(){
+  val base="https://www.1tv.ru/shows/chto-gde-kogda/vypuski/test"
+  assertEquals("https://www.1tv.ru/media/test.mp4" to "video/mp4",firstChannelHtmlMedia("""<video><source src="/media/test.mp4" type="video/mp4"></video>""",base))
+  assertNull(firstChannelHtmlMedia("""<video src="https://evil.example/a.mp4"></video>""",base))
+  assertNull(firstChannelHtmlMedia("""<a href="/media/test.mp4">link</a>""",base))
+ }
 }
