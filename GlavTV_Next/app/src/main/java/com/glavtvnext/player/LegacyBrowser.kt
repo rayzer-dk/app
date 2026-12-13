@@ -47,12 +47,14 @@ class LegacySession(initial:String){
     var choice by remember{mutableStateOf<List<Video>>(emptyList())}
     var search by remember{mutableStateOf(false)}
     val scope=rememberCoroutineScope()
+    val context=androidx.compose.ui.platform.LocalContext.current
+    suspend fun fetch(url:String):LegacyPage = if(session.root==EMBEDDED_CATALOG_ROOT) fetchEmbeddedLegacyPage(context,url) else fetchLegacyPage(session.root,url)
     fun load(url:String,push:Boolean,append:Boolean=false){
         if(busy)return
         busy=true;error=""
         scope.launch{
             try{
-                val next=fetchLegacyPage(session.root,url)
+                val next=fetch(url)
                 val old=session.current
                 if(append && old!=null){session.current=appendLegacyPage(old,next);session.currentUrl=url}
                 else{
@@ -73,13 +75,13 @@ class LegacySession(initial:String){
         }else if(validLegacyServer(session.root)){
             busy=true;error=""
             try{
-                val menu=fetchLegacyPage(session.root,session.root)
+                val menu=fetch(session.root)
                 val link=legacySourceLink(session.root,menu,id)
                 session.current=menu;session.currentUrl=session.root;session.trail=emptyList()
                 session.query="";session.position=0 to 0;session.revision++
                 if(link==null)error="Источник не опубликован на подключённом совместимом сервере"
                 else{
-                    val next=fetchLegacyPage(session.root,link)
+                    val next=fetch(link)
                     session.trail=listOf(session.root to menu)
                     session.current=next;session.currentUrl=link;session.revision++
                 }
@@ -97,6 +99,7 @@ class LegacySession(initial:String){
             IconButton(onClick={load(session.currentUrl,false)},enabled=!busy&&validLegacyServer(session.root)){Icon(painterResource(R.drawable.n_refresh),contentDescription="Обновить")}
         }
         if(configure){
+            OutlinedButton(onClick={session.clear(EMBEDDED_CATALOG_ROOT);onSave(EMBEDDED_CATALOG_ROOT);configure=false},enabled=!busy){Text("Встроенный PHP (локальный каталог)")}
             Text("Оригинальный PHP-каталог через совместимый сервер. HTTPS или локальный HTTP (127.0.0.1 / localhost). В этой тестовой сборке встроенный PHP ещё не подключён; требуется отдельно работающий совместимый сервер.",style=MaterialTheme.typography.bodyMedium)
             OutlinedTextField(input,{input=it},label={Text("Адрес XML-каталога")},singleLine=true,modifier=Modifier.fillMaxWidth(),isError=input.isNotBlank()&&!validLegacyServer(input.trim()))
             Button(onClick={

@@ -45,5 +45,9 @@ class NativePhp86RuntimeTest {
         assertEquals("1080p",catalogue.nodes.single().quality)
         assertEquals("https://example.org/sample.mp4",catalogue.nodes.single().media.single().url)
         assertEquals(first,probeNativePhp86(context,1))
+        val embedded=embeddedCatalogueSelfTest(context)
+        assertEquals("Embedded transport fixture",embedded.title)
+        assertEquals("Sample 2",embedded.nodes.single().title)
+        assertEquals(first,probeNativePhp86(context,1))
     }
 }

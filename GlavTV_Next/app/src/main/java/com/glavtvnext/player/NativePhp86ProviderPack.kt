@@ -118,3 +118,5 @@ internal suspend fun importOriginalProviderPack(context: Context, uri: Uri): Ori
         report
     } finally { archive.delete();stage.deleteRecursively() }
 }
+
+internal fun verifiedOriginalProviderCore(context:Context):File? = packRoot(context).takeIf{inspectPack(it)!=null}?.let{File(it,"www/GlavTV")}
