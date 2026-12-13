@@ -3,6 +3,7 @@
 #include <pthread.h>
 #include <unistd.h>
 #include <fcntl.h>
+#include <errno.h>
 #include <string.h>
 #include "php.h"
 #include "sapi/embed/php_embed.h"
@@ -31,11 +32,16 @@ static size_t capture(const char *text, size_t size) {
 JNIEXPORT jbyteArray JNICALL
 Java_com_glavtvnext_player_NativePhp86_probe(JNIEnv *env, jobject self, jint page, jstring directory) {
     (void)self;
+    log_stage("JNI entered",page);
     if (page<1 || page>6 || directory==NULL) return NULL;
     if (pthread_mutex_lock(&lock)!=0) return NULL;
     const char *path=(*env)->GetStringUTFChars(env,directory,NULL);
-    int saved=open(".",O_RDONLY|O_DIRECTORY|O_CLOEXEC);
+    // Android may permit traversal of the initial cwd without read access.
+    // O_PATH preserves a directory handle without requiring read permission.
+    int saved=open(".",O_PATH|O_DIRECTORY|O_CLOEXEC);
+    if(saved<0) __android_log_print(ANDROID_LOG_ERROR,LOG_TAG,"save cwd failed: errno=%d",errno);
     int entered=(path!=NULL && saved>=0 && chdir(path)==0);
+    if(!entered) __android_log_print(ANDROID_LOG_ERROR,LOG_TAG,"enter probe cwd failed: errno=%d",errno);
     if(path!=NULL)(*env)->ReleaseStringUTFChars(env,directory,path);
     if(!entered){if(saved>=0)close(saved);pthread_mutex_unlock(&lock);return NULL;}
     used=0; overflow=0; output[0]=0;

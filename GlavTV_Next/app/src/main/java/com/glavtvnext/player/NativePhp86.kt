@@ -12,6 +12,8 @@ internal object NativePhp86 {
     fun check(page:Int,directory:java.io.File):String? {
         require(page in 1..6)
         if(!loaded)return null
-        return runCatching{probe(page,directory.absolutePath)?.toString(Charsets.UTF_8)}.getOrNull()
+        android.util.Log.i("GlavTVPhp86","Native libraries loaded; calling JNI probe $page")
+        return runCatching{probe(page,directory.absolutePath)?.toString(Charsets.UTF_8)}
+            .onFailure{android.util.Log.e("GlavTVPhp86","JNI probe invocation failed",it)}.getOrNull()
     }
 }
