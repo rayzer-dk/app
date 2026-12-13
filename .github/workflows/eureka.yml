@@ -235,7 +235,7 @@ jobs:
           echo 'db4aba46ea25b63d0f450199daec5819d3a3da25410e7917455a639b01a24899  '"$RUNNER_TEMP/eureka-source-323.zip" | sha256sum -c -
           unzip -oq "$RUNNER_TEMP/eureka-source-323.zip" -d "$RUNNER_TEMP/eureka-vite"
           cat eureka/3.2.4/source/part-*.bin > "$RUNNER_TEMP/eureka-source-324.zip"
-          echo 'fa83ffde67e88a5d9b8b4ad45c5ac94341c1259cb5d16232625564adb8691bd0  '"$RUNNER_TEMP/eureka-source-324.zip" | sha256sum -c -
+          echo '33199ea5b80166ae7dc3840c6277ce52220286fe6816928b32d891673971bc6a  '"$RUNNER_TEMP/eureka-source-324.zip" | sha256sum -c -
           unzip -oq "$RUNNER_TEMP/eureka-source-324.zip" -d "$RUNNER_TEMP/eureka-vite"
       - uses: actions/setup-node@v4
         with:
