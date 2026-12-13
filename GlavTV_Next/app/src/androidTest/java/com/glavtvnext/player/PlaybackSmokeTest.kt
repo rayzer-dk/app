@@ -82,8 +82,24 @@ class PlaybackSmokeTest {
         // No login, region changes or access-control workarounds.
         val entries = runBlocking { loadFirstChannel() }
         assertTrue("Public catalog is empty", entries.isNotEmpty())
-        val item = entries.first()
-        val resolved = runBlocking { resolveFirstChannel(item) }
+        // A publisher collection can contain articles or episodes without a public
+        // media enclosure. Try a bounded set of actual entries; never bypass access
+        // controls and never substitute a sample stream for this live-provider test.
+        val failures = mutableListOf<String>()
+        val resolved = runBlocking {
+            var playable: Video? = null
+            for (item in entries.take(8)) {
+                try {
+                    playable = resolveFirstChannel(item)
+                    break
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    failures.add(e.javaClass.simpleName)
+                }
+            }
+            playable
+        } ?: throw AssertionError("No public media in first ${minOf(entries.size,8)} publisher entries: $failures")
         assertTrue("No playable HTTPS stream", httpsUrl(resolved.url))
         assertTrue("Unsupported media", resolved.mime in setOf("application/x-mpegURL","application/dash+xml","video/mp4"))
         play(PublicSample("First Channel public episode", resolved.url, resolved.mime), null, null)
