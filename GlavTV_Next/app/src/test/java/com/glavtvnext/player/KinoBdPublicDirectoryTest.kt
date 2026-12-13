@@ -22,6 +22,16 @@ class KinoBdPublicDirectoryTest {
         assertTrue(result.next)
         assertFalse(validKinoBdInformationUrl("https://kino.is/film/123?token=x"))
     }
+    @Test fun parsesDocumentedJsonFilmSummaries(){
+        val response="""{"items":[{"id":123,"name_russian":"Пример","year":2024,"type":"movie","poster_url":"/poster.jpg"},{"id":321,"name_russian":"Excluded","adult":true},{"id":0,"name_russian":"Invalid"}],"pagination":{"total_pages":3}}"""
+        val result=parseKinoBdApi(response,1)
+        assertEquals(1,result.rows.size)
+        assertEquals("Пример",result.rows.single().title)
+        assertEquals("https://kino.is/film/123",result.rows.single().informationUrl)
+        assertEquals("https://kino.is/poster.jpg",result.rows.single().image)
+        assertTrue(result.next)
+        assertEquals("https://kino.is/api/catalog?lang=ru&page=2",kinoBdApiUrl(2))
+    }
     @Test fun liveDirectory(){
         assumeTrue(System.getenv("GLAVTV_KINOBD_LIVE_TEST")=="1")
         val page=runBlocking{loadKinoBdPublicDirectory(1)}
