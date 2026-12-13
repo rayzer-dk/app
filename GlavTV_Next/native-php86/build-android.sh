@@ -39,7 +39,8 @@ export PKG_CONFIG_LIBDIR="$tc/sysroot/usr/lib/$triplet/26/pkgconfig"
 export PKG_CONFIG_PATH=""
 extension_flags=(--without-libxml)
 if [ "$profile" = extensions ]; then
-    bash "$here/build-dependencies.sh" "$work/deps" 2>&1 | tee "$out/diagnostics/dependencies.log"
+    env -u CC -u CXX -u AR -u RANLIB -u STRIP -u CFLAGS -u CXXFLAGS -u CPPFLAGS -u LDFLAGS -u PKG_CONFIG_LIBDIR -u PKG_CONFIG_PATH \
+      bash "$here/build-dependencies.sh" "$abi" "$work/deps" 2>&1 | tee "$out/diagnostics/dependencies.log"
     prefix="$(cat "$work/deps/prefix.txt")"
     export PKG_CONFIG_LIBDIR="$prefix/lib/pkgconfig:$prefix/share/pkgconfig"
     export CPPFLAGS="-I$prefix/include"

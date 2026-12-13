@@ -55,7 +55,16 @@ internal suspend fun importOriginalCommonCore(context:Context,uri:Uri):Int=withC
             for((name,hash) in originalCommonFiles){
                 val entry=zip.getEntry(prefix+name) ?: error("В архиве отсутствует "+name)
                 require(!entry.isDirectory && entry.size in 1..524288)
-                val bytes=zip.getInputStream(entry).use{it.readNBytes(524289)}
+                val bytes=zip.getInputStream(entry).use{input->
+                    val out=java.io.ByteArrayOutputStream()
+                    val buffer=ByteArray(8192)
+                    while(true){
+                        val n=input.read(buffer);if(n<0)break
+                        require(out.size()+n<=524288){"Слишком большой файл ядра"}
+                        out.write(buffer,0,n)
+                    }
+                    out.toByteArray()
+                }
                 require(bytes.size<=524288 && sha256(bytes)==hash){"Контрольная сумма не совпадает: "+name}
                 File(stage,name).apply{parentFile?.mkdirs();writeBytes(bytes)}
             }
