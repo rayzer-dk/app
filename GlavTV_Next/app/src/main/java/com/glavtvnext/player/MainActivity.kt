@@ -18,11 +18,14 @@ import android.content.Intent
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -116,9 +119,15 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
     var query by remember { mutableStateOf("") }
     var category by remember { mutableStateOf("Все") }
     var openedCatalog by remember { mutableStateOf<String?>(null) }
-    var sourceQuery by remember { mutableStateOf("") }
+    var sourceQuery by rememberSaveable { mutableStateOf("") }
+    var sourceSearchVisible by rememberSaveable { mutableStateOf(false) }
     var showSearch by remember { mutableStateOf(false) }
-    var catalogFilter by remember { mutableStateOf("Оригинальные") }
+    var catalogFilter by rememberSaveable { mutableStateOf("Оригинальные") }
+    // These states live above the conditional screens, so opening a catalogue or player cannot dispose them.
+    val sourceListState=rememberLazyListState()
+    val sourceGridStates=remember { mutableMapOf<String,LazyGridState>() }
+    val videoGridStates=remember { mutableMapOf<List<Any?>,LazyGridState>() }
+    val videoLimits=remember { mutableStateMapOf<List<Any?>,Int>() }
     var mediaFilter by remember { mutableStateOf<MediaKind?>(null) }
     var playing by remember { mutableStateOf<Video?>(null) }
     var officialPlaying by remember { mutableStateOf<Video?>(null) }
@@ -149,7 +158,7 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
     }
     val scopedVideos = remember(displayVideos,openedCatalog) { searchCatalog(displayVideos,openedCatalog,"") }
     val categories = remember(scopedVideos) { listOf("Все") + scopedVideos.map { it.category }.distinct().sorted() }
-    fun openCatalog(id:String?) { mediaFilter=null;openedCatalog=id;query="";sourceQuery="";category="Все";showSearch=false;pagingError="" }
+    fun openCatalog(id:String?) { mediaFilter=null;openedCatalog=id;query="";category="Все";showSearch=false;pagingError="" }
     val unfilteredShown = remember(displayVideos, query, page, favorites, history, category, openedCatalog, favoriteGroup) {
         when(page) {
             "Избранное" -> searchCatalog(displayVideos.filter{it.id in favorites},favoriteGroup,query)
@@ -418,7 +427,7 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
                             Row(Modifier.fillMaxWidth(), verticalAlignment=Alignment.CenterVertically) {
                                 if(page=="Каталог" && activeGroup!=null) IconButton(onClick={openCatalog(null)}) { Icon(painterResource(R.drawable.p_back),contentDescription="Все каталоги") }
                                 Text(if(page=="Каталог")activeGroup?.title?:page else page,modifier=Modifier.weight(1f),style=MaterialTheme.typography.titleLarge,maxLines=1,overflow=TextOverflow.Ellipsis)
-                                if(page in listOf("Каталог","Избранное","История")) IconButton(onClick={showSearch=!showSearch;if(!showSearch){query="";sourceQuery=""}}){Icon(painterResource(R.drawable.n_search),contentDescription="Поиск")}
+                                if(page in listOf("Каталог","Избранное","История")) IconButton(onClick={if(page=="Каталог" && activeGroup==null){sourceSearchVisible=!sourceSearchVisible;if(!sourceSearchVisible)sourceQuery=""}else{showSearch=!showSearch;if(!showSearch)query=""}}){Icon(painterResource(R.drawable.n_search),contentDescription="Поиск")}
                                 if(page=="Каталог" || page=="Источники") IconButton(onClick={refresh(group=if(page=="Каталог")openedCatalog else null)},enabled=!busy && !refreshing && pagingGroup==null && feeds.isNotEmpty()) {Icon(painterResource(R.drawable.n_refresh),contentDescription="Обновить")}
                             }
                             if(busy||refreshing) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -427,7 +436,7 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
                                 "Источники" -> {
                                     val sources = remember(showRestricted) { visibleSources(showRestricted) }
                                     val linked = remember(feeds) { feeds.groupBy { it.sourceId } }
-                                    LazyColumn(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(10.dp)) {
+                                    LazyColumn(Modifier.weight(1f),state=sourceListState,verticalArrangement=Arrangement.spacedBy(10.dp)) {
                                         item {
                                             Text("Сервисы: ${sources.size} из ${originalServiceCount+additionalSources.size+externalSources.size}",style=MaterialTheme.typography.titleLarge)
                                             OutlinedButton(onClick={epgOpen=true},modifier=Modifier.fillMaxWidth()){Text("Телепрограмма EPG")}
@@ -506,7 +515,7 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
                                 else -> {
                                     if(page=="Каталог" && activeGroup==null){
                                         OutlinedButton(onClick={legacyOpen=true},modifier=Modifier.fillMaxWidth()){Text(if(validLegacyServer(legacySession.root)) "Оригинальные каталоги GlavTV" else "Подключить оригинальное ядро GlavTV")}
-                                        if(showSearch || sourceQuery.isNotBlank()) OutlinedTextField(sourceQuery,{sourceQuery=it},modifier=Modifier.fillMaxWidth(),label={Text("Поиск каталога")},singleLine=true,trailingIcon={if(sourceQuery.isNotEmpty())IconButton(onClick={sourceQuery=""}){Icon(painterResource(R.drawable.p_close),contentDescription="Очистить поиск")}})
+                                        if(sourceSearchVisible || sourceQuery.isNotBlank()) OutlinedTextField(sourceQuery,{sourceQuery=it},modifier=Modifier.fillMaxWidth(),label={Text("Поиск каталога")},singleLine=true,trailingIcon={if(sourceQuery.isNotEmpty())IconButton(onClick={sourceQuery=""}){Icon(painterResource(R.drawable.p_close),contentDescription="Очистить поиск")}})
                                         Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)){
                                             (listOf("Оригинальные","Доступные","Настроенные","ТВ","Видео","Все")+if(showRestricted)listOf("18+") else emptyList()).forEach{kind ->
                                                 FilterChip(selected=catalogFilter==kind,onClick={catalogFilter=kind},label={Text(kind)})
@@ -521,7 +530,11 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
                                             "18+" -> it.count>0 && it.ageRestricted
                                             else -> true
                                         }}
-                                        if(matching.isEmpty())Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
+                                        val stableMatching=if(catalogFilter=="Оригинальные")matching.sortedBy{it.title.lowercase(java.util.Locale.ROOT)} else matching
+                                        val directoryKey=catalogFilter+"\u0000"+sourceQuery.trim().lowercase(java.util.Locale.ROOT)
+                                        val directoryState=sourceGridStates.getOrPut(directoryKey){LazyGridState()}
+                                        if(sourceGridStates.size>80)sourceGridStates.keys.firstOrNull{it!=directoryKey}?.let{sourceGridStates.remove(it)}
+                                        if(stableMatching.isEmpty())Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
                                             Text(if(refreshing)"Загрузка каталогов…" else "Нет загруженных записей")
                                             if(refreshing)Text("Проверено источников: $completedFeeds",style=MaterialTheme.typography.bodySmall)
                                             else if(catalogFilter=="Доступные"){
@@ -530,8 +543,8 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
                                                 OutlinedButton(onClick={refresh()},enabled=!busy){Text("Повторить загрузку")}
                                             }
                                         }
-                                        else LazyVerticalGrid(columns=GridCells.Fixed(sourceColumns),modifier=Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(8.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                                            items(matching,key={it.id}) { group -> CatalogTile(group){
+                                        else LazyVerticalGrid(columns=GridCells.Fixed(sourceColumns),state=directoryState,modifier=Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(8.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                                            items(stableMatching,key={it.id}) { group -> CatalogTile(group){
                                                 val id=group.id.removePrefix("source:")
                                                 when {
                                                     id in externalVideoSources || id=="rutube" -> lookupSource=visibleSources(showRestricted).first{it.id==id}
@@ -574,8 +587,10 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
                                             }
                                         }else{
                                             val group=openedCatalog
-                                            var visibleLimit by remember(page,group,query,category,favoriteGroup,mediaFilter){mutableIntStateOf(30)}
-                                            val gridState=key(page,group,query,category,favoriteGroup,mediaFilter){rememberLazyGridState()}
+                                            val positionKey=listOf(page,group,query,category,favoriteGroup,mediaFilter)
+                                            val gridState=videoGridStates.getOrPut(positionKey){LazyGridState()}
+                                            val visibleLimit=videoLimits[positionKey]?:30
+                                            if(videoGridStates.size>100)videoGridStates.keys.firstOrNull{it!=positionKey}?.let{old->videoGridStates.remove(old);videoLimits.remove(old)}
                                             val canFetch=page=="Каталог" && group!=null && query.isBlank() && category=="Все" && mediaFilter==null &&
                                                 feeds.any{catalogKey(it)==group && supportsCataloguePaging(it) && exhaustedPages[it.id]!=true && (!it.isRestricted()||showRestricted)}
                                             val visible=shown.take(visibleLimit)
@@ -585,7 +600,7 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
                                             }
                                             LaunchedEffect(nearEnd.value,visible.size,shown.size,canFetch,refreshing,busy,pagingGroup,pagingError){
                                                 if(nearEnd.value){
-                                                    if(visible.size<shown.size)visibleLimit+=30
+                                                    if(visible.size<shown.size)videoLimits[positionKey]=visibleLimit+30
                                                     else if(canFetch && !refreshing && !busy && pagingGroup==null && pagingError.isBlank() && group!=null)loadNext(group)
                                                 }
                                             }
