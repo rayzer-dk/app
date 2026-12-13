@@ -107,29 +107,18 @@ cp -L libs/libphp.so "$out/$abi/libphp.so"
 "$tc/bin/llvm-readelf" -dW "$out/$abi/libglavtv_php86.so" > "$out/diagnostics/jni-dynamic.txt"
 grep -Eq 'NEEDED.*\[libphp.so\]' "$out/diagnostics/jni-dynamic.txt"
 "$tc/bin/llvm-nm" -D --defined-only "$out/$abi/libglavtv_php86.so" > "$out/diagnostics/jni-exports.txt"
-grep -Eq 'Java_com_glavtvnext_player_NativePhp86_probe
-# Refuse accidentally shipping a dependency on the desktop loader or a private resolver symbol.
-if "$tc/bin/llvm-readelf" --dyn-syms -W "$out/$abi/libphp.so" | grep -E " UND .*(__res_nsearch|__dn_skipname|dn_skipname)(@|$)" > "$work/private-resolver-symbols"; then
-    cat "$work/private-resolver-symbols" >&2; exit 1
-fi
-for so in "$out/$abi/"*.so; do
-    "$tc/bin/llvm-readelf" -lW "$so"
-    "$tc/bin/llvm-readelf" -lW "$so" | awk '/^[[:space:]]*LOAD[[:space:]]/ {n++; if ($NF!="0x4000" && $NF!="0x10000" && $NF!="0x200000") bad=1} END{exit (!n||bad)}'
-    "$tc/bin/llvm-readelf" -dW "$so" | grep NEEDED || true
-done
-cp LICENSE "$out/licenses/PHP-LICENSE.txt"
-printf '%s\n' "PHP $version; embed SAPI; Android API 26; ABI $abi; 16 KiB ELF alignment; offline probe only; advanced DNS functions unavailable" > "$out/$abi/build-info.txt"
-echo "PHP86_ANDROID_BUILD_OK $abi"
- "$out/diagnostics/jni-exports.txt"
+grep -Eq 'Java_com_glavtvnext_player_NativePhp86_probe$' "$out/diagnostics/jni-exports.txt"
 echo "PHP86_ANDROID_JNI_LINK_OK $abi"
-# Refuse accidentally shipping a dependency on the desktop loader or a private resolver symbol.
-if "$tc/bin/llvm-readelf" --dyn-syms -W "$out/$abi/libphp.so" | grep -E " UND .*(__res_nsearch|__dn_skipname|dn_skipname)(@|$)" > "$work/private-resolver-symbols"; then
+# Check the actual dynamic symbol table without a grep/SIGPIPE false pass.
+"$tc/bin/llvm-readelf" --dyn-syms -W "$out/$abi/libphp.so" > "$out/diagnostics/php-dynamic-symbols.txt"
+if grep -E " UND .*(__res_nsearch|__dn_skipname|dn_skipname)(@|$)" "$out/diagnostics/php-dynamic-symbols.txt" > "$work/private-resolver-symbols"; then
     cat "$work/private-resolver-symbols" >&2; exit 1
 fi
 for so in "$out/$abi/"*.so; do
-    "$tc/bin/llvm-readelf" -lW "$so"
-    "$tc/bin/llvm-readelf" -lW "$so" | awk '/^[[:space:]]*LOAD[[:space:]]/ {n++; if ($NF!="0x4000" && $NF!="0x10000" && $NF!="0x200000") bad=1} END{exit (!n||bad)}'
-    "$tc/bin/llvm-readelf" -dW "$so" | grep NEEDED || true
+    "$tc/bin/llvm-readelf" -lW "$so" > "$out/diagnostics/$(basename "$so").segments.txt"
+    python3 "$here/check-elf-alignment.py" "$out/diagnostics/$(basename "$so").segments.txt"
+    "$tc/bin/llvm-readelf" -dW "$so" > "$out/diagnostics/$(basename "$so").dynamic.txt"
+    cat "$out/diagnostics/$(basename "$so").dynamic.txt"
 done
 cp LICENSE "$out/licenses/PHP-LICENSE.txt"
 printf '%s\n' "PHP $version; embed SAPI; Android API 26; ABI $abi; 16 KiB ELF alignment; offline probe only; advanced DNS functions unavailable" > "$out/$abi/build-info.txt"
