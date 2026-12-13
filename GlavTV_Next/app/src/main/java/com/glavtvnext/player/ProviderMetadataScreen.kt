@@ -53,12 +53,12 @@ internal fun ProviderMetadataScreen(source: SourceDescriptor, onImportMedia:()->
         store.ids(favoriteKey,favorites)
     }
     fun loadOnline(append:Boolean) {
-        if(busy || source.id !in publicArchiveSources)return
+        if(busy || source.id !in onlineMetadataSources)return
         busy=true;message=""
         scope.launch {
             try {
                 val page=if(append)currentPage+1 else 1
-                val result=loadPublicArchiveMetadata(source.id,page)
+                val result=loadOnlineProviderMetadata(source.id,page)
                 val before=if(append)rows else emptyList()
                 rows=(before+result.rows).distinctBy(::metadataMovieId)
                 currentPage=page;online=true
@@ -83,7 +83,7 @@ internal fun ProviderMetadataScreen(source: SourceDescriptor, onImportMedia:()->
             finally{busy=false}
         }
     }
-    LaunchedEffect(source.id) { if(source.id in bundledDirectorySources)loadBundled() else if(source.id in publicArchiveSources)loadOnline(false) }
+    LaunchedEffect(source.id) { if(source.id in bundledDirectorySources)loadBundled() else if(source.id in onlineMetadataSources)loadOnline(false) }
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null && !busy) {
             busy = true
@@ -113,9 +113,9 @@ internal fun ProviderMetadataScreen(source: SourceDescriptor, onImportMedia:()->
             TextButton(onClick = onClose) { Text("Назад") }
             Text(source.title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
         }
-        Text(if(source.id=="yohoho")"Импорт списка вариантов озвучки и качества. Сетевой поиск не подключён." else if(source.id in publicArchiveSources) "Справочный каталог мультфильмов. Только метаданные." else "Импорт справочных метаданных. Для воспроизведения используйте собственный каталог с прямыми медиассылками.", style = MaterialTheme.typography.bodySmall)
+        Text(if(source.id=="yohoho")"Импорт списка вариантов озвучки и качества. Сетевой поиск не подключён." else if(source.id=="filmix") "Онлайн-каталог Filmix: фильмы, сериалы, постеры и описания. Доступность воспроизведения не подтверждена." else if(source.id in publicArchiveSources) "Справочный каталог мультфильмов. Только метаданные." else "Импорт справочных метаданных. Для воспроизведения используйте собственный каталог с прямыми медиассылками.", style = MaterialTheme.typography.bodySmall)
         if(source.id in bundledDirectorySources) OutlinedButton(onClick={loadBundled()},enabled=!busy){Text("Архивный справочник")}
-        if(source.id in publicArchiveSources) Button(onClick={loadOnline(false)},enabled=!busy){Text("Загрузить каталог") }
+        if(source.id in onlineMetadataSources) Button(onClick={loadOnline(false)},enabled=!busy){Text("Загрузить каталог") }
         Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)){
             OutlinedButton(onClick = { importLauncher.launch(arrayOf("text/html", "application/json", "text/plain", "application/octet-stream")) }, enabled = !busy) { Text("Импорт описаний") }
             if(canAttachCatalog(source))OutlinedButton(onClick=onImportMedia,enabled=!busy){Text("Импорт медиа")}
@@ -138,7 +138,7 @@ internal fun ProviderMetadataScreen(source: SourceDescriptor, onImportMedia:()->
         }
         val filtered = sortProviderMovies(filterProviderMovies(rows, query, year, genre, quality,country,kind,ratingFilter.toDoubleOrNull(),translation).filter{!onlyFavorites || metadataMovieId(it) in favorites},sort)
         Text("Найдено: " + filtered.size, style = MaterialTheme.typography.bodySmall)
-        if(!busy && filtered.isEmpty()) Text(if(rows.isEmpty()) "Каталог пока не загружен. "+if(source.id in publicArchiveSources) "Повторите загрузку." else if(source.id in bundledDirectorySources) "Откройте архивный справочник." else "Доступен импорт описаний; сетевой адаптер ещё не подключён." else "Нет совпадений с фильтрами.",style=MaterialTheme.typography.bodySmall)
+        if(!busy && filtered.isEmpty()) Text(if(rows.isEmpty()) "Каталог пока не загружен. "+if(source.id in onlineMetadataSources) "Повторите загрузку." else if(source.id in bundledDirectorySources) "Откройте архивный справочник." else "Доступен импорт описаний; сетевой адаптер ещё не подключён." else "Нет совпадений с фильтрами.",style=MaterialTheme.typography.bodySmall)
         LazyVerticalGrid(columns=GridCells.Adaptive(150.dp),modifier=Modifier.weight(1f),
             horizontalArrangement=Arrangement.spacedBy(10.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
             items(filtered) { movie ->

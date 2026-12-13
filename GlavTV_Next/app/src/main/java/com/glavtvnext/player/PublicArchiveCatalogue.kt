@@ -6,6 +6,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 internal val publicArchiveSources=setOf("mults")
+internal val onlineMetadataSources=publicArchiveSources+setOf("filmix")
 internal data class PublicArchivePage(val rows: List<ProviderMovie>,val next: Boolean)
 
 internal fun multsMetadataUrl(page: Int): String {
@@ -20,4 +21,18 @@ internal suspend fun loadPublicArchiveMetadata(source: String,page:Int):PublicAr
     val rows=parseMultsMetadata(body)
     require(rows.isNotEmpty()){"Каталог Mults: нет записей"}
     PublicArchivePage(rows,rows.size>=30 && page<200)
+}
+
+// The domain occurs in the imported original Filmix descriptor. Fetch only its public HTML;
+ // never invoke account, access-check, player, token, or stream APIs.
+internal const val FILMIX_PUBLIC_METADATA="https://filmix.pub/"
+internal suspend fun loadOnlineProviderMetadata(source:String,page:Int):PublicArchivePage=withContext(Dispatchers.IO){
+    if(source!="filmix")return@withContext loadPublicArchiveMetadata(source,page)
+    require(page==1)
+    val html=CatalogTransport.get(FILMIX_PUBLIC_METADATA){
+        httpsUrl(it.toString()) && it.port==-1 && it.host=="filmix.pub" && it.rawQuery==null
+    }
+    val rows=parseProviderMetadata("filmix",html,FILMIX_PUBLIC_METADATA)
+    require(rows.isNotEmpty()){"Filmix: публичный каталог недоступен или формат изменился"}
+    PublicArchivePage(rows,false)
 }

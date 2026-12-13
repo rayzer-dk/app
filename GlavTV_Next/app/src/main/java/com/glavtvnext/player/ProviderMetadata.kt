@@ -27,7 +27,7 @@ private fun JSONObject.labels(key: String): String {
 }
 private fun combined(vararg values: String) = values.filter { it.isNotBlank() }.distinct().joinToString(" / ").take(500)
 
-internal fun parseProviderMetadata(source: String, body: String): List<ProviderMovie> {
+internal fun parseProviderMetadata(source: String, body: String, base: String = ""): List<ProviderMovie> {
     require(source in metadataSources && body.length <= CatalogTransport.MAX_BYTES)
     if (source=="yohoho")return parseYohohoMetadata(body)
     if (source in remainingMetadataSources) return parseRemainingMetadata(source,body)
@@ -44,13 +44,16 @@ internal fun parseProviderMetadata(source: String, body: String): List<ProviderM
                 rating = card.value("span.info").takeUnless{serialLabel(it)}.orEmpty(),image=card.posterArtwork(),
                 country=details.getOrElse(1){""},serialInfo=card.value("span.info").takeIf{serialLabel(it)}.orEmpty(),kind=card.value("i.entity"))
         }
-        "filmix" -> Jsoup.parse(body).select("article.shortstory").take(1000).map { card ->
+        "filmix" -> Jsoup.parse(body,base).select("article.shortstory, article[itemtype*=Movie], article[itemtype*=TVSeries]").take(1000).mapNotNull { card ->
             val positive = card.value(".rateinf.ratePos").toLongOrNull()?.coerceIn(0, 1000000000) ?: 0L
             val negative = card.value(".rateinf.rateNeg").toLongOrNull()?.coerceIn(0, 1000000000) ?: 0L
             val rating = if (positive + negative > 0) String.format(java.util.Locale.ROOT, "%.1f", positive * 10.0 / (positive + negative)) else ""
-            ProviderMovie(combined(card.value("h2.name"), card.value(".origin-name")),
-                card.value("p[itemprop=description]"), card.value("a[itemprop=copyrightYear]"),
-                card.select("a[itemprop=genre]").take(20).map{it.text().trim()}.distinct().joinToString(", "), card.value(".quality"), rating,card.posterArtwork(),
+            val genre = card.select("a[itemprop=genre]").take(20).map{it.text().trim()}.distinct().joinToString(", ")
+            if(explicitlyAdult(genre) || genre.contains("для взрослых",true))return@mapNotNull null
+            val title=card.value("h2.name").ifBlank{card.value("h2[itemprop=name]")}.ifBlank{card.value("h2")}
+            ProviderMovie(combined(title, card.value(".origin-name")),
+                card.value("p[itemprop=description]"), card.value("[itemprop=copyrightYear]"),
+                genre, card.value(".quality"), rating,card.posterArtwork(base),
                 serialInfo=card.value("span.added-info").substringBefore(" -").trim())
         }
         else -> {

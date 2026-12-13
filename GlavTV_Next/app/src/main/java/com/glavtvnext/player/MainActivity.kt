@@ -478,7 +478,7 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
                                                 if(source.id=="akado" && connections.isEmpty()) TextButton(onClick={val next=feeds+akadoFeed;feeds=next;store.feeds(next);refresh(next)},enabled=!busy&&!refreshing&&pagingGroup==null){Text("Подключить")}
                                                 if(source.id in lookupSources) TextButton(onClick={lookupSource=source},enabled=!busy&&!refreshing){Text("Поиск")}
                                                 if(canAttachCatalog(source) && builtin==null && source.id !in metadataSources) TextButton(onClick={importSource=source;importCatalog.launch(arrayOf("*/*"))},enabled=!busy&&!refreshing&&pagingGroup==null){Text("Импорт файла")}
-                                                if(source.id in metadataSources) TextButton(onClick={metadataSource=source},enabled=!busy&&!refreshing){Text(if(source.id in publicArchiveSources || source.id in bundledDirectorySources)"Каталог" else "Метаданные")}
+                                                if(source.id in metadataSources) TextButton(onClick={metadataSource=source},enabled=!busy&&!refreshing){Text(if(source.id in onlineMetadataSources || source.id in bundledDirectorySources)"Каталог" else "Метаданные")}
                                                 val channel=officialChannels.firstOrNull{it.sourceId==source.id}
                                                 if(channel!=null && source.id!="youtube") IconButton(onClick={try{context.startActivity(Intent(Intent.ACTION_VIEW,android.net.Uri.parse("https://www.youtube.com/channel/"+channel.channelId)))}catch(_:android.content.ActivityNotFoundException){notice="Нет приложения для просмотра YouTube"}}){Icon(painterResource(R.drawable.p_play),contentDescription="Официальный канал "+channel.title)}
                                             }}
@@ -510,7 +510,7 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
                                     Text("Встроенный PHP",style=MaterialTheme.typography.titleLarge)
                                     NativePhp86Diagnostics()
                                     NativeOriginalCoreDiagnostics()
-                                    Text("Версия 1.0.1 • тест совместимости ядра")
+                                    Text("Версия 1.0.2 • тест совместимости ядра")
                                 }
                                 else -> {
                                     if(page=="Каталог" && activeGroup==null){
@@ -549,6 +549,7 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
                                                 when {
                                                     id in externalVideoSources || id=="rutube" -> lookupSource=visibleSources(showRestricted).first{it.id==id}
                                                     id=="tvclub" && !group.connected -> tvClubOpen=true
+                                                    id in onlineMetadataSources && !group.connected -> metadataSource=visibleSources(showRestricted).first{it.id==id}
                                                     !group.connected && !group.ageRestricted && id in originalCatalogIds &&
                                                         validLegacyServer(legacySession.root) -> openOriginalSource(id)
                                                     id in metadataSources && !group.connected -> metadataSource=visibleSources(showRestricted).first{it.id==id}

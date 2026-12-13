@@ -18,7 +18,7 @@ val originalSources = listOf(
     SourceDescriptor("enigma2", "enigma2", "Kotlin: собственный HTTPS-ресивер, каналы, EPG и вход"),
     SourceDescriptor("epg", "EPG", "Телепрограмма Kotlin; доступ к Vsetv проверяется"),
     SourceDescriptor("fav", "Favorites", "Kotlin: сохранённое избранное и фильтр по каталогам"),
-    SourceDescriptor("filmix", "Filmix", "Kotlin: импорт метаданных; сетевой адаптер не подключён"),
+    SourceDescriptor("filmix", "Filmix", "Публичный онлайн-каталог метаданных; воспроизведение не подтверждено"),
     SourceDescriptor("filmix2", "Filmix2", "Kotlin: импорт метаданных; сетевой адаптер не подключён"),
     SourceDescriptor("filmpalast", "Filmpalast.to", "Kotlin: импорт метаданных исходного формата; без сетевого воспроизведения"),
     SourceDescriptor("globalsearch", "Глобальный поиск", "Kotlin: локальные каталоги и подключённые API метаданных"),
