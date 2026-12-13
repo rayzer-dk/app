@@ -85,6 +85,14 @@ PY
 printf '#include <unistd.h>\n#include <limits.h>\nint main(void){long n=sysconf(_SC_OPEN_MAX);return (n>0 && n<INT_MAX)?0:1;}\n' > "$work/descriptor-probe.c"
 "$CC" -Werror=implicit-function-declaration "$work/descriptor-probe.c" -o "$work/descriptor-probe"
 echo "PHP86_ANDROID_DESCRIPTOR_CONFIG_OK $abi"
+# PHP itself compiles with -D_GNU_SOURCE; the JNI translation unit must
+# use the same feature-test macros, otherwise Bionic hides mempcpy.
+# Compile the actual JNI file before the expensive full engine build.
+"$CC" $CFLAGS -D_GNU_SOURCE -DZEND_SIGNALS -DZEND_ENABLE_STATIC_TSRMLS_CACHE=1 \
+  -Werror=implicit-function-declaration \
+  -I. -Imain -IZend -ITSRM -Isapi/embed -Iext -Iext/date/lib \
+  -c "$here/php86_jni.c" -o "$work/php86_jni.o" 2>&1 | tee "$out/diagnostics/jni-compile.log"
+echo "PHP86_ANDROID_JNI_COMPILE_OK $abi"
 make -j"$(nproc)" 2>&1 | tee "$work/build.log"
 # Ensure both the C implementation and registration table were linked consistently.
 "$tc/bin/llvm-nm" --undefined-only ext/standard/basic_functions.o > "$out/diagnostics/basic-functions-undefined.txt"
@@ -94,9 +102,26 @@ fi
 test -f libs/libphp.so
 mkdir -p "$out/$abi" "$out/licenses"
 cp -L libs/libphp.so "$out/$abi/libphp.so"
-"$CC" $CFLAGS -shared $LDFLAGS -Wl,--no-undefined \
-  -I. -Imain -IZend -ITSRM -Isapi/embed -Iext -Iext/date/lib \
-  "$here/php86_jni.c" -L"$out/$abi" -lphp -o "$out/$abi/libglavtv_php86.so" 2>&1 | tee "$out/diagnostics/jni-link.log"
+"$CC" -shared $LDFLAGS -Wl,--no-undefined -Wl,-soname,libglavtv_php86.so \
+  "$work/php86_jni.o" -L"$out/$abi" -lphp -o "$out/$abi/libglavtv_php86.so" 2>&1 | tee "$out/diagnostics/jni-link.log"
+"$tc/bin/llvm-readelf" -dW "$out/$abi/libglavtv_php86.so" > "$out/diagnostics/jni-dynamic.txt"
+grep -Eq 'NEEDED.*\[libphp.so\]' "$out/diagnostics/jni-dynamic.txt"
+"$tc/bin/llvm-nm" -D --defined-only "$out/$abi/libglavtv_php86.so" > "$out/diagnostics/jni-exports.txt"
+grep -Eq 'Java_com_glavtvnext_player_NativePhp86_probe
+# Refuse accidentally shipping a dependency on the desktop loader or a private resolver symbol.
+if "$tc/bin/llvm-readelf" --dyn-syms -W "$out/$abi/libphp.so" | grep -E " UND .*(__res_nsearch|__dn_skipname|dn_skipname)(@|$)" > "$work/private-resolver-symbols"; then
+    cat "$work/private-resolver-symbols" >&2; exit 1
+fi
+for so in "$out/$abi/"*.so; do
+    "$tc/bin/llvm-readelf" -lW "$so"
+    "$tc/bin/llvm-readelf" -lW "$so" | awk '/^[[:space:]]*LOAD[[:space:]]/ {n++; if ($NF!="0x4000" && $NF!="0x10000" && $NF!="0x200000") bad=1} END{exit (!n||bad)}'
+    "$tc/bin/llvm-readelf" -dW "$so" | grep NEEDED || true
+done
+cp LICENSE "$out/licenses/PHP-LICENSE.txt"
+printf '%s\n' "PHP $version; embed SAPI; Android API 26; ABI $abi; 16 KiB ELF alignment; offline probe only; advanced DNS functions unavailable" > "$out/$abi/build-info.txt"
+echo "PHP86_ANDROID_BUILD_OK $abi"
+ "$out/diagnostics/jni-exports.txt"
+echo "PHP86_ANDROID_JNI_LINK_OK $abi"
 # Refuse accidentally shipping a dependency on the desktop loader or a private resolver symbol.
 if "$tc/bin/llvm-readelf" --dyn-syms -W "$out/$abi/libphp.so" | grep -E " UND .*(__res_nsearch|__dn_skipname|dn_skipname)(@|$)" > "$work/private-resolver-symbols"; then
     cat "$work/private-resolver-symbols" >&2; exit 1

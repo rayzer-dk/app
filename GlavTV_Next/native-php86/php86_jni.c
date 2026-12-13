@@ -20,7 +20,7 @@ static size_t capture(const char *text, size_t size) {
 JNIEXPORT jbyteArray JNICALL
 Java_com_glavtvnext_player_NativePhp86_probe(JNIEnv *env, jobject self, jint page) {
     (void)self;
-    if (page<1 || page>3) return NULL;
+    if (page<1 || page>4) return NULL;
     if (pthread_mutex_lock(&lock)!=0) return NULL;
     used=0; overflow=0; output[0]=0;
     char name[]="glavtv-php86";
@@ -37,7 +37,9 @@ Java_com_glavtvnext_player_NativePhp86_probe(JNIEnv *env, jobject self, jint pag
                 ? "echo PHP_VERSION, '|', json_encode(['page'=>1,'total'=>2]);"
                 : page==2
                 ? "echo PHP_VERSION, '|', json_encode(['page'=>2,'total'=>2]);"
-                : "echo PHP_VERSION, '|', json_encode(['loopback'=>gethostbyname('127.0.0.1'),'json'=>extension_loaded('json'),'session'=>extension_loaded('session'),'filter'=>extension_loaded('filter'),'zlib'=>extension_loaded('zlib'),'dns_records'=>function_exists('dns_get_record'),'dns_mx'=>function_exists('dns_get_mx'),'dns_mx_alias'=>function_exists('getmxrr'),'hostname_resolution'=>function_exists('gethostbyname')]);";
+                : page==3
+                ? "echo PHP_VERSION, '|', json_encode(['loopback'=>gethostbyname('127.0.0.1'),'json'=>extension_loaded('json'),'session'=>extension_loaded('session'),'filter'=>extension_loaded('filter'),'zlib'=>extension_loaded('zlib'),'dns_records'=>function_exists('dns_get_record'),'dns_mx'=>function_exists('dns_get_mx'),'dns_mx_alias'=>function_exists('getmxrr'),'hostname_resolution'=>function_exists('gethostbyname'),'provider_extensions'=>array_values(array_filter(['curl','mbstring','simplexml','dom','sqlite3','zip','openssl','iconv','gd'],fn($ext)=>extension_loaded($ext)))]);"
+                : "echo '<channel><title>PHP catalogue probe</title><template>icon-table</template><pager><current>1</current><pages>2</pages><total>2</total></pager><items><item><title>', htmlspecialchars('Test & sample', ENT_XML1, 'UTF-8'), '</title><quality>1080p</quality><enclosures><enclosure type=\"video/mp4\" url=\"https://example.org/sample.mp4\"/></enclosures></item></items></channel>';";
             ok=zend_eval_string((char*)code,NULL,"GlavTV PHP 8.6 offline probe")==SUCCESS;
         } zend_catch { ok=0; } zend_end_try();
         php_embed_shutdown();

@@ -10,7 +10,7 @@ internal object NativePhp86 {
     }
     private external fun probe(page: Int): ByteArray?
     fun check(page:Int):String? {
-        require(page in 1..3)
+        require(page in 1..4)
         if(!loaded)return null
         return runCatching{probe(page)?.toString(Charsets.UTF_8)}.getOrNull()
     }

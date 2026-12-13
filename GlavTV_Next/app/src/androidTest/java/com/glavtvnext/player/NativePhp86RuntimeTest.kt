@@ -24,5 +24,17 @@ class NativePhp86RuntimeTest {
         for(name in listOf("json","session","filter","zlib"))assertTrue("Missing "+name,capabilities.getBoolean(name))
         for(name in listOf("dns_records","dns_mx","dns_mx_alias"))assertFalse("Unsupported advanced DNS exposed: "+name,capabilities.getBoolean(name))
         assertTrue(capabilities.getBoolean("hostname_resolution"))
+        val available=capabilities.getJSONArray("provider_extensions")
+        android.util.Log.i("GlavTVNative", "Provider extensions in offline build: "+available.toString())
+        // Fixed synthetic XML only: verify the actual JNI output can reach the
+        // same Kotlin catalogue parser used by the original-core bridge.
+        val xml=requireNotNull(NativePhp86.check(4))
+        val catalogue=parseLegacyPage(xml,"http://127.0.0.1:19090/GlavTV/")
+        assertEquals("PHP catalogue probe",catalogue.title)
+        assertEquals(2,catalogue.totalPages)
+        assertEquals("Test & sample",catalogue.nodes.single().title)
+        assertEquals("1080p",catalogue.nodes.single().quality)
+        assertEquals("https://example.org/sample.mp4",catalogue.nodes.single().media.single().url)
+        assertEquals(first,NativePhp86.check(1))
     }
 }
