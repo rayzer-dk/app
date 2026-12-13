@@ -110,14 +110,7 @@ jobs:
           profile: pixel_5
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -dns-server 8.8.8.8,1.1.1.1
-          script: |
-            cd GlavTV_Next
-            if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
-              gradle --no-daemon :app:connectedDebugAndroidTest
-            else
-              gradle --no-daemon :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.glavtvnext.player.PlaybackSmokeTest#hls1080,com.glavtvnext.player.PlaybackSmokeTest#hls720,com.glavtvnext.player.PlaybackSmokeTest#hls480,com.glavtvnext.player.PlaybackSmokeTest#hlsFallback480,com.glavtvnext.player.PlaybackSmokeTest#dashAuto,com.glavtvnext.player.PlaybackSmokeTest#ntvActualPlayback,com.glavtvnext.player.LegacyBridgeNetworkTest
-            fi
-            bash ../.github/scripts/glavtv-device-audit.sh
+          script: bash .github/scripts/glavtv-mobile-playback.sh
       - name: Upload real playback test reports
         if: always()
         uses: actions/upload-artifact@v4
