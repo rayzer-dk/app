@@ -9,6 +9,7 @@ function gtv_embedded_message($text) {
     return '<message><caption>GlavTV</caption><text>'.htmlspecialchars($text, ENT_XML1, 'UTF-8').'</text></message>';
 }
 function gtv_embedded_catalogue() {
+    global $cfg, $lang, $srv;
     $base='https://glavtv.local/GlavTV/';
     $raw=file_get_contents('glavtv-request.json');
     if (!is_string($raw) || strlen($raw)>16384) throw new RuntimeException('Request');
@@ -50,6 +51,7 @@ function gtv_embedded_catalogue() {
     foreach($query as $key=>$value){
         if(!in_array($key,$allowed,true)||!is_string($value)||strlen($value)>2048)return gtv_embedded_message('Catalogue parameter is not approved');
     }
+    $srv=$id;
     $_GET=$query;$_GET['forcetpl']='xml';$_POST=[];
     require_once 'invoker.inc';
     require_once 'lang/lang.inc';
@@ -64,6 +66,7 @@ function gtv_embedded_catalogue() {
     $cfg->set('self_url',$base.'?'.http_build_query($_GET));
     $cfg->set('useLocalPath',0);
     $cfg->set('cfgPath',dirname(getcwd()).'/GlavTV-cfg');
+    if(is_file($cfg->get('cfgPath').'/config.ini'))$cfg->mergeFile($cfg->get('cfgPath').'/config.ini');
     $cfg->set('swPlatform','android');
     $lang=new LangTools('en');
     if(class_exists('Logger'))Logger::init($cfg);

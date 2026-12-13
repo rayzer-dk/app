@@ -100,7 +100,7 @@ class LegacySession(initial:String){
         }
         if(configure){
             OutlinedButton(onClick={session.clear(EMBEDDED_CATALOG_ROOT);onSave(EMBEDDED_CATALOG_ROOT);configure=false},enabled=!busy){Text("Встроенный PHP (локальный каталог)")}
-            Text("Оригинальный PHP-каталог через совместимый сервер. HTTPS или локальный HTTP (127.0.0.1 / localhost). В этой тестовой сборке встроенный PHP ещё не подключён; требуется отдельно работающий совместимый сервер.",style=MaterialTheme.typography.bodyMedium)
+            Text("Встроенный PHP работает без отдельного сервера для проверенных локальных модулей. Для остальных каталогов пока доступен совместимый сервер. Импорт исходного ZIP не означает разрешение на выполнение всех модулей.",style=MaterialTheme.typography.bodyMedium)
             OutlinedTextField(input,{input=it},label={Text("Адрес XML-каталога")},singleLine=true,modifier=Modifier.fillMaxWidth(),isError=input.isNotBlank()&&!validLegacyServer(input.trim()))
             Button(onClick={
                 val url=input.trim();val unchanged=url==session.root;val requested=session.requestedSource;session.clear(url);onSave(url);configure=false

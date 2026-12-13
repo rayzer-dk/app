@@ -33,6 +33,7 @@ internal fun prepareEmbeddedCatalog(context:Context,request:String):File{
     val fixture=request==SELF_TEST
     val core=if(fixture)File(context.cacheDir,"embedded-catalog-fixture").apply{mkdirs()}
         else verifiedOriginalProviderCore(context) ?: error("Original source pack unavailable")
+    if(!fixture)File(core.parentFile,"GlavTV-cfg").mkdirs()
     val params=if(fixture)JSONObject().put("srv","compatdemo").put("req","startPage").put("page","2")
         else embeddedQuery(request)
     stageAsset(context,"embedded/glavtv-embedded.php",File(core,"glavtv-embedded.php"))
@@ -52,7 +53,12 @@ internal fun prepareEmbeddedCatalog(context:Context,request:String):File{
 internal suspend fun fetchEmbeddedLegacyPage(context:Context,url:String):LegacyPage{
     embeddedQuery(url)
     val xml=probeNativePhp86(context,7,url) ?: error("Встроенный каталог не запустился или превысил время ожидания")
-    return parseLegacyPage(xml,url)
+    val parsed=parseLegacyPage(xml,url)
+    fun clean(node:LegacyNode):LegacyNode = node.copy(
+        image=node.image.takeUnless{legacySameOrigin(EMBEDDED_CATALOG_ROOT,it)}.orEmpty(),
+        media=node.media.filterNot{legacySameOrigin(EMBEDDED_CATALOG_ROOT,it.url)},
+        children=node.children.map(::clean))
+    return parsed.copy(nodes=parsed.nodes.map(::clean))
 }
 internal suspend fun embeddedCatalogueSelfTest(context:Context):LegacyPage{
     val xml=probeNativePhp86(context,7,SELF_TEST) ?: error("Embedded catalogue transport failed")
