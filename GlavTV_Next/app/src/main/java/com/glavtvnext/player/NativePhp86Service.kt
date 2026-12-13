@@ -33,11 +33,14 @@ class NativePhp86Service: Service() {
 
     override fun onCreate(){
         super.onCreate()
+        android.util.Log.i("GlavTVPhp86","Private PHP worker created")
         worker=HandlerThread("GlavTV-PHP86").apply{start()}
         endpoint=Messenger(Handler(worker.looper){msg->
             if(msg.what!=PROBE || msg.arg1 !in 1..6 || msg.replyTo==null)return@Handler false
             val dir=if(msg.arg1==5) verifiedOriginalCommonCore(this) else java.io.File(cacheDir,"php86-probes").apply{mkdirs()}
+            android.util.Log.i("GlavTVPhp86","Worker received probe=${msg.arg1}; directoryReady=${dir != null && dir.isDirectory}")
             val result=dir?.let{NativePhp86.check(msg.arg1,it)}
+            android.util.Log.i("GlavTVPhp86","Worker completed probe=${msg.arg1}; outputPresent=${result != null}")
             val reply=Message.obtain(null,RESULT).apply{
                 arg1=msg.arg1
                 data=Bundle().apply{putString(OUTPUT,result)}
@@ -71,15 +74,15 @@ internal suspend fun probeNativePhp86(context:Context,page:Int):String?=withCont
                 Messenger(binder).send(Message.obtain(null,PROBE,page,0).apply{replyTo=replies})
             }catch(_:RemoteException){result.complete(null)}
         }
-        override fun onServiceDisconnected(name:ComponentName){result.complete(null)}
-        override fun onBindingDied(name:ComponentName){result.complete(null)}
-        override fun onNullBinding(name:ComponentName){result.complete(null)}
+        override fun onServiceDisconnected(name:ComponentName){android.util.Log.e("GlavTVPhp86","PHP worker disconnected");result.complete(null)}
+        override fun onBindingDied(name:ComponentName){android.util.Log.e("GlavTVPhp86","PHP worker binding died");result.complete(null)}
+        override fun onNullBinding(name:ComponentName){android.util.Log.e("GlavTVPhp86","PHP worker returned null binding");result.complete(null)}
     }
     val bound=try{
         app.bindService(Intent(app,NativePhp86Service::class.java),connection,Context.BIND_AUTO_CREATE)
-    }catch(_:RuntimeException){false}
-    if(!bound)return@withContext null
-    try{withTimeoutOrNull(15000){result.await()}}
+    }catch(e:RuntimeException){android.util.Log.e("GlavTVPhp86","PHP worker bind failed",e);false}
+    if(!bound){android.util.Log.e("GlavTVPhp86","PHP worker not bound");return@withContext null}
+    try{withTimeoutOrNull(15000){result.await()}.also{if(it==null)android.util.Log.e("GlavTVPhp86","Probe $page returned no output or timed out")}}
     finally{app.unbindService(connection)}
 }
 
