@@ -24,6 +24,7 @@ class NativePhp86RuntimeTest {
         for(name in listOf("json","session","filter","zlib"))assertTrue("Missing "+name,capabilities.getBoolean(name))
         for(name in listOf("dns_records","dns_mx","dns_mx_alias"))assertFalse("Unsupported advanced DNS exposed: "+name,capabilities.getBoolean(name))
         assertTrue(capabilities.getBoolean("hostname_resolution"))
+        assertFalse("OPcache must be disabled for embedded Android startup",capabilities.getBoolean("opcache_enabled"))
         val available=capabilities.getJSONArray("provider_extensions")
         android.util.Log.i("GlavTVNative", "Provider extensions in offline build: "+available.toString())
         // Fixed synthetic XML only: verify the actual JNI output can reach the

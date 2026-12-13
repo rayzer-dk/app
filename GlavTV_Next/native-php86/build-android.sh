@@ -52,7 +52,7 @@ export ac_cv_func_dn_skipname=no ac_cv_func___dn_skipname=no
 # Initial offline ABI probe, not a complete provider runtime.
 ./configure --build="$(gcc -dumpmachine)" --host="$triplet" \
   --enable-embed=shared --enable-cli --disable-cgi --disable-phpdbg \
-  --disable-all --without-pear --without-pcre-jit \
+  --disable-all --without-pear --without-pcre-jit --disable-opcache-jit --disable-huge-code-pages \
   --enable-ctype --enable-filter --enable-session --enable-tokenizer \
   --with-zlib --without-libxml \
   --with-config-file-path=/nonexistent --with-config-file-scan-dir=/nonexistent \
@@ -70,6 +70,20 @@ printf '#include "main/php_config.h"\n#include "ext/standard/php_dns.h"\n#ifdef 
 echo "PHP86_ANDROID_DNS_CONFIG_OK $abi (advanced DNS unavailable; normal hostname resolution retained)"
 # PHP 8.6 generated registrations must use the same guards as dns.c.
 python3 "$here/fix-dns-registration.py" "$PWD"
+# PHP 8.6 includes OPcache by default. Android app processes do not have
+# the desktop /tmp lock-file path. Disable it at embed module startup,
+# not after php_embed_init(), and enable early startup logging.
+python3 - <<'PY'
+from pathlib import Path
+p=Path("sapi/embed/php_embed.c")
+s=p.read_text()
+old='static const char HARDCODED_INI[] ='
+if s.count(old)!=1:
+    raise SystemExit("Unexpected upstream embed INI declaration")
+s=s.replace(old,old+'\n\t"opcache.enable=0\\n"\n\t"opcache.enable_cli=0\\n"\n\t"log_errors=1\\n"\n\t"display_errors=0\\n"\n\t"display_startup_errors=0\\n"\n\t"enable_dl=0\\n"',1)
+p.write_text(s)
+PY
+echo "PHP86_ANDROID_EMBED_STARTUP_CONFIG_OK $abi"
 # getdtablesize is not declared by Android API 26. Use the POSIX open-file
 # limit; dup() still validates the descriptor. Keep upstream non-Android code.
 python3 - <<'PY'
@@ -103,7 +117,7 @@ test -f libs/libphp.so
 mkdir -p "$out/$abi" "$out/licenses"
 cp -L libs/libphp.so "$out/$abi/libphp.so"
 "$CC" -shared $LDFLAGS -Wl,--no-undefined -Wl,-soname,libglavtv_php86.so \
-  "$work/php86_jni.o" -L"$out/$abi" -lphp -o "$out/$abi/libglavtv_php86.so" 2>&1 | tee "$out/diagnostics/jni-link.log"
+  "$work/php86_jni.o" -L"$out/$abi" -lphp -llog -o "$out/$abi/libglavtv_php86.so" 2>&1 | tee "$out/diagnostics/jni-link.log"
 "$tc/bin/llvm-readelf" -dW "$out/$abi/libglavtv_php86.so" > "$out/diagnostics/jni-dynamic.txt"
 grep -Eq 'NEEDED.*\[libphp.so\]' "$out/diagnostics/jni-dynamic.txt"
 "$tc/bin/llvm-nm" -D --defined-only "$out/$abi/libglavtv_php86.so" > "$out/diagnostics/jni-exports.txt"

@@ -79,12 +79,14 @@ jobs:
           profile: pixel_5
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
-          script: cd GlavTV_Next && gradle --no-daemon :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.glavtvnext.player.NativePhp86RuntimeTest -Pandroid.testInstrumentationRunnerArguments.php86Native=true
+          script: bash .github/scripts/glavtv-native-device-test.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: PHP86-device-test-results
-          path: GlavTV_Next/app/build/outputs/androidTest-results/
+          path: |
+            GlavTV_Next/app/build/outputs/androidTest-results/
+            GlavTV_Next/app/build/php86-device-diagnostics/
   native-test-apk:
     needs: [native-abi, native-device]
     runs-on: ubuntu-latest
