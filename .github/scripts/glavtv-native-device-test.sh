@@ -12,4 +12,5 @@ collect() {
 trap collect EXIT
 gradle --no-daemon :app:connectedDebugAndroidTest \
   -Pandroid.testInstrumentationRunnerArguments.class=com.glavtvnext.player.NativePhp86RuntimeTest \
-  -Pandroid.testInstrumentationRunnerArguments.php86Native=true
+  -Pandroid.testInstrumentationRunnerArguments.php86Native=true \
+  -Pandroid.testInstrumentationRunnerArguments.php86Profile="${PHP86_PROFILE:-minimal}"

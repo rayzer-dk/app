@@ -488,6 +488,7 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
                                     HorizontalDivider()
                                     Text("Встроенный PHP",style=MaterialTheme.typography.titleLarge)
                                     NativePhp86Diagnostics()
+                                    NativeOriginalCoreDiagnostics()
                                     Text("Версия 1.0.0 • тест совместимости ядра")
                                 }
                                 else -> {
@@ -714,4 +715,37 @@ private fun NativePhp86Diagnostics(){
             finally{checking=false}
         }
     }){Text("Проверить движок PHP")}
+}
+
+
+@Composable
+private fun NativeOriginalCoreDiagnostics(){
+    val context=LocalContext.current
+    val scope=rememberCoroutineScope()
+    var checking by remember{mutableStateOf(false)}
+    var status by remember{mutableStateOf("Оригинальные общие классы ещё не проверены")}
+    val import=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->
+        if(uri!=null){
+            checking=true
+            scope.launch{
+                try{
+                    val count=importOriginalCommonCore(context,uri)
+                    val output=probeNativePhp86(context,5)
+                    status=if(output==null)"Импортировано $count классов. PHP пока не выполнил исходное ядро."
+                    else{
+                        val page=parseLegacyPage(output,LOCAL_COMPATIBILITY_ROOT)
+                        check(page.title=="Compatibility test" && page.totalPages==3 && page.nodes.single().quality=="1080p" && page.nodes.single().translation=="Original")
+                        "Оригинальные классы ($count): XML-каталог обработан PHP и Kotlin. Поставщики ещё не подключены."
+                    }
+                }catch(e:CancellationException){throw e}
+                catch(e:Exception){status="Проверка ядра: "+(e.message?:"ошибка")}
+                finally{checking=false}
+            }
+        }
+    }
+    Text(status,style=MaterialTheme.typography.bodyMedium)
+    OutlinedButton(enabled=!checking,onClick={import.launch(arrayOf("application/zip","application/octet-stream"))}){
+        Text("Импортировать оригинальное ядро ZIP")
+    }
+    if(checking)LinearProgressIndicator(Modifier.fillMaxWidth())
 }

@@ -28,7 +28,13 @@ class NativePhp86RuntimeTest {
         assertTrue(capabilities.getBoolean("hostname_resolution"))
         assertFalse("OPcache must be disabled for embedded Android startup",capabilities.getBoolean("opcache_enabled"))
         val available=capabilities.getJSONArray("provider_extensions")
-        android.util.Log.i("GlavTVNative", "Provider extensions in offline build: "+available.toString())
+        android.util.Log.i("GlavTVNative", "Provider extensions in build: "+available.toString())
+        if(InstrumentationRegistry.getArguments().getString("php86Profile")=="extensions"){
+            val enabled=(0 until available.length()).map{available.getString(it)}.toSet()
+            assertTrue("Missing provider extensions: "+(legacyPhpExtensions-enabled),enabled.containsAll(legacyPhpExtensions))
+            val checks=org.json.JSONObject(requireNotNull(probeNativePhp86(context,6)))
+            for(name in legacyPhpExtensions)assertTrue("PHP extension functional test failed: "+name,checks.getBoolean(name))
+        }
         // Fixed synthetic XML only: verify the actual JNI output can reach the
         // same Kotlin catalogue parser used by the original-core bridge.
         val xml=requireNotNull(probeNativePhp86(context,4))

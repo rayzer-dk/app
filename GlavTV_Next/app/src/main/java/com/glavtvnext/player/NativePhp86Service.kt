@@ -35,8 +35,9 @@ class NativePhp86Service: Service() {
         super.onCreate()
         worker=HandlerThread("GlavTV-PHP86").apply{start()}
         endpoint=Messenger(Handler(worker.looper){msg->
-            if(msg.what!=PROBE || msg.arg1 !in 1..4 || msg.replyTo==null)return@Handler false
-            val result=NativePhp86.check(msg.arg1)
+            if(msg.what!=PROBE || msg.arg1 !in 1..6 || msg.replyTo==null)return@Handler false
+            val dir=if(msg.arg1==5) verifiedOriginalCommonCore(this) else java.io.File(cacheDir,"php86-probes").apply{mkdirs()}
+            val result=dir?.let{NativePhp86.check(msg.arg1,it)}
             val reply=Message.obtain(null,RESULT).apply{
                 arg1=msg.arg1
                 data=Bundle().apply{putString(OUTPUT,result)}
@@ -55,7 +56,7 @@ class NativePhp86Service: Service() {
 
 /** Only an explicit diagnostic call starts the private service. */
 internal suspend fun probeNativePhp86(context:Context,page:Int):String?=withContext(Dispatchers.Main.immediate){
-    require(page in 1..4)
+    require(page in 1..6)
     val app=context.applicationContext
     val result=CompletableDeferred<String?>()
     val replies=Messenger(Handler(Looper.getMainLooper()){msg->

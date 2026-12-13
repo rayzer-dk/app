@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
-abi="$1"; out="$(realpath -m "$2")"
+abi="$1"; out="$(realpath -m "$2")"; profile="${3:-minimal}"
+case "$profile" in minimal|extensions) ;; *) exit 2 ;; esac
 case "$abi" in
   arm64-v8a) triplet=aarch64-linux-android ;;
   x86_64) triplet=x86_64-linux-android ;;
@@ -36,10 +37,33 @@ export AR="$tc/bin/llvm-ar" RANLIB="$tc/bin/llvm-ranlib" STRIP="$tc/bin/llvm-str
 export CFLAGS="-O2 -fPIC" CXXFLAGS="-O2 -fPIC" LDFLAGS="-Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384"
 export PKG_CONFIG_LIBDIR="$tc/sysroot/usr/lib/$triplet/26/pkgconfig"
 export PKG_CONFIG_PATH=""
+extension_flags=(--without-libxml)
+if [ "$profile" = extensions ]; then
+    bash "$here/build-dependencies.sh" "$work/deps" 2>&1 | tee "$out/diagnostics/dependencies.log"
+    prefix="$(cat "$work/deps/prefix.txt")"
+    export PKG_CONFIG_LIBDIR="$prefix/lib/pkgconfig:$prefix/share/pkgconfig"
+    export CPPFLAGS="-I$prefix/include"
+    export LDFLAGS="$LDFLAGS -L$prefix/lib"
+    # PHP's Autoconf extension checks must resolve the static transitive libs.
+    printf '#!/bin/sh\nexec /usr/bin/pkg-config --static "$@"\n' > "$work/pkg-config-static"
+    chmod +x "$work/pkg-config-static"
+    export PKG_CONFIG="$work/pkg-config-static"
+    for package in libcurl openssl libxml-2.0 libzip sqlite3 libpng libjpeg oniguruma zlib; do
+        "$PKG_CONFIG" --exists "$package"
+        "$PKG_CONFIG" --modversion "$package"
+    done
+    extension_flags=(--with-libxml --enable-dom --enable-simplexml --enable-xml --enable-xmlreader --enable-xmlwriter
+      --enable-mbstring --with-curl --with-openssl --with-sqlite3 --with-zip "--with-iconv=$prefix"
+      --enable-gd --with-jpeg)
+fi
 # Android provides libz in the NDK sysroot but does not ship zlib.pc.
 # Explicitly use target headers and the target linker, never host zlib.
 export ZLIB_CFLAGS="-I$tc/sysroot/usr/include"
 export ZLIB_LIBS="-lz"
+if [ "$profile" = extensions ]; then
+    export ZLIB_CFLAGS="$("$PKG_CONFIG" --cflags zlib)"
+    export ZLIB_LIBS="$("$PKG_CONFIG" --libs zlib)"
+fi
 printf '#include <zlib.h>\nint main(void) { return zlibVersion() == 0; }\n' > "$work/zlib-probe.c"
 "$CC" $ZLIB_CFLAGS "$work/zlib-probe.c" $ZLIB_LIBS -o "$work/zlib-probe"
 
@@ -54,7 +78,7 @@ export ac_cv_func_dn_skipname=no ac_cv_func___dn_skipname=no
   --enable-embed=shared --enable-cli --disable-cgi --disable-phpdbg \
   --disable-all --without-pear --without-pcre-jit --disable-opcache-jit --disable-huge-code-pages \
   --enable-ctype --enable-filter --enable-session --enable-tokenizer \
-  --with-zlib --without-libxml \
+  --with-zlib "${extension_flags[@]}" \
   --with-config-file-path=/nonexistent --with-config-file-scan-dir=/nonexistent \
   2>&1 | tee "$work/configure.log"
 # PHP 8.6's php_dns.h enables HAVE_FULL_DNS_FUNCS only when both
@@ -135,5 +159,12 @@ for so in "$out/$abi/"*.so; do
     cat "$out/diagnostics/$(basename "$so").dynamic.txt"
 done
 cp LICENSE "$out/licenses/PHP-LICENSE.txt"
-printf '%s\n' "PHP $version; embed SAPI; Android API 26; ABI $abi; 16 KiB ELF alignment; offline probe only; advanced DNS functions unavailable" > "$out/$abi/build-info.txt"
+if [ "$profile" = extensions ]; then
+    cp "$work/deps/package-list.txt" "$out/licenses/dependency-versions.txt"
+    for license in "$prefix"/share/*/copyright; do
+        [ -f "$license" ] || continue
+        cp "$license" "$out/licenses/$(basename "$(dirname "$license")")-COPYRIGHT.txt"
+    done
+fi
+printf '%s\n' "PHP $version; embed SAPI; Android API 26; ABI $abi; 16 KiB ELF alignment; profile $profile; runtime test only; advanced DNS functions unavailable" > "$out/$abi/build-info.txt"
 echo "PHP86_ANDROID_BUILD_OK $abi"

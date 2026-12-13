@@ -8,10 +8,10 @@ internal object NativePhp86 {
             System.loadLibrary("glavtv_php86")
         }.onFailure { android.util.Log.e("GlavTVPhp86", "Native library loading failed", it) }.isSuccess
     }
-    private external fun probe(page: Int): ByteArray?
-    fun check(page:Int):String? {
-        require(page in 1..4)
+    private external fun probe(page: Int, directory:String): ByteArray?
+    fun check(page:Int,directory:java.io.File):String? {
+        require(page in 1..6)
         if(!loaded)return null
-        return runCatching{probe(page)?.toString(Charsets.UTF_8)}.getOrNull()
+        return runCatching{probe(page,directory.absolutePath)?.toString(Charsets.UTF_8)}.getOrNull()
     }
 }

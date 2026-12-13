@@ -1,6 +1,8 @@
 #include <jni.h>
 #include <android/log.h>
 #include <pthread.h>
+#include <unistd.h>
+#include <fcntl.h>
 #include <string.h>
 #include "php.h"
 #include "sapi/embed/php_embed.h"
@@ -27,10 +29,15 @@ static size_t capture(const char *text, size_t size) {
 }
 
 JNIEXPORT jbyteArray JNICALL
-Java_com_glavtvnext_player_NativePhp86_probe(JNIEnv *env, jobject self, jint page) {
+Java_com_glavtvnext_player_NativePhp86_probe(JNIEnv *env, jobject self, jint page, jstring directory) {
     (void)self;
-    if (page<1 || page>4) return NULL;
+    if (page<1 || page>6 || directory==NULL) return NULL;
     if (pthread_mutex_lock(&lock)!=0) return NULL;
+    const char *path=(*env)->GetStringUTFChars(env,directory,NULL);
+    int saved=open(".",O_RDONLY|O_DIRECTORY|O_CLOEXEC);
+    int entered=(path!=NULL && saved>=0 && chdir(path)==0);
+    if(path!=NULL)(*env)->ReleaseStringUTFChars(env,directory,path);
+    if(!entered){if(saved>=0)close(saved);pthread_mutex_unlock(&lock);return NULL;}
     used=0; overflow=0; output[0]=0;
     char name[]="glavtv-php86";
     char *argv[]={name,NULL};
@@ -55,7 +62,11 @@ Java_com_glavtvnext_player_NativePhp86_probe(JNIEnv *env, jobject self, jint pag
                 ? "echo PHP_VERSION, '|', json_encode(['page'=>2,'total'=>2]);"
                 : page==3
                 ? "echo PHP_VERSION, '|', json_encode(['loopback'=>gethostbyname('127.0.0.1'),'json'=>extension_loaded('json'),'session'=>extension_loaded('session'),'filter'=>extension_loaded('filter'),'zlib'=>extension_loaded('zlib'),'dns_records'=>function_exists('dns_get_record'),'dns_mx'=>function_exists('dns_get_mx'),'dns_mx_alias'=>function_exists('getmxrr'),'hostname_resolution'=>function_exists('gethostbyname'),'opcache_enabled'=>(bool)ini_get('opcache.enable'),'provider_extensions'=>array_values(array_filter(['curl','mbstring','simplexml','dom','sqlite3','zip','openssl','iconv','gd'],fn($ext)=>extension_loaded($ext)))]);"
-                : "echo '<channel><title>PHP catalogue probe</title><template>icon-table</template><pager><current>1</current><pages>2</pages><total>2</total></pager><items><item><title>', htmlspecialchars('Test & sample', ENT_XML1, 'UTF-8'), '</title><quality>1080p</quality><enclosures><enclosure type=\"video/mp4\" url=\"https://example.org/sample.mp4\"/></enclosures></item></items></channel>';";
+                : page==4
+                ? "echo '<channel><title>PHP catalogue probe</title><template>icon-table</template><pager><current>1</current><pages>2</pages><total>2</total></pager><items><item><title>', htmlspecialchars('Test & sample', ENT_XML1, 'UTF-8'), '</title><quality>1080p</quality><enclosures><enclosure type=\"video/mp4\" url=\"https://example.org/sample.mp4\"/></enclosures></item></items></channel>';"
+                : page==5
+                ? "require 'interfaces/channel.inc'; require 'interfaces/item.inc'; require 'coretools/xml.inc'; $srv='utils'; $cfg=new class {public function get($key,$default=null){return $default;}}; $lang=new class {public function msg($text){return $text;}}; $ch=new Channel('Compatibility test'); $ch->setSupportedTemplates('icon-table'); $ch->addSearchSupport('/GlavTV/?srv=example&req=search'); $ch->setPager(new Pager(1,10,3,25)); $item=new Item('Sample','Test'); $item->set(Item::THUMBNAIL,'https://example.org/poster.jpg'); $item->set(Item::QUALITY,'1080p'); $item->set(Item::TRANSLATION,'Original'); $item->addEnclosure('https://example.org/demo.m3u8','application/x-mpegURL'); $ch->addItem($item); echo XmlTools::toXml($ch);"
+                : " $r=[]; $r['mbstring']=mb_strlen('Привет','UTF-8')===6 && mb_ereg('^[a-z]+$','abc')===true; $r['simplexml']=(string)simplexml_load_string('<root><name>Test</name></root>','SimpleXMLElement',LIBXML_NONET)->name==='Test'; $d=new DOMDocument(); $r['dom']=$d->loadXML('<root/>',LIBXML_NONET) && $d->documentElement->tagName==='root'; $db=new SQLite3(':memory:'); $r['sqlite3']=$db->querySingle('SELECT 6*7')===42; $db->close(); $key=str_repeat('k',32); $iv=str_repeat('i',16); $ct=openssl_encrypt('test','aes-256-cbc',$key,OPENSSL_RAW_DATA,$iv); $r['openssl']=openssl_decrypt($ct,'aes-256-cbc',$key,OPENSSL_RAW_DATA,$iv)==='test'; $r['curl']=((curl_version()['features'] & CURL_VERSION_SSL)!==0) && in_array('https',curl_version()['protocols'],true); $r['iconv']=iconv('UTF-8','UTF-16LE','AB')===\"A\\x00B\\x00\"; $im=imagecreatetruecolor(2,2); ob_start(); imagepng($im); $png=ob_get_clean(); $r['gd']=str_starts_with($png,\"\\x89PNG\"); $tmp=tempnam('.','ziptest-'); $zip=new ZipArchive(); $r['zip']=false; if($tmp!==false){try{if($zip->open($tmp,ZipArchive::OVERWRITE)===true){$zip->addFromString('test.txt','test');$zip->close();if($zip->open($tmp)===true){$r['zip']=$zip->getFromName('test.txt')==='test';$zip->close();}}}finally{unlink($tmp);}} echo json_encode($r);";
             ok=zend_eval_string((char*)code,NULL,"GlavTV PHP 8.6 offline probe")==SUCCESS;
         } zend_catch { ok=0; } zend_end_try();
         log_stage(ok ? "eval complete" : "eval failed",page);
@@ -68,6 +79,8 @@ Java_com_glavtvnext_player_NativePhp86_probe(JNIEnv *env, jobject self, jint pag
             if(result)(*env)->SetByteArrayRegion(env,result,0,(jsize)used,(const jbyte*)output);
         }
     } else { log_stage("init failed",page); }
+    if(fchdir(saved)!=0){log_stage("directory restore failed",page);result=NULL;}
+    close(saved);
     pthread_mutex_unlock(&lock);
     return result;
 }
