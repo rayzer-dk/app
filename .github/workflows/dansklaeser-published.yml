@@ -1,0 +1,106 @@
+name: DanskLæser 2.1.7 published PWA package
+on:
+  push:
+    branches: ['qa/dansklaeser-release']
+    paths: ['.github/workflows/dansklaeser-published.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  package-and-test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Restore and verify published client assets (not Vite source)
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from concurrent.futures import ThreadPoolExecutor
+          from hashlib import sha256
+          from base64 import b64encode
+          from pathlib import Path
+          from urllib.parse import urlsplit
+          import json, re, subprocess, zipfile
+
+          origin = 'https://dansklaeser.gontagro.chatgpt.site/'
+          version = '2.1.7'
+          def download(path):
+              return subprocess.check_output(['curl','-fsS','--retry','3','--retry-delay','2','--max-time','35',origin+path])
+          sw = download('sw.js')
+          assert sha256(sw).hexdigest() == '8a795d8f0ab250b5029cb350141b9ed6f8acb578cb6e7670b1c0dddfedcd07cb'
+          worker = download('vendor/workbox-7.3.0.js')
+          assert sha256(worker).hexdigest() == '79ef5237fa9e75af073909b2fab9ad45ad7f93f64a0004c0a9926c3fa2df632b'
+          entries = json.loads(re.search(rb'^const entries=(.*);$',sw,re.M)[1])
+          assert len(entries) >= 49
+          def verified(e):
+              url=e['url']
+              path=urlsplit(url).path
+              assert not urlsplit(url).netloc and not urlsplit(url).scheme
+              assert path == './' or re.fullmatch(r'[A-Za-z0-9._/-]+',path) and not path.startswith('/') and '..' not in path.split('/')
+              b=download(url)
+              if path=='./':
+                  assert ('<meta name="dansklaeser-version" content="'+version+'">').encode() in b
+                  return 'index.html',b
+              assert e.get('integrity') == 'sha256-'+b64encode(sha256(b).digest()).decode(), url
+              return path,b
+          with ThreadPoolExecutor(max_workers=8) as pool:
+              files=dict(pool.map(verified,entries))
+          assert len(files)==len(entries)
+          files.update({'sw.js':sw,'vendor/workbox-7.3.0.js':worker})
+          archive='DanskLaeser_Published_PWA_v'+version+'.zip'
+          with zipfile.ZipFile(archive,'w',zipfile.ZIP_DEFLATED) as z:
+              for path,body in sorted(files.items()):
+                  z.writestr(path,body)
+          with zipfile.ZipFile(archive) as z:
+              assert z.testzip() is None
+              z.extractall('package')
+          Path(archive+'.sha256').write_text(sha256(Path(archive).read_bytes()).hexdigest()+'  '+archive+'\n')
+          print('Verified and packaged',len(files),'published client files')
+          PY
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: |
+          pip install playwright==1.51.0
+          python -m playwright install --with-deps chromium firefox webkit
+      - name: Browser checks on restored ZIP
+        shell: bash
+        run: |
+          python -m http.server 8765 --bind 127.0.0.1 --directory package &
+          mkdir -p evidence
+          python - <<'PY'
+          from playwright.sync_api import sync_playwright,expect
+          url='http://127.0.0.1:8765/'
+          with sync_playwright() as p:
+              for engine in ('chromium','firefox','webkit'):
+                  browser=getattr(p,engine).launch()
+                  page=browser.new_page(viewport={'width':390,'height':844})
+                  page.goto(url)
+                  search=page.locator('#bookSearch')
+                  expect(search).to_be_visible(timeout=20000)
+                  search.fill('zzzz-unmatched')
+                  expect(page.locator('#clearBookSearch')).to_be_visible()
+                  page.locator('#clearBookSearch').click()
+                  expect(search).to_have_value('')
+                  expect(page.locator('#bookGrid')).to_be_visible()
+                  if engine=='chromium':
+                      page.evaluate("navigator.serviceWorker.ready.then(() => true)")
+                      page.wait_for_function("() => !!navigator.serviceWorker.controller")
+                      page.context.set_offline(True)
+                      page.reload()
+                      expect(page.locator('#bookGrid')).to_be_visible()
+                  page.screenshot(path='evidence/'+engine+'.png')
+                  browser.close()
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dansklaeser-browser-evidence
+          path: evidence/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DanskLaeser-Published-PWA-2.1.7
+          path: |
+            DanskLaeser_Published_PWA_v2.1.7.zip
+            DanskLaeser_Published_PWA_v2.1.7.zip.sha256
+          if-no-files-found: error
