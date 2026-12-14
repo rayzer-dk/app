@@ -48,12 +48,15 @@ def audit(x):
   issues=[]; checked=[]; versions={}
   if r.status_code!=200 or not p.label:issues.append(f'homepage {r.status_code}')
   assets=list(dict.fromkeys([(urljoin(r.url,q),t) for q,t in p.assets if urlparse(urljoin(r.url,q)).netloc==urlparse(base).netloc]))
-  if slug!='vibeaudit' and not any(t=='manifest' for _,t in assets):issues.append('installable app has no same-origin manifest')
+  if slug!='vibeaudit':
+   if not any(t=='manifest' for _,t in assets):issues.append('installable app has no same-origin manifest')
+   worker='service-worker.js' if slug in {'danskdag','englishday'} else 'sw.js'
+   assets.append((urljoin(base,worker),'worker'))
   def asset(x):
    url,t=x
    try:
     q=get(url);typ=q.headers.get('content-type','')
-    ok=q.status_code==200 and (not t in {'script','modulepreload','stylesheet'} or 'html' not in typ)
+    ok=q.status_code==200 and (not t in {'script','modulepreload','stylesheet'} or 'html' not in typ) and (t!='worker' or ('javascript' in typ and len(q.body)>100))
     return (url,t,q,ok)
    except URLError:return(url,t,None,False)
   with ThreadPoolExecutor(max_workers=4) as w:
