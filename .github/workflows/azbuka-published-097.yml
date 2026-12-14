@@ -7,7 +7,7 @@ permissions:
   contents: read
 jobs:
   package-and-test:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 18
     env:
       SITE: https://azbuka-adventure.gontagro.chatgpt.site/
@@ -81,7 +81,7 @@ jobs:
               assert.match(await page.title(),/Азбука/);
               const buttons=await page.locator('button:visible').count();
               assert.ok(buttons>4,'app did not render initial controls');
-              await page.waitForFunction(()=>!!navigator.serviceWorker.controller,{timeout:60000});
+              await page.waitForFunction(()=>!!navigator.serviceWorker.controller,null,{timeout:60000});
               await ctx.setOffline(true);
               await page.reload({waitUntil:'domcontentloaded'});
               await page.locator('button:visible').first().waitFor();
