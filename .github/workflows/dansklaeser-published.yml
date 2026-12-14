@@ -39,7 +39,11 @@ jobs:
               assert path == './' or re.fullmatch(r'[A-Za-z0-9._/-]+',path) and not path.startswith('/') and '..' not in path.split('/')
               b=download(url)
               if path=='./':
-                  assert sha256(b).hexdigest() == '507ffa4ee665dbf1cf07a2b396a54051e39ddf07ff768ebcdbec1082e58a40d1'
+                  # Strip only the hosting-injected tail from the package, not from any live browsing.
+                  prefix, marker, tail = b.rpartition(b'<script>(function(){function c(){var b=a.contentDocument')
+                  if marker and b'__CF$cv$params' in tail and tail.endswith(b'</script></body>\n</html>\n'):
+                      b=prefix+b'</body>\n</html>\n'
+                  assert sha256(b).hexdigest() == '922aaf9c2b064c8c1e5d6318adf04bfbcfa86d12a927f7ddcfbebecc5a9971a5', 'canonical HTML mismatch'
                   assert ('<meta name="dansklaeser-version" content="'+version+'"').encode() in b
                   return 'index.html',b
               assert e.get('integrity') == 'sha256-'+b64encode(sha256(b).digest()).decode(), url
