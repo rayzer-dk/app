@@ -1,0 +1,88 @@
+name: Danskdag 3.1.2 deployed PWA archive
+on:
+  push:
+    branches: [qa/danskdag-release]
+    paths: ['.github/workflows/danskdag-deployed.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify-and-package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      SITE: https://danskdag.gontagro.chatgpt.site
+      VERSION: 3.1.2
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Fetch and verify the exact published offline shell
+        run: |
+          python3 - <<'PY'
+          import base64, hashlib, json, os, pathlib, re, urllib.request, zipfile
+          site, version = os.environ['SITE'], os.environ['VERSION']
+          out = pathlib.Path('shell')
+          out.mkdir()
+          def read(path):
+              req = urllib.request.Request(site + path, headers={'User-Agent':'Mozilla/5.0 Danskdag release verification','Cache-Control':'no-cache'})
+              with urllib.request.urlopen(req,timeout=45) as response:
+                  assert response.status == 200 and response.url.startswith(site+'/'), (path, response.status, response.url)
+                  return response.read()
+          worker = read('/service-worker.js')
+          assert f'const VERSION="{version}";'.encode() in worker, 'Worker version mismatch'
+          files = json.loads(re.search(rb'^const FILES=(\{[^\n]*\});$',worker,re.M)[1])
+          assert files['/index.html'] is None
+          entry = f'/app-{version}.js'
+          assert {'/manifest.webmanifest','/icon-192.png','/icon-512.png',entry} <= files.keys()
+          (out/'service-worker.js').write_bytes(worker)
+          for path, digest in files.items():
+              assert re.fullmatch(r'/[a-zA-Z0-9_./-]+',path) and '..' not in path, path
+              data = read('/open' if path == '/index.html' else path)
+              if path == '/index.html':
+                  assert f'name="danskdag-version" content="{version}"'.encode() in data
+                  assert f'src="{entry}"'.encode() in data
+              else:
+                  assert digest == 'sha256-'+base64.b64encode(hashlib.sha256(data).digest()).decode(), path
+              dest = out / path[1:]
+              dest.parent.mkdir(parents=True,exist_ok=True)
+              dest.write_bytes(data)
+          assert f"const APP_VERSION='{version}';".encode() in (out/entry[1:]).read_bytes()
+          with zipfile.ZipFile(f'Danskdag_PWA_v{version}.zip','w',zipfile.ZIP_DEFLATED) as z:
+              for p in sorted(out.rglob('*')):
+                  if p.is_file(): z.write(p,p.relative_to(out))
+          print('Verified exact published release and',len(files),'offline entries')
+          PY
+          node --check "shell/app-$VERSION.js"
+          node --check shell/service-worker.js
+          unzip -t "Danskdag_PWA_v$VERSION.zip"
+      - name: Install browser for package validation
+        run: |
+          npm install --no-audit --no-fund --no-save playwright@1.53.0
+          npx playwright install --with-deps chromium
+      - name: Launch the package and reload without connectivity
+        run: |
+          python3 -m http.server 8765 -d shell &
+          node <<'JS'
+          const { chromium } = require('playwright');
+          const assert = require('node:assert/strict');
+          (async () => {
+            const b = await chromium.launch();
+            try {
+              const c = await b.newContext({viewport:{width:390,height:780}});
+              const p = await c.newPage();
+              await p.goto('http://127.0.0.1:8765/');
+              await p.locator('.app-header').waitFor();
+              assert.equal(await p.locator('meta[name=danskdag-version]').getAttribute('content'),process.env.VERSION);
+              await p.waitForFunction(() => !!navigator.serviceWorker.controller, null, {timeout:30000});
+              await c.setOffline(true);
+              await p.reload();
+              await p.locator('.app-header').waitFor();
+              assert.equal(await p.locator('meta[name=danskdag-version]').getAttribute('content'),process.env.VERSION);
+            } finally { await b.close(); }
+          })().catch(error => { console.error(error); process.exitCode = 1; });
+          JS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Danskdag-PWA-v3.1.2
+          path: Danskdag_PWA_v3.1.2.zip
