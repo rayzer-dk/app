@@ -223,6 +223,7 @@ jobs:
           echo 'd94eb1353dba63b6f2b701bbbba7b1229585c1568b7adfabbbcdb8c908c7885d  '"$RUNNER_TEMP/eureka-source-328.zip" | sha256sum -c -
           unzip -oq "$RUNNER_TEMP/eureka-source-328.zip" -d "$RUNNER_TEMP/eureka-vite"
           cp eureka/3.2.8/tests/release.py "$RUNNER_TEMP/eureka-vite/tests/release.py"
+          python3 eureka/3.2.9/apply.py "$RUNNER_TEMP/eureka-vite"
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
