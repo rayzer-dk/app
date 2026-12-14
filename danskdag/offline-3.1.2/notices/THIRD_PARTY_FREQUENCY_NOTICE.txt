@@ -1,0 +1,23 @@
+Danskdag frequency dictionary data — CC BY-SA 4.0
+https://creativecommons.org/licenses/by-sa/4.0/
+
+Word frequency data: Robyn Speer, rspeer/wordfreq, v3.0.2 (2022),
+https://doi.org/10.5281/zenodo.7199437
+https://github.com/rspeer/wordfreq (Danish small frequency list).
+See upstream data attribution, including OpenSubtitles:
+https://pypi.org/project/wordfreq/#license
+
+English definitions and lexical annotations: English Wiktionary contributors,
+https://en.wiktionary.org/wiki/Category:Danish_lemmas, via Kaikki.org,
+https://kaikki.org/dictionary/Danish/index.html (English Wiktionary extract).
+Individual entries and their contributor history are at https://en.wiktionary.org/wiki/WORD#Danish.
+Original text is available under the Creative Commons Attribution-ShareAlike license;
+this distribution of the adapted dataset is under CC BY-SA 4.0.
+
+Changes: rank headwords using approximate frequencies of the headword and tagged
+forms; split ambiguous form frequency among candidate headwords; omit names,
+nonstandard senses and non-word entries; normalize white space; cap each group
+at three short glosses. Adapted data: frequency-words-data.mjs.
+Source input SHA-256:
+80db682ff7bb30e7c8fd3e5dac2b9fe8c12faa206c45438f1a799a048ab10d8b (Danish wordfreq list)
+148d57cf2c36f82bf1eb21769708d668492acb4abbaea888a8694afd675f25a5 (Kaikki JSONL)

@@ -13,12 +13,15 @@ permissions:
   contents: read
 jobs:
   validate-offline:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Package exact published client in standalone mode
+        run: python3 danskdag/offline-3.1.2/package.py
       - name: Verify latest offline package
         shell: bash
         run: |
@@ -47,3 +50,20 @@ jobs:
               print(f'ZIP and version checks passed: {archive.name}')
           PY
           node --check /tmp/danskdag.js
+
+      - name: Test portable HTML as a file with network disabled
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm install --prefix "$RUNNER_TEMP/portable" --no-audit --no-fund playwright@1.55.0
+          "$RUNNER_TEMP/portable/node_modules/.bin/playwright" install --with-deps chromium
+          unzip -q Danskdag_Offline_v3.1.2.zip -d "$RUNNER_TEMP/portable/app"
+          cp danskdag/offline-3.1.2/file-test.cjs "$RUNNER_TEMP/portable/file-test.cjs"
+          node "$RUNNER_TEMP/portable/file-test.cjs"
+      - name: Save tested legacy-format ZIP
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: Danskdag_Offline_v3.1.2
+          path: Danskdag_Offline_v3.1.2.zip
+          if-no-files-found: error
+          retention-days: 30

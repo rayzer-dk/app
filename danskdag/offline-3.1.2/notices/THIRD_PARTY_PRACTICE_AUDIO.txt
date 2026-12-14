@@ -1,0 +1,16 @@
+Mozilla Common Voice 22.0 · Danish human read speech, CC0 1.0
+https://creativecommons.org/publicdomain/zero/1.0/
+https://huggingface.co/datasets/LokaalHub/da-asr-cv
+Revision c02143a334944fd556327a633d99444116220617 (train rows)
+cv-0 | row 0 | speaker 9b767d67ddf8 | SHA256 308f9a4beef4af075c436f7aa64c375d7e6a5a9a90cd52fe5f86b9cd7501e3ac | Jeg har et sejt vaterpas med laser i.
+cv-13 | row 13 | speaker 9b767d67ddf8 | SHA256 f1214d49295e7f97e95f8252927d21ec35a44161ac9ea79e4a82d0142138997e | Nej, det skal nu jeg gøre!
+cv-20 | row 20 | speaker 9b767d67ddf8 | SHA256 5e70e2febeee4bb2cf8220fc44a4f61f9f241d65202413949429f329fd6f924d | Hvor er du henne?
+cv-32 | row 32 | speaker 9b767d67ddf8 | SHA256 faabad47eafd7cac6ed4e2596dc2f43dda7cbea74dd39915ae7810bca7fe293a | Pølsebrødet var tørt og kedeligt.
+cv-34 | row 34 | speaker 9b767d67ddf8 | SHA256 e31cc70a34d085f1131a622c64e2e2bd8142616f00a40936ceac17b8474c6816 | Det er ikke alle artiklerne, der er tilgængelige lige nu.
+cv-51 | row 51 | speaker 9c4e3cfc0cb9 | SHA256 fef9156c968b77d12b0cbbd4001f1a6044cea4ecb6cc31b98f764bd1bf283ae8 | På torsdag tager vi afsted til Nykøbing Sjælland
+cv-62 | row 62 | speaker 9c4e3cfc0cb9 | SHA256 183c6a5346781ee7027aac208275246edf45475e9791b9c34b9d2d745e77dbc1 | De mødtes på parkeringspladsen efter mørkets frembrud.
+cv-629 | row 629 | speaker ccd69791bc92 | SHA256 f569570cde5f8cda04ac336ed50af78c88678bf60c37fc9b689255293844f141 | Hvis du kommer med, så giver jeg en is ved isboden!
+cv-666 | row 666 | speaker ccd69791bc92 | SHA256 52f18434c5dd232f2363b9e364964e8c11714e2ad415390b8e212854d39e6a95 | Store virksomheder arbejder med vindmølleteknologi.
+cv-1288 | row 1288 | speaker 22d210329396 | SHA256 d4690b4d51212a2d05ae65baadf7f59d5b6c24b85181372cefa5a0caeab0fb11 | Husk at oplade din telefon
+cv-3564 | row 3564 | speaker 68ba03668d75 | SHA256 6ed3530fc29c5b56be3c12abb1b8f19e35def54a2bcd99f5611acc7ad036fd54 | Kan man købe billetter i kiosken?
+cv-3565 | row 3565 | speaker 68ba03668d75 | SHA256 b19c535906172bea8289aec448250cacd2f83101d93884df0c8e918984980800 | Jeg har tid til at afprøve det tirsdag før træningen

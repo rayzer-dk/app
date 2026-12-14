@@ -1,0 +1,29 @@
+Danskdag 2.1.2: optional browser-local Danish voice
+
+Model: rhasspy/piper-voices, da_DK-talesyntese-medium, 22050 Hz, one speaker.
+Pinned revision: b4e358ffcb232591bf73a540e70f7de528e4174a
+SHA-256: b9271efd25f7b8494bbd28d48dd675c8c119daa284f3ee488008935f515f1241
+Model card: https://huggingface.co/rhasspy/piper-voices/blob/b4e358ffcb232591bf73a540e70f7de528e4174a/da/da_DK/talesyntese/medium/MODEL_CARD
+Dataset: Talesyntese, CC0 as stated in that model card. The repository declares MIT.
+The attached model configuration is preserved in dist/piper-worker-v2.js.
+
+ONNX Runtime Web 1.18.0, Microsoft, MIT:
+https://github.com/microsoft/onnxruntime/tree/v1.18.0
+https://github.com/microsoft/onnxruntime/blob/v1.18.0/LICENSE
+
+Piper phonemization WebAssembly: @diffusionstudio/piper-wasm 1.0.0.
+Package declares MIT; includes Piper phonemization and eSpeak NG components.
+Source and build instructions: https://github.com/diffusion-studio/piper-wasm
+Original Piper: https://github.com/rhasspy/piper (MIT).
+Piper phonemize: https://github.com/rhasspy/piper-phonemize (MIT).
+eSpeak NG is GPL-3.0-or-later; its source, notices and license:
+https://github.com/espeak-ng/espeak-ng
+https://github.com/espeak-ng/espeak-ng/blob/master/COPYING
+Bundled eSpeak data and dictionaries retain their upstream notices.
+
+The browser downloads pinned npm runtime assets and the pinned model on demand.
+These upstream binaries are not embedded in the app's source ZIP. Every downloaded
+asset is checked by SHA-256 before execution/use; verified bytes are cached locally.
+The app's integration code remains readable under dist/neural-speech.mjs,
+dist/piper-worker-v2.js and worker/voice.mjs. No Windows EXE or SAPI adapter is used.
+The current OHF-Voice/piper1-gpl Python/native engine is not distributed or executed.
