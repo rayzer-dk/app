@@ -317,7 +317,8 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
             scope.launch{
                 try{
                     val resolved=if(video.mime==PEREDELKA_PAGE)resolvePeredelka(video) else resolveMosfilm(video)
-                    if(resolved!=null){history=history+video.id;store.ids("history",history);notice="";nativeOrigin=video.takeIf(::officialPagePlayback);playing=resolved}
+                    if(resolved!=null && resolved.mime==RUTUBE_PAGE){playOfficialPage(resolved)}
+                    else if(resolved!=null){history=history+video.id;store.ids("history",history);notice="";nativeOrigin=video.takeIf(::officialPagePlayback);playing=resolved}
                     else playOfficialPage(video)
                 }catch(e:CancellationException){throw e}
                 catch(_:Exception){playOfficialPage(video)}
@@ -510,7 +511,7 @@ fun App(store: Store, playerChanged: (ExoPlayer?) -> Unit) {
                                     Text("Встроенный PHP",style=MaterialTheme.typography.titleLarge)
                                     NativePhp86Diagnostics()
                                     NativeOriginalCoreDiagnostics()
-                                    Text("Версия 1.0.5 • встроенный PHP")
+                                    Text("Версия 1.0.6 • встроенный PHP")
                                 }
                                 else -> {
                                     if(page=="Каталог" && activeGroup==null){

@@ -80,7 +80,7 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Execute embedded PHP in Android
+      - name: Execute embedded PHP and decode a real licensed catalogue film in Android
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
@@ -169,5 +169,5 @@ jobs:
           PY
       - uses: actions/upload-artifact@v4
         with:
-          name: GlavTV-Next-1.0.5-PHP86-${{ env.PHP86_PROFILE }}
+          name: GlavTV-Next-1.0.6-PHP86-${{ env.PHP86_PROFILE }}
           path: GlavTV_Next/app/build/outputs/apk/debug/*.apk

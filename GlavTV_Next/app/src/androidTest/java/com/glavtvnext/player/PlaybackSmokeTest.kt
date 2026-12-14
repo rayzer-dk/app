@@ -77,6 +77,23 @@ class PlaybackSmokeTest {
         val resolved=runBlocking{resolveNtv(entries.first())}
         play(PublicSample("NTV public episode",resolved.url,resolved.mime),null,null)
     }
+    @Test fun realOpenFilmPlayback(){
+        // Real licensed film from the same existing catalogue and resolver used by the UI.
+        // Never substitute a generic sample if a live catalogue or stream is unavailable.
+        val entries=loadOpenFilms("blender_movies","library",1).items
+        assertTrue("Real film catalogue is empty",entries.isNotEmpty())
+        val resolved=runBlocking{
+            var result:Video?=null
+            for(row in entries.take(8)){
+                try{result=resolveOpenFilm("blender_movies",row);if(result!=null)break}
+                catch(e:kotlinx.coroutines.CancellationException){throw e}
+                catch(_:Exception){}
+            }
+            result
+        }?:throw AssertionError("No authorized stream in real film catalogue")
+        assertEquals("blender_movies",resolved.sourceId)
+        play(PublicSample("Real open film: "+resolved.title,resolved.url,resolved.mime),720,null)
+    }
     @Test fun firstChannelActualPlayback() {
         // Test a real public catalog entry, using the same adapter as the application.
         // No login, region changes or access-control workarounds.
