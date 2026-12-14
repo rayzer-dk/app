@@ -1,4 +1,4 @@
-name: Azbuka 0.9.7 published PWA package
+name: Azbuka 0.9.8 published PWA package
 on:
   push:
     branches: [qa/azbuka-release]
@@ -11,7 +11,7 @@ jobs:
     timeout-minutes: 18
     env:
       SITE: https://azbuka-adventure.gontagro.chatgpt.site/
-      RELEASE: 0.9.7
+      RELEASE: 0.9.8
     steps:
       - uses: actions/setup-node@v4
         with:
@@ -60,7 +60,7 @@ jobs:
           print(f'Verified {len(entries)} published SHA-256 integrity entries and ZIP CRC')
           PY
           python recover.py
-          sha256sum Azbuka_Adventures_v0.9.7_Published_PWA.zip > SHA256SUMS
+          sha256sum Azbuka_Adventures_v0.9.8_Published_PWA.zip > SHA256SUMS
       - name: Install Chromium and test tools
         timeout-minutes: 4
         run: |
@@ -69,7 +69,7 @@ jobs:
       - name: Browser start and offline reload from the packaged release
         timeout-minutes: 4
         run: |
-          unzip -q Azbuka_Adventures_v0.9.7_Published_PWA.zip -d package
+          unzip -q Azbuka_Adventures_v0.9.8_Published_PWA.zip -d package
           python -m http.server 8000 --bind 127.0.0.1 --directory package >server.log 2>&1 &
           node <<'JS'
           const {chromium}=require('playwright');
@@ -87,7 +87,7 @@ jobs:
               const buttons=await page.locator('button:visible').count();
               assert.ok(buttons>4,'app did not render initial controls');
               await page.waitForFunction(()=>!!navigator.serviceWorker.controller,null,{timeout:60000});
-                    // In 0.9.7 interactive apple counting is part of the guided start.
+                    // In 0.9.8 interactive apple counting is part of the guided start.
           const action=(name)=>page.locator('[data-action="'+name+'"]:visible').first();
           const choose=(value)=>page.locator('[data-action="guide-answer"][data-value="'+value+'"]');
           const openCount=async()=>{await action('guide-start').click();await choose('А').click();await action('guide-next').click();};
@@ -117,6 +117,17 @@ jobs:
           await page.locator('.writing-board').waitFor();
           await action('writing-trace').click();
           await page.locator('.writing-board.is-drawable').waitFor();
+          for(const width of [320,390,768,1280]){
+            await page.setViewportSize({width,height:900});
+            const header=await page.locator('.header-inner').evaluate(node=>{
+              const menu=node.querySelector('.suite-menu-toggle').getBoundingClientRect();
+              const actions=[...node.querySelectorAll('.az-header-actions > button')].map(button=>button.getBoundingClientRect()).filter(rect=>rect.width);
+              return {gap:Math.round(actions[1].left-actions[0].right),first:actions[0].left,last:actions.at(-1).right,menuRight:menu.right,count:actions.length};
+            });
+            assert.equal(header.count,5,'lost a header action at '+width);
+            assert.equal(header.gap,width===320?5:width===390?7:8,'unexpected button spacing at '+width);
+            assert.ok(header.first>header.menuRight&&header.last<=width+1,'header actions do not fit at '+width);
+          }
           await nav('home').click();
           for(const width of [320,390,768,1280]){
             await page.setViewportSize({width,height:900});
@@ -135,8 +146,8 @@ jobs:
           JS
       - uses: actions/upload-artifact@v4
         with:
-          name: Azbuka-Adventures-0.9.7-Published-PWA
+          name: Azbuka-Adventures-0.9.8-Published-PWA
           path: |
-            Azbuka_Adventures_v0.9.7_Published_PWA.zip
+            Azbuka_Adventures_v0.9.8_Published_PWA.zip
             SHA256SUMS
           if-no-files-found: error
