@@ -82,12 +82,49 @@ jobs:
               const buttons=await page.locator('button:visible').count();
               assert.ok(buttons>4,'app did not render initial controls');
               await page.waitForFunction(()=>!!navigator.serviceWorker.controller,null,{timeout:60000});
-              await ctx.setOffline(true);
+                    // In 0.9.7 interactive apple counting is part of the guided start.
+          const action=(name)=>page.locator('[data-action="'+name+'"]:visible').first();
+          const choose=(value)=>page.locator('[data-action="guide-answer"][data-value="'+value+'"]');
+          const openCount=async()=>{await action('guide-start').click();await choose('А').click();await action('guide-next').click();};
+          const apples=page.locator('[data-action="guide-count"]');
+          const counted=page.locator('.guide-apples .counted');
+          await openCount();
+          assert.equal(await apples.count(),2);
+          await apples.first().click();
+          assert.equal(await counted.count(),1);
+          assert.equal(await apples.first().isDisabled(),true);
+          await apples.first().evaluate(button=>button.click());
+          assert.equal(await counted.count(),1);
+          await apples.nth(1).click();
+          assert.equal(await counted.count(),2);
+          await choose('2').click();
+          await action('guide-next').click();
+          await choose('М').click();
+          await choose('А').click();
+          await action('guide-next').click();
+          await openCount();
+          assert.equal(await counted.count(),0,'restart did not reset counted apples');
+          assert.equal(await apples.first().isEnabled(),true);
+          const nav=(to)=>page.locator('[data-action="nav"][data-to="'+to+'"]:visible').first();
+          await nav('home').click();
+          await nav('write').click();
+          await action('writing-open').click();
+          await page.locator('.writing-board').waitFor();
+          await action('writing-trace').click();
+          await page.locator('.writing-board.is-drawable').waitFor();
+          await nav('home').click();
+          for(const width of [320,390,768,1280]){
+            await page.setViewportSize({width,height:900});
+            const size=await page.evaluate(()=>[document.documentElement.scrollWidth,innerWidth]);
+            assert.ok(size[0]<=size[1]+1,'horizontal overflow at '+width+'px');
+          }
+          await page.setViewportSize({width:390,height:844});
+          await ctx.setOffline(true);
               await page.reload({waitUntil:'domcontentloaded'});
               await page.locator('button:visible').first().waitFor();
               assert.equal(await page.locator('button:visible').count(),buttons);
               assert.deepEqual(errors,[]);
-              console.log('Mobile Chromium start, service worker and offline cold navigation passed');
+              console.log('Mobile Chromium start, count / duplicate / reset, writing trace, four widths and service worker offline reload passed');
             }finally{await browser.close();}
           })().catch(e=>{console.error(e);process.exitCode=1;});
           JS
