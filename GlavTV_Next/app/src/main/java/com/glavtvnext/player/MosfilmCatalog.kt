@@ -94,14 +94,27 @@ suspend fun resolveMosfilm(video:Video):Video? = withContext(Dispatchers.IO){
 internal fun mosfilmPublishedRutube(html:String,base:String):String?{
     require(html.length<=CatalogTransport.MAX_BYTES && mosfilmFilmUrl(base))
     val doc=Jsoup.parse(html,base)
+    fun canonical(raw:String):String?{
+        if(raw.isBlank()||raw.length>2048)return null
+        val uri=runCatching{URI(base).resolve(raw.trim())}.getOrNull()?:return null
+        if(!httpsUrl(uri.toString())||uri.port!=-1||uri.host?.lowercase(java.util.Locale.ROOT) !in setOf("rutube.ru","www.rutube.ru")||uri.rawQuery!=null||uri.fragment!=null)return null
+        val id=Regex("/(?:video|play/embed)/([a-fA-F0-9]{32})/?").matchEntire(uri.path)?.groupValues?.get(1)?:return null
+        return "https://rutube.ru/video/$id/"
+    }
+    // Original MosfilmService::details reads data-tab-src from the full-film
+    // modal and handles trailers separately. Do not select a trailer as a film.
+    val players=doc.select(".modal-video-player")
+    for(player in players.take(20)){
+        if(player.text().contains("Трейлер",true))continue
+        for(tab in player.select("[data-tab-src]").take(30)){
+            canonical(tab.attr("data-tab-src"))?.let{return it}
+        }
+    }
+    // Older publisher markup, only if no full-film modal structure is present.
+    if(players.isNotEmpty())return null
     for(el in doc.select("iframe[src],iframe[data-src],a[href],[data-video],[data-url],[data-src]").take(3000)){
         for(attr in listOf("src","data-src","href","data-video","data-url")){
-            val raw=el.attr(attr).trim()
-            if(raw.isBlank()||raw.length>2048)continue
-            val uri=runCatching{URI(base).resolve(raw)}.getOrNull()?:continue
-            if(!httpsUrl(uri.toString())||uri.port!=-1||uri.host?.lowercase(java.util.Locale.ROOT) !in setOf("rutube.ru","www.rutube.ru")||uri.rawQuery!=null||uri.fragment!=null)continue
-            val id=Regex("/(?:video|play/embed)/([a-fA-F0-9]{32})/?").matchEntire(uri.path)?.groupValues?.get(1)?:continue
-            return "https://rutube.ru/video/$id/"
+            canonical(el.attr(attr))?.let{return it}
         }
     }
     return null

@@ -113,7 +113,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: GlavTV-Next-playback-results-1.0.6
+          name: GlavTV-Next-playback-results-1.0.7
           path: |
             GlavTV_Next/app/build/reports/androidTests/
             GlavTV_Next/app/build/outputs/androidTest-results/
@@ -178,7 +178,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: GlavTV-Next-TV-results-1.0.6
+          name: GlavTV-Next-TV-results-1.0.7
           path: |
             GlavTV_Next/app/build/reports/androidTests/
             GlavTV_Next/app/build/outputs/androidTest-results/
@@ -598,3 +598,24 @@ jobs:
         env:
           GLAVTV_KINOBOX_LIVE_TEST: "1"
         run: gradle --no-daemon :app:testDebugUnitTest --tests com.glavtvnext.player.KinoBoxMetadataSearchTest
+
+  mosfilm-full-film-player:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: GlavTV_Next
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+      - run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0"'
+      - name: Validate full-film player link published by Mosfilm
+        env:
+          GLAVTV_MOSFILM_PLAYER_LIVE_TEST: "1"
+        run: gradle --no-daemon :app:testDebugUnitTest --tests com.glavtvnext.player.MosfilmPublishedPlaybackTest
