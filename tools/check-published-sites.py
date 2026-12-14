@@ -48,6 +48,7 @@ def audit(x):
   issues=[]; checked=[]; versions={}
   if r.status_code!=200 or not p.label:issues.append(f'homepage {r.status_code}')
   assets=list(dict.fromkeys([(urljoin(r.url,q),t) for q,t in p.assets if urlparse(urljoin(r.url,q)).netloc==urlparse(base).netloc]))
+  if slug!='vibeaudit' and not any(t=='manifest' for _,t in assets):issues.append('installable app has no same-origin manifest')
   def asset(x):
    url,t=x
    try:
@@ -77,6 +78,7 @@ def audit(x):
      data=q.json()
      if isinstance(data,dict) and data.get('version'):versions[path]=data['version']
    except (ValueError,URLError):pass
+  if p.version and versions and any(v!=p.version for v in versions.values()):issues.append('HTML and release metadata versions disagree')
   return dict(app=name,url=base,title=p.label,checked=checked,versions=versions,htmlVersion=p.version,issues=issues)
  except Exception as e:return dict(app=name,url=base,issues=[str(e)])
 selected=sys.argv[1:] or list(homes.values())
