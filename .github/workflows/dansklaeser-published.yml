@@ -39,6 +39,7 @@ jobs:
               assert path == './' or re.fullmatch(r'[A-Za-z0-9._/-]+',path) and not path.startswith('/') and '..' not in path.split('/')
               b=download(url)
               if path=='./':
+                  assert sha256(b).hexdigest() == '507ffa4ee665dbf1cf07a2b396a54051e39ddf07ff768ebcdbec1082e58a40d1'
                   assert ('<meta name="dansklaeser-version" content="'+version+'">').encode() in b
                   return 'index.html',b
               assert e.get('integrity') == 'sha256-'+b64encode(sha256(b).digest()).decode(), url
@@ -84,7 +85,7 @@ jobs:
                   expect(search).to_have_value('')
                   expect(page.locator('#bookGrid')).to_be_visible()
                   if engine=='chromium':
-                      page.evaluate("navigator.serviceWorker.ready.then(() => true)")
+                      page.wait_for_function("() => navigator.serviceWorker.getRegistration().then(r => !!r?.active)", timeout=30000)
                       page.wait_for_function("() => !!navigator.serviceWorker.controller")
                       page.context.set_offline(True)
                       page.reload()
