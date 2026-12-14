@@ -44,6 +44,12 @@ internal fun originalPackReport(paths: Set<String>): OriginalPackReport {
         originalIds.count { "services/$it/service.xml" in paths }, missing)
 }
 private fun packRoot(context: Context) = File(context.noBackupFilesDir, "original-provider-pack-v1")
+
+internal enum class OriginalPackState { MISSING, INVALID, VERIFIED }
+internal suspend fun originalPackState(context:Context):OriginalPackState=withContext(Dispatchers.IO){
+    val root=packRoot(context)
+    if(!root.exists())OriginalPackState.MISSING else if(inspectPack(root)==null)OriginalPackState.INVALID else OriginalPackState.VERIFIED
+}
 private fun digest(file: File): String {
     val sha=MessageDigest.getInstance("SHA-256")
     file.inputStream().use { input ->
@@ -78,7 +84,6 @@ internal suspend fun inspectOriginalProviderPack(context: Context): OriginalPack
 internal suspend fun importOriginalProviderPack(context: Context, uri: Uri): OriginalPackReport = withContext(Dispatchers.IO) {
     val destination=packRoot(context)
     inspectPack(destination)?.let { return@withContext it }
-    require(!destination.exists()) { "Существующий комплект не прошёл контроль целостности" }
     val archive=File.createTempFile("glavtv-provider-",".zip",context.cacheDir)
     val stage=java.nio.file.Files.createTempDirectory(context.noBackupFilesDir.toPath(),"original-pack-").toFile()
     try {
@@ -114,7 +119,15 @@ internal suspend fun importOriginalProviderPack(context: Context, uri: Uri): Ori
         require(report.implementations==56 && report.descriptors==53) { "Неполный комплект исходных модулей" }
         File(stage,"manifest.json").writeText(JSONObject().put("archive_sha256",ORIGINAL_PACK_SHA256).put("files",manifest).toString())
         require(inspectPack(stage)==report)
-        check(stage.renameTo(destination)) { "Не удалось сохранить комплект" }
+        // Replace an invalid prior installation only after validating the entire new pack.
+        // Keep a rollback directory in the same private filesystem.
+        val backup=File(context.noBackupFilesDir,"original-provider-recovery-"+java.util.UUID.randomUUID())
+        if(destination.exists())check(destination.renameTo(backup)){"Не удалось подготовить восстановление комплекта"}
+        if(!stage.renameTo(destination)){
+            if(backup.exists())check(backup.renameTo(destination)){"Не удалось восстановить прежний комплект"}
+            error("Не удалось сохранить комплект")
+        }
+        backup.deleteRecursively()
         report
     } finally { archive.delete();stage.deleteRecursively() }
 }

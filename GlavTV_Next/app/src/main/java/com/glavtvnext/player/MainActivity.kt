@@ -767,8 +767,12 @@ private fun NativeOriginalCoreDiagnostics(){
     val context=LocalContext.current
     val scope=rememberCoroutineScope()
     var checking by remember{mutableStateOf(false)}
-    var status by remember{mutableStateOf("Оригинальный комплект ещё не проверен")}
-    LaunchedEffect(Unit){ inspectOriginalProviderPack(context)?.let{status="Сохранено ${it.implementations} оригинальных модулей; выполнение каталогов ещё не подтверждено."} }
+    var status by remember{mutableStateOf("Проверка локального комплекта…")}
+    LaunchedEffect(Unit){ status=when(originalPackState(context)){
+        OriginalPackState.MISSING->"Исходные модули не установлены."
+        OriginalPackState.INVALID->"Комплект повреждён; его можно восстановить повторным импортом ZIP."
+        OriginalPackState.VERIFIED->"Комплект прошёл контроль целостности; онлайн-каталоги не подтверждены."
+    } }
     val import=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->
         if(uri!=null){
             checking=true

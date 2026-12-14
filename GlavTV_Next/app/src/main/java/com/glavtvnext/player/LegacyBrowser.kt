@@ -48,6 +48,25 @@ class LegacySession(initial:String){
     var search by remember{mutableStateOf(false)}
     val scope=rememberCoroutineScope()
     val context=androidx.compose.ui.platform.LocalContext.current
+    var packState by remember { mutableStateOf<OriginalPackState?>(null) }
+    var importNotice by remember { mutableStateOf("") }
+    LaunchedEffect(session.root){ if(session.root==EMBEDDED_CATALOG_ROOT)packState=originalPackState(context) }
+    val packPicker=androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()){uri->
+        if(uri!=null && !busy){
+            busy=true;error="";importNotice=""
+            scope.launch{
+                try{
+                    val report=importOriginalProviderPack(context,uri)
+                    packState=OriginalPackState.VERIFIED
+                    importNotice="Импортировано "+report.implementations+" исходных модулей. Это не означает, что их онлайн-каталоги работают."
+                    session.current=null;session.currentUrl=EMBEDDED_CATALOG_ROOT
+                    session.root=EMBEDDED_CATALOG_ROOT;onSave(EMBEDDED_CATALOG_ROOT);configure=false
+                }catch(e:CancellationException){throw e}
+                catch(e:Exception){error=e.message?.take(200)?:"Ошибка импорта";packState=originalPackState(context)}
+                finally{busy=false}
+            }
+        }
+    }
     suspend fun fetch(url:String):LegacyPage = if(session.root==EMBEDDED_CATALOG_ROOT) fetchEmbeddedLegacyPage(context,url) else fetchLegacyPage(session.root,url)
     fun load(url:String,push:Boolean,append:Boolean=false){
         if(busy)return
@@ -107,6 +126,12 @@ class LegacySession(initial:String){
                 if(unchanged && requested==null)load(url,false)
             },enabled=!busy&&validLegacyServer(input.trim())){Text("Подключить")}
         }
+        if(session.root==EMBEDDED_CATALOG_ROOT && packState!=null && packState!=OriginalPackState.VERIFIED){
+            OutlinedButton(onClick={packPicker.launch(arrayOf("application/zip","application/octet-stream","*/*"))},enabled=!busy){
+                Text(if(packState==OriginalPackState.INVALID)"Восстановить оригинальные модули из ZIP" else "Импортировать оригинальные модули из ZIP")
+            }
+        }
+        if(importNotice.isNotBlank())Text(importNotice,style=MaterialTheme.typography.bodySmall)
         if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
         if(error.isNotBlank())Text(error,color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)
         val p=session.current

@@ -78,7 +78,11 @@ internal fun prepareEmbeddedCatalog(context:Context,request:String):File{
 internal suspend fun fetchEmbeddedLegacyPage(context:Context,url:String):LegacyPage{
     embeddedQuery(url)
     check(NativePhp86.isAvailable()){"В этой сборке отсутствуют библиотеки PHP. Требуется полный APK с PHP 8.6."}
-    check(inspectOriginalProviderPack(context)!=null){"Оригинальные модули не импортированы или повреждены. Импортируйте проверенный GlavTV_FULL.zip в настройках."}
+    when(originalPackState(context)){
+        OriginalPackState.MISSING->error("Комплект исходных модулей отсутствует. Импорт ещё не выполнялся.")
+        OriginalPackState.INVALID->error("Импортированный комплект не прошёл контроль целостности. Требуется восстановление.")
+        OriginalPackState.VERIFIED->Unit
+    }
     val xml=probeNativePhp86(context,7,url) ?: error("PHP загружен, но диспетчер не вернул ответ за 30 секунд.")
     val parsed=parseLegacyPage(xml,url)
     fun clean(node:LegacyNode):LegacyNode = node.copy(
