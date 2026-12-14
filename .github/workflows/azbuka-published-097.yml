@@ -1,0 +1,100 @@
+name: Azbuka 0.9.7 published PWA package
+on:
+  push:
+    branches: [qa/azbuka-release]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  package-and-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    env:
+      SITE: https://azbuka-adventure.gontagro.chatgpt.site/
+      RELEASE: 0.9.7
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Reassemble and verify the exact published offline distribution
+        run: |
+          cat > recover.py <<'PY'
+          import base64, concurrent.futures, hashlib, json, os, re, subprocess, zipfile
+          from pathlib import Path, PurePosixPath
+          from urllib.parse import urljoin
+          site, version = os.environ['SITE'], os.environ['RELEASE']
+          root = Path('dist')
+          def download(path):
+              p = PurePosixPath(path)
+              assert not p.is_absolute() and '..' not in p.parts and re.fullmatch(r'[A-Za-z0-9._/-]+',path),path
+              content = subprocess.check_output(['curl','-fsS','--retry','3','--max-time','90',urljoin(site,path)])
+              target=root/path
+              target.parent.mkdir(parents=True,exist_ok=True)
+              target.write_bytes(content)
+              return content
+          def jsonfile(path):
+              return json.loads((root/path).read_bytes())
+          sw=download('sw.js').decode()
+          entries=json.loads(re.search(r'^const manifest=(\[.*\]);$',sw,re.M)[1])
+          def verify(entry):
+              path=entry['url']
+              content=download(path)
+              expected='sha256-'+base64.b64encode(hashlib.sha256(content).digest()).decode()
+              assert expected==entry['integrity'],path
+          with concurrent.futures.ThreadPoolExecutor(max_workers=10) as pool:
+              list(pool.map(verify,entries))
+          index=subprocess.check_output(['curl','-fsS','--retry','3','--max-time','40',site])
+          (root/'index.html').write_bytes(index)
+          for path in re.findall(r'importScripts\([\x27\x22]([^\x27\x22]+)',sw):
+              if not (root/path).exists(): download(path)
+          assert jsonfile('release.json')['version']==version
+          assert jsonfile('release.json')['readingLessons']>100
+          manifest=jsonfile('manifest.webmanifest')
+          for icon in manifest['icons']: assert (root/icon['src']).stat().st_size>0
+          for path in root.rglob('*.js'): subprocess.run(['node','--check',str(path)],check=True)
+          name=f'Azbuka_Adventures_v{version}_Published_PWA.zip'
+          with zipfile.ZipFile(name,'w',zipfile.ZIP_DEFLATED) as z:
+              for path in sorted(p for p in root.rglob('*') if p.is_file()):
+                  z.write(path,path.relative_to(root))
+          with zipfile.ZipFile(name) as z: assert z.testzip() is None
+          print(f'Verified {len(entries)} published SHA-256 integrity entries and ZIP CRC')
+          PY
+          python recover.py
+          sha256sum Azbuka_Adventures_v0.9.7_Published_PWA.zip > SHA256SUMS
+      - name: Browser start and offline reload from the packaged release
+        run: |
+          npm install --prefix . --no-save playwright@1.55.0
+          npx playwright install --with-deps chromium
+          unzip -q Azbuka_Adventures_v0.9.7_Published_PWA.zip -d package
+          python -m http.server 8000 --bind 127.0.0.1 --directory package >server.log 2>&1 &
+          node <<'JS'
+          const {chromium}=require('playwright');
+          const assert=require('node:assert/strict');
+          (async()=>{
+            const browser=await chromium.launch();
+            try{
+              const ctx=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+              const page=await ctx.newPage(), errors=[];
+              page.on('pageerror',e=>errors.push(e.message));
+              await page.goto('http://127.0.0.1:8000/');
+              await page.locator('button:visible').first().waitFor();
+              assert.match(await page.title(),/Азбука/);
+              const buttons=await page.locator('button:visible').count();
+              assert.ok(buttons>4,'app did not render initial controls');
+              await page.waitForFunction(()=>!!navigator.serviceWorker.controller,{timeout:60000});
+              await ctx.setOffline(true);
+              await page.reload({waitUntil:'domcontentloaded'});
+              await page.locator('button:visible').first().waitFor();
+              assert.equal(await page.locator('button:visible').count(),buttons);
+              assert.deepEqual(errors,[]);
+              console.log('Mobile Chromium start, service worker and offline cold navigation passed');
+            }finally{await browser.close();}
+          })().catch(e=>{console.error(e);process.exitCode=1;});
+          JS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Azbuka-Adventures-0.9.7-Published-PWA
+          path: |
+            Azbuka_Adventures_v0.9.7_Published_PWA.zip
+            SHA256SUMS
+          if-no-files-found: error
