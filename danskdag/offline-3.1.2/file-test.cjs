@@ -6,7 +6,7 @@ const {chromium} = require('playwright');
 (async () => {
   const browser = await chromium.launch();
   try {
-    const context = await browser.newContext({offline:true});
+    const context = await browser.newContext({offline:true,viewport:{width:1440,height:940}});
     const page = await context.newPage();
     const errors = [], http = [];
     page.on('pageerror', error => errors.push(error.message));
@@ -15,7 +15,7 @@ const {chromium} = require('playwright');
     await page.locator('.learn-home').waitFor();
     assert.equal(await page.locator('html').getAttribute('data-offline'), 'true');
     assert.equal(await page.locator('meta[name=danskdag-version]').getAttribute('content'), '3.1.2');
-    await page.getByRole('button',{name:'Довідники',exact:true}).click();
+    await page.locator('.sidebar button[data-page="forms"]').click();
     const sections = page.locator('.word-class-entry>summary');
     assert.equal(await sections.count(), 10);
     await sections.nth(1).click();
