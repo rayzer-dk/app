@@ -61,10 +61,14 @@ jobs:
           PY
           python recover.py
           sha256sum Azbuka_Adventures_v0.9.7_Published_PWA.zip > SHA256SUMS
-      - name: Browser start and offline reload from the packaged release
+      - name: Install Chromium and test tools
+        timeout-minutes: 4
         run: |
           npm install --prefix . --no-save playwright@1.55.0
-          npx playwright install --with-deps chromium
+          npx playwright install chromium
+      - name: Browser start and offline reload from the packaged release
+        timeout-minutes: 4
+        run: |
           unzip -q Azbuka_Adventures_v0.9.7_Published_PWA.zip -d package
           python -m http.server 8000 --bind 127.0.0.1 --directory package >server.log 2>&1 &
           node <<'JS'
@@ -75,6 +79,7 @@ jobs:
             try{
               const ctx=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
               const page=await ctx.newPage(), errors=[];
+              page.setDefaultTimeout(10000);
               page.on('pageerror',e=>errors.push(e.message));
               await page.goto('http://127.0.0.1:8000/');
               await page.locator('button:visible').first().waitFor();
@@ -88,7 +93,7 @@ jobs:
           const openCount=async()=>{await action('guide-start').click();await choose('А').click();await action('guide-next').click();};
           const apples=page.locator('[data-action="guide-count"]');
           const counted=page.locator('.guide-apples .counted');
-          await openCount();
+          console.log('Opening guided counting'); await openCount();
           assert.equal(await apples.count(),2);
           await apples.first().click();
           assert.equal(await counted.count(),1);
@@ -107,7 +112,7 @@ jobs:
           assert.equal(await apples.first().isEnabled(),true);
           const nav=(to)=>page.locator('[data-action="nav"][data-to="'+to+'"]:visible').first();
           await nav('home').click();
-          await nav('write').click();
+          console.log('Counting passed; opening writing'); await nav('write').click();
           await action('writing-open').click();
           await page.locator('.writing-board').waitFor();
           await action('writing-trace').click();
