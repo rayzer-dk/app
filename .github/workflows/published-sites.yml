@@ -1,0 +1,45 @@
+name: Published Sites smoke checks
+
+on:
+  push:
+    branches:
+      - qa/published-sites
+    paths:
+      - .github/workflows/published-sites.yml
+      - tools/check-published-sites.py
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: published-sites-smoke
+  cancel-in-progress: false
+
+jobs:
+  public-site:
+    name: ${{ matrix.site }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        site:
+          - moya-skorovarka
+          - eureka
+          - vibeaudit
+          - lukomorye
+          - rusdansk
+          - azbuka-adventure
+          - dansklaeser
+          - englishday
+          - danskdag
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Check public HTML, local assets, and PWA metadata
+        env:
+          SITE: ${{ matrix.site }}
+        run: python3 tools/check-published-sites.py "$SITE"
