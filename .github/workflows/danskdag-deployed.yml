@@ -1,4 +1,4 @@
-name: Danskdag 3.1.2 deployed PWA archive
+name: Danskdag 3.1.3 deployed PWA archive
 on:
   push:
     branches: [qa/danskdag-release]
@@ -12,7 +12,7 @@ jobs:
     timeout-minutes: 12
     env:
       SITE: https://danskdag.gontagro.chatgpt.site
-      VERSION: 3.1.2
+      VERSION: 3.1.3
     steps:
       - uses: actions/setup-node@v4
         with:
@@ -58,8 +58,8 @@ jobs:
           unzip -t "Danskdag_PWA_v$VERSION.zip"
       - name: Install browser for package validation
         run: |
-          npm install --no-audit --no-fund --no-save playwright@1.53.0
-          npx playwright install --with-deps chromium
+          npm install --no-audit --no-fund --no-save playwright@1.55.0
+          npx playwright install chromium
       - name: Launch the package and reload without connectivity
         run: |
           python3 -m http.server 8765 -d shell &
@@ -76,10 +76,20 @@ jobs:
                 window.addEventListener('DOMContentLoaded',report);
                 navigator.serviceWorker.addEventListener('controllerchange',report);
               });
-              await p.goto('http://127.0.0.1:8765/');
+              await p.goto('http://127.0.0.1:8765/#settings');
               await p.locator('.app-header').waitFor();
               assert.equal(await p.locator('meta[name=danskdag-version]').getAttribute('content'),process.env.VERSION);
               await p.locator('html[data-qa-offline-controller=ready]').waitFor({state:'attached',timeout:30000});
+              const row=p.locator('label.sticky-header-setting');
+              await row.waitFor({state:'visible'});
+              const geometry=await row.evaluate(el=>{
+                const c=el.querySelector('input').getBoundingClientRect(),t=el.querySelector('span').getBoundingClientRect();
+                return {gap:t.left-c.right,delta:Math.abs((t.top+t.bottom-c.top-c.bottom)/2)};
+              });
+              assert.equal(geometry.gap,12);
+              assert.ok(geometry.delta<=1);
+              await p.locator('#sticky-header').check();
+              assert.equal(await p.locator('.app-header').evaluate(el=>getComputedStyle(el).position),'sticky');
               await c.setOffline(true);
               await p.reload();
               await p.locator('.app-header').waitFor();
@@ -89,5 +99,5 @@ jobs:
           JS
       - uses: actions/upload-artifact@v4
         with:
-          name: Danskdag-PWA-v3.1.2
-          path: Danskdag_PWA_v3.1.2.zip
+          name: Danskdag-PWA-v3.1.3
+          path: Danskdag_PWA_v3.1.3.zip
