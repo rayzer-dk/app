@@ -78,33 +78,6 @@ jobs:
           if [[ -f tests/audit.py ]]; then python tests/audit.py; fi
           python tests/smoke.py
           if [[ -f tests/release.py ]]; then python tests/release.py; fi
-  store-archive:
-    needs: archive
-    if: github.ref == 'refs/heads/eureka' && needs.archive.outputs.archive == 'Eureka_Server_v2.8.0.zip'
-    permissions:
-      contents: write
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: eureka
-      - name: Store byte-identical ZIP in eureka branch
-        run: |
-          set -euo pipefail
-          file=eureka/Eureka_Server_v2.8.0.zip
-          if [[ -f "$file" ]]; then
-            echo '38180eb309e3908a35e19204757311663417a559796135a9e3ecfd78700522d1  eureka/Eureka_Server_v2.8.0.zip' | sha256sum -c -
-            exit 0
-          fi
-          cat eureka/transfer/2.8.0/part-*.bin > "$file"
-          echo '38180eb309e3908a35e19204757311663417a559796135a9e3ecfd78700522d1  eureka/Eureka_Server_v2.8.0.zip' | sha256sum -c -
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add "$file"
-          git commit -m "Eureka 2.8.0: store verified server ZIP"
-          git push origin HEAD:refs/heads/eureka
-
   vite:
     needs: archive
     if: github.ref == 'refs/heads/eureka'
@@ -246,6 +219,9 @@ jobs:
           cat eureka/3.2.7/source/part-*.bin > "$RUNNER_TEMP/eureka-source-327.zip"
           echo '408baec5df26a10d0c92cf7a43e62789829d55ed439eb708d1f69d5f17bd9812  '"$RUNNER_TEMP/eureka-source-327.zip" | sha256sum -c -
           unzip -oq "$RUNNER_TEMP/eureka-source-327.zip" -d "$RUNNER_TEMP/eureka-vite"
+          cat eureka/3.2.8/source/part-*.bin > "$RUNNER_TEMP/eureka-source-328.zip"
+          echo 'd94eb1353dba63b6f2b701bbbba7b1229585c1568b7adfabbbcdb8c908c7885d  '"$RUNNER_TEMP/eureka-source-328.zip" | sha256sum -c -
+          unzip -oq "$RUNNER_TEMP/eureka-source-328.zip" -d "$RUNNER_TEMP/eureka-vite"
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
@@ -259,6 +235,7 @@ jobs:
           npm run typecheck
           npm test
           npm run build
+          node tests/header.cjs
           pip install playwright
           python -m playwright install --with-deps chromium
           REQUIRE_HTTP=1 python tests/smoke.py
@@ -271,14 +248,14 @@ jobs:
           python tests/encyclopedia_guides.py
           python tests/phenomenon_models.py
           python tests/visual_catalog.py
-          EUREKA_CONTENT_REPORT="$RUNNER_TEMP/Eureka_Content_Audit_v3.2.7.txt" python tests/content_quality.py
+          EUREKA_CONTENT_REPORT="$RUNNER_TEMP/Eureka_Content_Audit_v3.2.8.txt" python tests/content_quality.py
       - name: Package current server release
         run: |
           cd "$RUNNER_TEMP/eureka-vite"
           version=$(node -p "require('./package.json').version")
           mkdir -p "$RUNNER_TEMP/eureka-release"
           cp README.txt dist/README.txt
-          cp "$RUNNER_TEMP/Eureka_Content_Audit_v3.2.7.txt" dist/
+          cp "$RUNNER_TEMP/Eureka_Content_Audit_v3.2.8.txt" dist/
           (cd dist && zip -qr "$RUNNER_TEMP/eureka-release/Eureka_Server_v$version.zip" .)
           unzip -tq "$RUNNER_TEMP/eureka-release/Eureka_Server_v$version.zip"
       - uses: actions/upload-artifact@v4
