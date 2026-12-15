@@ -97,6 +97,9 @@ public sealed class MainWindow:Window
     private const string QueueDragFormat="SonoraQueueId";
     private readonly Dictionary<string,(string? Id,double Offset)> scrollPositions=new();
     private string section="Каталог",source=Providers.DefaultSource,query="";
+    private sealed record FavoritesOrigin(string Section,string Source,string Query,string Playlist);
+    private FavoritesOrigin? favoritesOrigin;
+    private static bool IsFavoritesSection(string name)=>name is "Избранное" or "Избранное радио";
     private int page=1;
     private bool endOfCatalog;
     private string? pendingScrollKey;
@@ -437,7 +440,8 @@ public sealed class MainWindow:Window
         Add(g,brand,0);
         var buttons=Horizontal();
         buttons.Children.Add(MiniIcon("list","Боковое меню",ToggleNavigation));
-        buttons.Children.Add(MiniIcon("heart","Открыть избранное",()=>SelectSection(section=="Радио"||section=="Избранное радио"?"Избранное радио":"Избранное")));
+        var inFavorites=IsFavoritesSection(section);
+        buttons.Children.Add(MiniIcon("heart",inFavorites?"Вернуться к предыдущему списку":"Открыть избранное",ToggleFavorites,inFavorites));
         buttons.Children.Add(MiniIcon("settings","Настройки",SettingsDialog));
         topmostButton=MakeTopmostButton(false);buttons.Children.Add(topmostButton);
         buttons.Children.Add(MiniIcon("minus","Свернуть в мини-плеер",()=>{if(!mini)ToggleMini();else Hide();}));buttons.Children.Add(MiniIcon("x","Закрыть Sonora",Exit));
@@ -830,9 +834,33 @@ public sealed class MainWindow:Window
             if(library.LocalTracks.Contains(a)||!File.Exists(file))throw new InvalidOperationException("Remove local library entry without deleting file");
         }finally{library.LocalTracks.Remove(a);File.Delete(file);section=oldSection;queue=oldQueue;current=oldTrack;removedCurrentQueueIndex=oldAnchor;queuePages=oldPages;Build();}
     }
+    private void TestFavoritesToggle()
+    {
+        var oldOrigin=favoritesOrigin;var oldSection=section;var oldSource=source;var oldQuery=query;var oldPlaylist=playlistName;
+        var oldCurrent=current;var oldQueue=queue;var oldPage=page;var oldEnd=endOfCatalog;var oldRows=catalog.ToArray();
+        try{
+            var song=new Track("favorite-return","Playing","Artist","Зайцев.NET","");
+            section="Каталог";source="Зайцев.NET";query="artist search";page=4;endOfCatalog=true;catalog.Clear();catalog.Add(song);
+            current=song;queue=new List<Track>{song};favoritesOrigin=null;Build();
+            var before=queue;var key=ScrollKey();
+            ToggleFavorites();
+            if(section!="Избранное"||favoritesOrigin?.Query!="artist search")throw new InvalidOperationException("Header heart opens music favorites");
+            ToggleFavorites();
+            if(section!="Каталог"||source!="Зайцев.NET"||query!="artist search"||page!=4||!endOfCatalog||ScrollKey()!=key||!catalog.SequenceEqual(new[]{song})||!ReferenceEquals(queue,before)||current!=song||list?.SelectedItem is not Track selected||selected.Id!=song.Id)
+                throw new InvalidOperationException("Header heart restores catalog, search, pagination and playing track");
+            section="Радио";source=Radio.Source;query="jazz";Build();ToggleFavorites();
+            if(section!="Избранное радио")throw new InvalidOperationException("Header heart opens radio favorites");
+            ToggleFavorites();if(section!="Радио"||source!=Radio.Source||query!="jazz")throw new InvalidOperationException("Restore radio query");
+            section="Плейлисты";playlistName="Fixture playlist";Build();SelectSection("Избранное");ToggleFavorites();
+            if(section!="Плейлисты"||playlistName!="Fixture playlist")throw new InvalidOperationException("Favorites opened from navigation return to original playlist");
+        }finally{
+            favoritesOrigin=oldOrigin;section=oldSection;source=oldSource;query=oldQuery;playlistName=oldPlaylist;
+            current=oldCurrent;queue=oldQueue;page=oldPage;endOfCatalog=oldEnd;catalog.Clear();catalog.AddRange(oldRows);Build();
+        }
+    }
     internal void SmokeTestViews()
     {
-        TestPlaybackRowFollowing();TestLocalListRemoval();
+        TestPlaybackRowFollowing();TestLocalListRemoval();TestFavoritesToggle();
         if(SeekFraction(150,300,12)!=.5||SeekFraction(0,300,12)!=0||SeekFraction(300,300,12)!=1||Math.Abs(SeekFraction(78,300,12)-.25)>1e-8)
             throw new InvalidOperationException("Direct seek click / drag coordinate mapping");
         var defaults=ResolveMainSize(null,null,1,1080);var restored=ResolveMainSize(575,790,1,1080);var clamped=ResolveMainSize(999,9999,1,900);
@@ -978,7 +1006,36 @@ public sealed class MainWindow:Window
             view.ScrollIntoView(target);UpdateVisibleRows();
         }));
     }
-    private void SelectSection(string name){RememberScroll();var wasRadio=source==Radio.Source;section=name;if(name=="Радио"){source=Radio.Source;query="";Build();if(!wasRadio)_=LoadCatalog(false);}else if(name=="Каталог"&&wasRadio){source=Providers.DefaultSource;query="";Build();_=LoadCatalog(false);}else Build();}
+    private void ToggleFavorites()
+    {
+        if(!IsFavoritesSection(section)){
+            SelectSection(section=="Радио"?"Избранное радио":"Избранное");return;
+        }
+        RememberScroll();
+        var origin=favoritesOrigin??new FavoritesOrigin(source==Radio.Source?"Радио":"Каталог",source,query,playlistName);
+        favoritesOrigin=null;
+        section=origin.Section;source=origin.Source;query=origin.Query;playlistName=origin.Playlist;
+        Build();
+        // Keep the loaded catalog, pagination, queue and playback intact.
+        // Refresh only if another catalog actually replaced the old one.
+        if(!testMode&&(section is "Каталог" or "Радио")&&(activeCatalog!=source||activeQuery!=query)){
+            pendingScrollKey=ScrollKey();_=LoadCatalog(false);
+        }
+    }
+    private void SelectSection(string name)
+    {
+        if(name==section)return;
+        RememberScroll();
+        if(IsFavoritesSection(name)){
+            if(!IsFavoritesSection(section))favoritesOrigin=new FavoritesOrigin(section,source,query,playlistName);
+            section=name;Build();return;
+        }
+        favoritesOrigin=null;
+        var wasRadio=source==Radio.Source;section=name;
+        if(name=="Радио"){if(!wasRadio){source=Radio.Source;query="";}Build();if(!wasRadio&&!testMode)_=LoadCatalog(false);}
+        else if(name=="Каталог"&&wasRadio){source=Providers.DefaultSource;query="";Build();if(!testMode)_=LoadCatalog(false);}
+        else Build();
+    }
     private Track? Selected()=>list?.SelectedItem as Track??current;
     private Track[] SelectedTracks()=>list is { } view&&view.SelectedItems.Count>0
         ?view.Items.OfType<Track>().Where(t=>view.SelectedItems.Contains(t)).ToArray()
