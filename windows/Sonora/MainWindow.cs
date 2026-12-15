@@ -189,12 +189,24 @@ public sealed class MainWindow:Window
         var initialSize=ResolveMainSize(library.MainWidth,library.MainHeight,initialScale,SystemParameters.WorkArea.Height);
         MinWidth=440*initialScale;MaxWidth=650*initialScale;MinHeight=390*initialScale;
         Width=mainWidth=initialSize.Width;Height=mainHeight=initialSize.Height;
-        WindowStartupLocation=WindowStartupLocation.CenterScreen;WindowStyle=WindowStyle.None;
+        var savedPosition=library.MainScreenX.HasValue&&library.MainScreenY.HasValue;
+        restoringMainBounds=savedPosition;
+        WindowStartupLocation=savedPosition?WindowStartupLocation.Manual:WindowStartupLocation.CenterScreen;WindowStyle=WindowStyle.None;
         WindowChrome.SetWindowChrome(this,new WindowChrome{CaptionHeight=0,ResizeBorderThickness=new Thickness(6),CornerRadius=new CornerRadius(12),GlassFrameThickness=new Thickness(0)});
         UseLayoutRounding=true;SnapsToDevicePixels=true;Topmost=library.MainTopmost;
         FontFamily=new FontFamily("Segoe UI");FontSize=14;
         SetTheme();Build();PreviewMouseLeftButtonDown+=WindowDragStart;PreviewMouseMove+=WindowDragMove;PreviewMouseLeftButtonUp+=(_,_)=>draggingWindow=false;AllowDrop=true;PreviewDragOver+=LocalDragOver;PreviewDrop+=LocalDrop;if(!smokeTest)Microsoft.Win32.SystemEvents.UserPreferenceChanged+=SystemThemeChanged; 
-        SourceInitialized+=(_,_)=>{ConfigureHotkeys();};
+        SourceInitialized+=(_,_)=>{
+            if(savedPosition&&!MainWindowPlacement.Restore(this,library.MainScreenX,library.MainScreenY)){
+                var work=SystemParameters.WorkArea;Left=work.Left+Math.Max(0,(work.Width-Width)/2);Top=work.Top+Math.Max(0,(work.Height-Height)/2);
+            }
+            ConfigureHotkeys();
+        };
+        Loaded+=(_,_)=>{
+            // Recheck after WPF has applied the destination monitor DPI.
+            if(savedPosition)MainWindowPlacement.Restore(this,library.MainScreenX,library.MainScreenY);
+            restoringMainBounds=false;RememberMainBounds();
+        };
         if(!smokeTest)ContentRendered+=(_,_)=>Dispatcher.BeginInvoke(DispatcherPriority.Background,new Action(CompleteStartup));
         timer.Tick+=(_,_)=>UpdatePlayer();timer.Start();
         transitionTimer.Tick+=(_,_)=>{_=PollPlayer();CheckAutoTransition();};
@@ -226,7 +238,7 @@ public sealed class MainWindow:Window
             }));
             Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle,new Action(()=>{if(!exiting&&mediaControls==null)InitializeMediaControls();}));
         }
-        LocationChanged+=(_,_)=>PositionSidePanels();SizeChanged+=(_,_)=>{PositionSidePanels();RememberMainSize();};
+        LocationChanged+=(_,_)=>{PositionSidePanels();RememberMainBounds();};SizeChanged+=(_,_)=>{PositionSidePanels();RememberMainBounds();};
         Deactivated+=(_,_)=>CheckNavigationActivation();
         Closing+=(_,e)=>{if(!exiting){e.Cancel=true;Exit();}};
         StateChanged+=(_,_)=>{if(WindowState==WindowState.Minimized){WindowState=WindowState.Normal;if(!mini)ToggleMini();else Hide();}};
@@ -866,9 +878,17 @@ public sealed class MainWindow:Window
         var defaults=ResolveMainSize(null,null,1,1080);var restored=ResolveMainSize(575,790,1,1080);var clamped=ResolveMainSize(999,9999,1,900);
         if(defaults.Width!=440||defaults.Height!=660||restored.Width!=575||restored.Height!=790||clamped.Width!=650||clamped.Height!=900)
             throw new InvalidOperationException("Default minimum width and restored window size");
-        var serialized=System.Text.Json.JsonSerializer.Serialize(new Library{MainWidth=575,MainHeight=790});
+        var serialized=System.Text.Json.JsonSerializer.Serialize(new Library{MainWidth=575,MainHeight=790,MainScreenX=-1350,MainScreenY=170});
         var roundTrip=System.Text.Json.JsonSerializer.Deserialize<Library>(serialized);
-        if(roundTrip?.MainWidth!=575||roundTrip.MainHeight!=790)throw new InvalidOperationException("Persisted window size round trip");
+        if(roundTrip?.MainWidth!=575||roundTrip.MainHeight!=790||roundTrip.MainScreenX!=-1350||roundTrip.MainScreenY!=170)throw new InvalidOperationException("Persisted window geometry round trip");
+        var oldLibrary=System.Text.Json.JsonSerializer.Deserialize<Library>("{}");
+        if(oldLibrary?.MainScreenX!=null||oldLibrary?.MainScreenY!=null)throw new InvalidOperationException("Legacy library geometry migration");
+        var primaryWork=new Rect(0,0,1920,1040);var secondaryWork=new Rect(-1920,0,1920,1040);var windowSize=new Size(575,790);
+        if(MainWindowPlacement.Fit(new Point(-1350,170),windowSize,secondaryWork)!=new Point(-1350,170)||
+           MainWindowPlacement.Fit(new Point(-1350,170),windowSize,primaryWork)!=new Point(0,170)||
+           MainWindowPlacement.Fit(new Point(1800,900),windowSize,primaryWork)!=new Point(1345,250)||
+           MainWindowPlacement.Fit(new Point(100,100),new Size(2400,1600),primaryWork)!=new Point(0,0))
+            throw new InvalidOperationException("Restore main window across monitor changes and working area");
         catalog.Add(new Track("fixture","Test song","Test artist","Z3.FM","https://z3.fm/song/123"));RefreshRows();
         if(list?.ItemTemplate.LoadContent() is not Grid template)throw new InvalidOperationException("Catalog row template");
         if(search?.Height!=29||sources?.Height!=29||MaxWidth>812.5||MinWidth>MaxWidth)throw new InvalidOperationException("Compact search");
@@ -931,21 +951,28 @@ public sealed class MainWindow:Window
         var height=savedHeight is double h&&double.IsFinite(h)&&h>0?h:660;
         return new Size(Math.Clamp(width,minWidth,650*scale),Math.Clamp(height,minHeight,Math.Max(minHeight,workHeight)));
     }
-    private void RememberMainSize()
+    private void RememberMainBounds()
     {
-        if(testMode||exiting||mini||restoringMainBounds||!IsLoaded||WindowState!=WindowState.Normal)return;
-        var width=ActualWidth;var height=ActualHeight;
-        if(!double.IsFinite(width)||!double.IsFinite(height)||width<MinWidth||height<MinHeight)return;
-        mainWidth=width;mainHeight=height;
-        if(library.MainWidth==width&&library.MainHeight==height)return;
-        library.MainWidth=width;library.MainHeight=height;Persist();
+        if(testMode||exiting||mini||restoringMainBounds||!IsLoaded||!IsVisible||WindowState!=WindowState.Normal)return;
+        var width=ActualWidth;var height=ActualHeight;var changed=false;
+        if(double.IsFinite(width)&&double.IsFinite(height)&&width>=MinWidth&&height>=MinHeight){
+            mainWidth=width;mainHeight=height;
+            if(library.MainWidth!=width||library.MainHeight!=height){library.MainWidth=width;library.MainHeight=height;changed=true;}
+        }
+        if(double.IsFinite(Left)&&double.IsFinite(Top)){
+            mainLeft=Left;mainTop=Top;
+            if(MainWindowPlacement.Read(this) is { } location&&(library.MainScreenX!=location.X||library.MainScreenY!=location.Y)){
+                library.MainScreenX=location.X;library.MainScreenY=location.Y;changed=true;
+            }
+        }
+        if(changed)Persist();
     }
     private void ToggleMini()
     {
         if(!mini)
         {
             if(WindowState==WindowState.Maximized)WindowState=WindowState.Normal;
-            RememberScroll();RememberMainSize();mainLeft=Left;mainTop=Top;
+            RememberScroll();RememberMainBounds();mainLeft=Left;mainTop=Top;
             restoringMainBounds=true;
             settingsWindow?.Close();mini=true;MinWidth=350;MaxWidth=370;MinHeight=30;Width=370;Height=31+MiniPreviewOffset;Topmost=library.MiniTopmost;ResizeMode=ResizeMode.NoResize;
             var desktop=new Rect(SystemParameters.VirtualScreenLeft,SystemParameters.VirtualScreenTop,SystemParameters.VirtualScreenWidth,SystemParameters.VirtualScreenHeight);
@@ -958,7 +985,9 @@ public sealed class MainWindow:Window
             var size=ResolveMainSize(mainWidth,mainHeight,scale,SystemParameters.WorkArea.Height);
             Width=size.Width;Height=size.Height;Left=mainLeft;Top=mainTop;
         }
-        Build();Show();Activate();restoringMainBounds=false;SyncTrayPreview();if(!mini){RevealCurrent();if(activeCatalog==null&&(section is "Каталог" or "Радио"))_=LoadCatalog(false);}
+        Build();Show();
+        if(!mini)MainWindowPlacement.Restore(this,library.MainScreenX,library.MainScreenY);
+        Activate();restoringMainBounds=false;SyncTrayPreview();if(!mini){RememberMainBounds();RevealCurrent();if(activeCatalog==null&&(section is "Каталог" or "Радио"))_=LoadCatalog(false);}
     }
     private void CreateTray()
     {
@@ -2448,7 +2477,7 @@ public sealed class MainWindow:Window
     private async void Exit()
     {
         if(exiting)return;Microsoft.Win32.SystemEvents.UserPreferenceChanged-=SystemThemeChanged;
-        RememberMainSize();RememberMiniPosition();if(current!=null){library.LastTrack=current;SaveQueueState();library.LastPosition=current.Source==Radio.Source?0:Math.Max(0,playerSnapshot.Time>0?playerSnapshot.Time:lastKnownPosition>0?lastKnownPosition:resumePosition);}
+        RememberMainBounds();RememberMiniPosition();if(current!=null){library.LastTrack=current;SaveQueueState();library.LastPosition=current.Source==Radio.Source?0:Math.Max(0,playerSnapshot.Time>0?playerSnapshot.Time:lastKnownPosition>0?lastKnownPosition:resumePosition);}
         exiting=true;resumeOnDeviceLoss=false;audioRouteTimer.Stop();z3WebWindow?.Close();CancelAdvance();var queueWork=queuePages?.Pending;ResetQueuePages();settingsWindow?.Close();navigationWindow?.Close();CloseTrayPreview();spectrumWindow?.Close();StopSpectrum();timer.Stop();transitionTimer.Stop();volumeSaveTimer.Stop();persistTimer.Stop();downloadUiTimer.Stop();importCancel?.Cancel();reconnect?.Cancel();catalogCancel?.Cancel();preloadCancel?.Cancel();playCancel?.Cancel();var downloads=activeDownloads.Values.Select(j=>j.Work).ToArray();CancelDownloads();
         var h=new System.Windows.Interop.WindowInteropHelper(this).Handle;foreach(var id in registeredKeys)UnregisterHotKey(h,id);registeredKeys.Clear();hotkeySource?.RemoveHook(HotkeyMessage);
         Persist();try{mediaControls?.Dispose();}catch(System.Runtime.InteropServices.COMException){}mediaControls=null;tray.Visible=false;tray.Dispose();trayIcon?.Dispose();Hide();

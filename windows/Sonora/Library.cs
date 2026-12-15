@@ -71,6 +71,8 @@ public sealed class Library
     public bool MainTopmost {get;set;}=false;
     public double? MainWidth {get;set;}
     public double? MainHeight {get;set;}
+    public int? MainScreenX {get;set;}
+    public int? MainScreenY {get;set;}
     public double? MiniLeft {get;set;}
     public double? MiniTop {get;set;}
     public string DownloadFolder {get;set;} = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyMusic),"Sonora");
