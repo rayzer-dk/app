@@ -21,7 +21,7 @@ public static class Program
         if(!first){if(!OpenRequests.Send(args).GetAwaiter().GetResult())MessageBox.Show("Не удалось передать файлы запущенной Sonora.","Sonora");return 0;}
         try
         {
-            // Native VLC libraries are loaded only when playback or sound settings need them.
+            // Native VLC libraries are loaded only when playback needs them.
             var app=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};
             var window=new MainWindow(allowStartupResume:args.Length==0);
             using var requests=new OpenRequests(paths=>app.Dispatcher.BeginInvoke(new Action(()=>window.OpenFromExplorer(paths))));
@@ -58,10 +58,11 @@ internal static class StartupTest
             try{
                 if(window.AudioInitialized||window.InitialSource!=Providers.DefaultSource||Providers.CatalogChoices()[0]!=Providers.DefaultSource)
                     throw new InvalidOperationException("Startup must not initialize audio; Zaycev must be selected first");
+                var settingsMs=window.ProbeSettingsWithoutAudio();
                 var engine=System.Diagnostics.Stopwatch.StartNew();
                 await window.EnsureAudioAsync();engine.Stop();
                 if(!window.AudioInitialized)throw new InvalidOperationException("Deferred audio initialization did not complete");
-                await Finish($"PASS: fresh process constructor {constructor:F1} ms; first rendered window {frame:F1} ms; no audio engine before first frame; default source {window.InitialSource}; deferred dummy audio initialization {engine.Elapsed.TotalMilliseconds:F1} ms. No network; not a physical-device latency measurement.",0);
+                await Finish($"PASS: fresh process constructor {constructor:F1} ms; first rendered window {frame:F1} ms; no audio engine before first frame; settings opened in {settingsMs:F1} ms without starting audio; default source {window.InitialSource}; deferred dummy audio initialization {engine.Elapsed.TotalMilliseconds:F1} ms. No network; not a physical-device latency measurement.",0);
             }catch(Exception e){await Finish("FAIL: "+e.GetType().Name+" · "+e.Message,1);}
         };
         timeout.Start();app.Run(window);return result;
@@ -76,6 +77,9 @@ internal static class SelfTest
         try
         {
             void Check(bool ok,string name){if(!ok)throw new InvalidOperationException(name);}
+            var deviceChoices=SettingsAudioDevices.Choices(new[]{("speaker","Speakers"),("SPEAKER","Duplicate")},"saved-disconnected");
+            Check(deviceChoices.Count==3&&deviceChoices[0].Id==""&&deviceChoices[2].Id=="saved-disconnected","Settings devices preserve saved disconnected choice and deduplicate");
+            Check(SettingsAudioDevices.DriverChoices(Array.Empty<string>(),"Saved ASIO").SequenceEqual(new[]{"Saved ASIO"}),"ASIO saved choice while loading");
             var audius=Providers.ParseAudius("""{"data":[{"id":"Ab12","title":"New single","user":{"name":"Artist"},"duration":185,"is_streamable":true,"is_stream_gated":false,"artwork":{"150x150":"https://creatornode2.audius.co/content/example/150x150.jpg"}},{"id":"CD34","title":"Gated","user":{"name":"Artist"},"duration":180,"is_streamable":true,"is_stream_gated":true},{"id":"EF56","title":"Preview only","user":{"name":"Artist"},"duration":180,"is_streamable":false}]}""");
             Check(audius.Count==1&&audius[0].Id=="Audius:Ab12"&&audius[0].Duration=="3:05"&&audius[0].ArtworkUrl.Length>0&&!Providers.SupportsDownload("Audius"),"Audius native catalog, artwork and public-only playback");
             Check(Providers.OperationKey("""{"tracks":[{"id":456,"streaming":"test-key","download":""}]}""","456",false)=="test-key","Playback grant");

@@ -26,7 +26,10 @@ public sealed class MainWindow:Window
     private Playback? audioEngine;
     private Task? audioInitialization;
     private Playback audio=>audioEngine??throw new InvalidOperationException("Аудиодвижок ещё не запущен");
-    private bool settingsOpening;
+    private Task<(string Id,string Name)[]>? settingsDeviceScan;
+    private Task<string[]>? settingsAsioScan;
+    internal static string AppVersion=>typeof(MainWindow).Assembly.GetName().Version?.ToString(3)??"Неизвестно";
+    private TextBlock SettingsVersionLabel(){var label=Label("Версия приложения: "+AppVersion,12,true);label.Tag="app-version";return label;}
     internal bool AudioInitialized=>audioEngine!=null;
     internal string InitialSource=>source;
     private readonly bool testMode;
@@ -178,7 +181,7 @@ public sealed class MainWindow:Window
                queue.All(t=>saved.Sources.Contains(t.Source)))
                 queuePages=new QueuePageState(saved.Source,saved.Query??"",saved.Sources.Distinct().ToArray(),saved.Page,saved.Ended);
         }
-        Title="Sonora v0.5.6";
+        Title="Sonora";
         var initialScale=Math.Clamp(library.UiScale,90,125)/100.0;
         var initialSize=ResolveMainSize(library.MainWidth,library.MainHeight,initialScale,SystemParameters.WorkArea.Height);
         MinWidth=440*initialScale;MaxWidth=650*initialScale;MinHeight=390*initialScale;
@@ -319,8 +322,23 @@ public sealed class MainWindow:Window
         var engine=await Task.Run(()=>CreatePlayback(testMode,gain,volume,bands,preamp,eqEnabled,output,crossfade,fadeIn,fadeOut,backend,driver,limiter));
         if(exiting){await Task.Run(engine.Dispose);throw new OperationCanceledException();}
         // Volume may have been changed while the native engine was starting.
-        try{engine.SetVolume(library.Volume);engine.ApplyEqualizer(library.EqualizerBands,library.EqualizerPreamp,library.EqualizerEnabled);engine.SetSoundEnhancements(library.BassBoostDb,library.ProtectAudioPeaks);engine.SkipDigitalSilence=library.SkipDigitalSilence;audioEngine=engine;BindAudio(engine);}
+        try{engine.SetVolume(library.Volume);engine.ApplyEqualizer(library.EqualizerBands,library.EqualizerPreamp,library.EqualizerEnabled);engine.SetSoundEnhancements(library.BassBoostDb,library.ProtectAudioPeaks);engine.SkipDigitalSilence=library.SkipDigitalSilence;engine.CrossfadeMilliseconds=library.CrossfadeMs;engine.FadeInMilliseconds=library.FadeInMs;engine.FadeOutMilliseconds=library.FadeOutMs;audioEngine=engine;BindAudio(engine);}
         catch{await Task.Run(engine.Dispose);audioEngine=null;throw;}
+    }
+    internal double ProbeSettingsWithoutAudio()
+    {
+        if(!testMode||audioEngine!=null||audioInitialization!=null)throw new InvalidOperationException("Settings probe requires a cold audio engine");
+        var clock=System.Diagnostics.Stopwatch.StartNew();
+        SettingsDialog();
+        var window=settingsWindow??throw new InvalidOperationException("Settings did not open");
+        try{
+            window.UpdateLayout();clock.Stop();
+            if(audioEngine!=null||audioInitialization!=null||!window.IsVisible)throw new InvalidOperationException("Settings must open without audio initialization");
+            var version=Descendants<TextBlock>(window.Content as DependencyObject??throw new InvalidOperationException("Settings content missing")).SingleOrDefault(x=>Equals(x.Tag,"app-version"));
+            if(version?.Text!="Версия приложения: "+AppVersion)throw new InvalidOperationException("Settings version from assembly");
+            if(Title!="Sonora"||Descendants<TextBlock>(TitleBar(false)).Any(x=>x.Text.Contains(AppVersion,StringComparison.Ordinal)))throw new InvalidOperationException("Main header must not display version");
+            return clock.Elapsed.TotalMilliseconds;
+        }finally{window.Close();}
     }
     internal async Task CloseStartupProbeAsync()
     {
@@ -415,7 +433,6 @@ public sealed class MainWindow:Window
         g.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star)});g.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});
         var brand=Horizontal();var logo=new Border{Width=22,Height=22,CornerRadius=new CornerRadius(6),Background=B("Accent"),Child=new LucideGlyph{Icon="music",Width=15,Height=15,Foreground=B("AccentInk"),HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center}};
         brand.Children.Add(logo);var text=Label(compact?"Sonora":"Sonora",compact?13:15,false,true);text.Margin=new Thickness(6,0,0,0);brand.Children.Add(text);
-        if(!compact){var version=Label("v0.5.6",11,true);version.Margin=new Thickness(7,1,0,0);brand.Children.Add(version);}
 
         Add(g,brand,0);
         var buttons=Horizontal();
@@ -2161,17 +2178,15 @@ public sealed class MainWindow:Window
         foreach(var entry in Providers.ExternalLinks)AddLink(entry);
         return new Expander{Header="Источники музыки и сайты",Content=stack,Foreground=B("Fg"),Margin=new Thickness(0,0,0,10),IsExpanded=false};
     }
-    private async void SettingsDialog()
+    private void SettingsDialog()
     {
         if(settingsWindow!=null){settingsWindow.Close();return;}
-        if(mini||exiting||settingsOpening)return;
-        settingsOpening=true;
-        try{await EnsureAudioAsync();}catch(Exception e){if(!exiting)SetStatus("Не удалось запустить аудиодвижок: "+SafeError(e));return;}finally{settingsOpening=false;}
-        if(exiting||mini)return;
+        if(mini||exiting)return;
         navigationWindow?.Close();
         var w=new Window{Title="Настройки Sonora",Owner=this,Width=330,Height=590,ShowInTaskbar=false,WindowStartupLocation=WindowStartupLocation.Manual,Background=B("Panel"),Foreground=B("Fg"),ResizeMode=ResizeMode.NoResize};
         settingsWindow=w;w.Closed+=(_,_)=>{if(settingsWindow==w)settingsWindow=null;};PositionSidePanels();
         var s=new StackPanel{Margin=new Thickness(10)};
+        s.Children.Add(SettingsVersionLabel());
         s.Children.Add(SourceSettings());
         s.Children.Add(Btn("Ассоциации файлов Windows",()=>{
             try{System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("ms-settings:defaultapps"){UseShellExecute=true});}
@@ -2185,12 +2200,55 @@ public sealed class MainWindow:Window
         s.Children.Add(Label("Аудиодвижок вывода",15,false,true));
         var backends=new[]{"native","shared","exclusive","asio"};
         var backendChoice=new ComboBox{ItemsSource=new[]{"Обычный LibVLC","WASAPI Shared + PCM DSP (эксп.)","WASAPI Exclusive (эксп.)","ASIO (эксп.)"},SelectedIndex=Math.Max(0,Array.IndexOf(backends,library.AudioBackend))};s.Children.Add(backendChoice);
-        var asioDrivers=ProfessionalAudio.AsioDrivers();var asioChoice=new ComboBox{ItemsSource=asioDrivers,SelectedIndex=Math.Max(0,Array.IndexOf(asioDrivers,library.AsioDriver)),IsEnabled=asioDrivers.Length>0};s.Children.Add(asioChoice);
+        var asioDrivers=SettingsAudioDevices.DriverChoices(Array.Empty<string>(),library.AsioDriver);
+        var asioChoice=new ComboBox{ItemsSource=asioDrivers,SelectedIndex=Array.IndexOf(asioDrivers,library.AsioDriver),IsEnabled=asioDrivers.Length>0};s.Children.Add(asioChoice);
+        var asioStatus=Label("Проверка ASIO-драйверов…",11,true);s.Children.Add(asioStatus);
+        bool asioScanned=false;string[] detectedAsio=Array.Empty<string>();
         var pcmLimit=new CheckBox{Content="PCM-лимитер (4x, lookahead)",Foreground=B("Fg"),IsChecked=library.PcmLimiter};s.Children.Add(pcmLimit);
         var backendNote=Label("Экспериментальный вывод: стерео PCM 48 кГц / 16 бит, без Crossfade и автоматического переключения устройств. ASIO требует установленного драйвера. Применяется после перезапуска.",11,true);backendNote.TextWrapping=TextWrapping.Wrap;s.Children.Add(backendNote);
         s.Children.Add(Label("Устройство вывода",15,false,true));
-        var devices=new List<(string Id,string Name)>{("","По умолчанию Windows")};devices.AddRange(audio.Devices());
+        var devices=SettingsAudioDevices.Choices(Array.Empty<(string Id,string Name)>(),library.OutputDevice);
         var output=new ComboBox{ItemsSource=devices.Select(x=>x.Name).ToList(),SelectedIndex=Math.Max(0,devices.FindIndex(x=>x.Id==library.OutputDevice)),Margin=new Thickness(0,6,0,12)};s.Children.Add(output);
+        var deviceStatus=Label("Загрузка списка устройств…",11,true);s.Children.Add(deviceStatus);
+        // Keep the saved choice visible even if discovery fails or the
+        // device is disconnected. Never reset a preference while loading.
+        bool discoveryStarted=false;
+        w.ContentRendered+=(_,_)=>{
+            if(discoveryStarted||testMode||exiting||settingsWindow!=w)return;
+            discoveryStarted=true;_=LoadDevices();_=LoadAsio();
+        };
+        async Task LoadDevices()
+        {
+            var task=settingsDeviceScan;
+            if(task==null||task.IsCompleted)settingsDeviceScan=task=Task.Run(SettingsAudioDevices.Read);
+            try{
+                var found=await task;
+                if(exiting||settingsWindow!=w)return;
+                var selected=devices[Math.Max(0,output.SelectedIndex)].Id;
+                devices=SettingsAudioDevices.Choices(found,selected);
+                output.ItemsSource=devices.Select(x=>x.Name).ToArray();
+                output.SelectedIndex=Math.Max(0,devices.FindIndex(x=>StringComparer.OrdinalIgnoreCase.Equals(x.Id,selected)));
+                deviceStatus.Text=found.Length==0?"Активные устройства не найдены":"";
+                if(found.Length>0)deviceStatus.Visibility=Visibility.Collapsed;
+            }catch(Exception e){if(!exiting&&settingsWindow==w)deviceStatus.Text="Не удалось обновить список устройств: "+e.GetType().Name;}
+        }
+        async Task LoadAsio()
+        {
+            var task=settingsAsioScan;
+            if(task==null||task.IsCompleted)settingsAsioScan=task=Task.Run(ProfessionalAudio.AsioDrivers);
+            try{
+                var found=await task;
+                if(exiting||settingsWindow!=w)return;
+                detectedAsio=found;asioScanned=true;
+                var selected=asioChoice.SelectedItem as string??library.AsioDriver;
+                asioDrivers=SettingsAudioDevices.DriverChoices(found,selected);
+                asioChoice.ItemsSource=asioDrivers;asioChoice.SelectedIndex=Array.IndexOf(asioDrivers,selected);
+                if(asioChoice.SelectedIndex<0&&asioDrivers.Length>0)asioChoice.SelectedIndex=0;
+                asioChoice.IsEnabled=asioDrivers.Length>0;
+                asioStatus.Text=found.Length==0?"ASIO-драйверы не найдены":"";
+                if(found.Length>0)asioStatus.Visibility=Visibility.Collapsed;
+            }catch(Exception e){if(!exiting&&settingsWindow==w)asioStatus.Text="Не удалось проверить ASIO: "+e.GetType().Name;}
+        }
         var autoHeadphones=new CheckBox{Content="Автоматически выбирать подключённые наушники",Foreground=B("Fg"),IsChecked=library.AutoHeadphones};s.Children.Add(autoHeadphones);
         var resumeDevice=new CheckBox{Content="Продолжать песню после отключения аудиоустройства",Foreground=B("Fg"),IsChecked=library.ResumeAfterDeviceLoss};s.Children.Add(resumeDevice);
         var routeHint=Label("Использует активные устройства Windows. При отключении Bluetooth выбирается доступный аудиовыход. Не возобновляет музыку после ручной паузы.",11,true);routeHint.TextWrapping=TextWrapping.Wrap;s.Children.Add(routeHint);
@@ -2228,19 +2286,22 @@ public sealed class MainWindow:Window
         s.Children.Add(Btn("Сохранить",()=>{
             var nextDevice=devices[Math.Max(0,output.SelectedIndex)].Id;
             var nextGain=new[]{"track","album","none","auto","lufs"}[Math.Max(0,gain.SelectedIndex)];
-            library.BassBoostDb=bassValues[Math.Max(0,bass.SelectedIndex)];library.ProtectAudioPeaks=protect.IsChecked==true;audio.SetSoundEnhancements(library.BassBoostDb,library.ProtectAudioPeaks);
             var nextBackend=backends[Math.Max(0,backendChoice.SelectedIndex)];
-            if(nextBackend=="asio"&&asioChoice.SelectedItem is not string){SetStatus("Сначала установите ASIO-драйвер");return;}
-            var nextDriver=asioChoice.SelectedItem as string??"";var nextLimiter=pcmLimit.IsChecked==true;
-            var restart=library.ReplayGain!=nextGain||library.AudioBackend!=nextBackend||library.AsioDriver!=nextDriver||library.PcmLimiter!=nextLimiter||audio.ProfessionalOutput&&library.OutputDevice!=nextDevice;
+            var nextDriver=asioChoice.SelectedItem as string??library.AsioDriver;var nextLimiter=pcmLimit.IsChecked==true;
+            if(nextBackend=="asio"&&(string.IsNullOrEmpty(nextDriver)||asioScanned&&!detectedAsio.Contains(nextDriver,StringComparer.Ordinal))&&!(library.AudioBackend=="asio"&&nextDriver==library.AsioDriver&&!string.IsNullOrEmpty(nextDriver))){
+                asioStatus.Visibility=Visibility.Visible;asioStatus.Text=asioScanned?"Выберите установленный ASIO-драйвер":"Дождитесь проверки ASIO-драйверов";return;
+            }
+            if(nextBackend!="asio")nextDriver=library.AsioDriver;
+            var engine=audioEngine;
+            library.BassBoostDb=bassValues[Math.Max(0,bass.SelectedIndex)];library.ProtectAudioPeaks=protect.IsChecked==true;engine?.SetSoundEnhancements(library.BassBoostDb,library.ProtectAudioPeaks);
+            var restart=(engine!=null||audioInitialization!=null)&&(library.ReplayGain!=nextGain||library.AudioBackend!=nextBackend||library.AsioDriver!=nextDriver||library.PcmLimiter!=nextLimiter||(engine?.ProfessionalOutput==true||audioInitialization!=null)&&library.OutputDevice!=nextDevice);
             library.AudioBackend=nextBackend;library.AsioDriver=nextDriver;library.PcmLimiter=nextLimiter;
             var routeChanged=library.OutputDevice!=nextDevice||library.AutoHeadphones!=(autoHeadphones.IsChecked==true)||library.ResumeAfterDeviceLoss!=(resumeDevice.IsChecked==true);
             library.OutputDevice=nextDevice;library.ReplayGain=nextGain;library.SystemTheme=theme.SelectedIndex==0;library.Light=theme.SelectedIndex==1;
-            library.StartMode=mode.SelectedIndex==1?"tray":"window";library.ResumeOnStartup=resume.IsChecked==true;library.CompactRows=compact.IsChecked==true;library.SeamlessLocal=seamlessLocal.IsChecked==true;library.SkipDigitalSilence=skipSilence.IsChecked==true;audio.SkipDigitalSilence=library.SkipDigitalSilence;library.UiScale=scales[Math.Max(0,scaleChoice.SelectedIndex)];library.ParallelDownloads=Math.Max(0,parallel.SelectedIndex)+1;library.CrossfadeMs=fades[Math.Max(0,fade.SelectedIndex)];audio.CrossfadeMilliseconds=library.CrossfadeMs;library.FadeInMs=starts[Math.Max(0,startFade.SelectedIndex)];library.FadeOutMs=starts[Math.Max(0,endFade.SelectedIndex)];audio.FadeInMilliseconds=library.FadeInMs;audio.FadeOutMilliseconds=library.FadeOutMs;library.MainSpectrum=mainVisual.IsChecked==true;library.MiniSpectrum=miniVisual.IsChecked==true;PumpDownloads();
+            library.StartMode=mode.SelectedIndex==1?"tray":"window";library.ResumeOnStartup=resume.IsChecked==true;library.CompactRows=compact.IsChecked==true;library.SeamlessLocal=seamlessLocal.IsChecked==true;library.SkipDigitalSilence=skipSilence.IsChecked==true;if(engine!=null)engine.SkipDigitalSilence=library.SkipDigitalSilence;library.UiScale=scales[Math.Max(0,scaleChoice.SelectedIndex)];library.ParallelDownloads=Math.Max(0,parallel.SelectedIndex)+1;library.CrossfadeMs=fades[Math.Max(0,fade.SelectedIndex)];library.FadeInMs=starts[Math.Max(0,startFade.SelectedIndex)];library.FadeOutMs=starts[Math.Max(0,endFade.SelectedIndex)];if(engine!=null){engine.CrossfadeMilliseconds=library.CrossfadeMs;engine.FadeInMilliseconds=library.FadeInMs;engine.FadeOutMilliseconds=library.FadeOutMs;}library.MainSpectrum=mainVisual.IsChecked==true;library.MiniSpectrum=miniVisual.IsChecked==true;PumpDownloads();
             library.AutoHeadphones=autoHeadphones.IsChecked==true;library.ResumeAfterDeviceLoss=resumeDevice.IsChecked==true;
             if(routeChanged){audioRouteRevision++;knownRenderEndpoints=null;effectiveAudioEndpoint=null;routeNeedsApply=true;
-                if(nextDevice.Length>0&&!audio.ProfessionalOutput)audio.SetDevice(nextDevice);
-                _=CheckAudioRoute();
+                if(engine!=null&&!engine.ProfessionalOutput){if(nextDevice.Length>0)engine.SetDevice(nextDevice);_=CheckAudioRoute();}
             }
             try{SetStartup(startup.IsChecked==true);}catch(Exception e){SetStatus("Не удалось изменить автозапуск: "+SafeError(e));}
             RememberScroll();Persist();w.Close();SetTheme();Build();if(restart)SetStatus("Настройки звука вступят в силу после перезапуска Sonora");
