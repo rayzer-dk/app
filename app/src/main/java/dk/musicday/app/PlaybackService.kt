@@ -127,7 +127,7 @@ class PlaybackService:MediaLibraryService(){
   val existing=(0 until player.mediaItemCount).map{player.getMediaItemAt(it).mediaId}.toHashSet()
   catalogWork=catalogWorker.submit{
    val outcome=runCatching{
-    val page=Catalog.search(applicationContext,"music",scope.query,scope.mode,scope.provider,false,cursor,scope.language)
+    val page=Catalog.search(applicationContext,"music",scope.query,scope.mode,scope.provider,false,cursor,scope.language,scope.artist)
     if(page.notice.contains("сохранённый каталог",true))throw java.io.IOException("Сохранённый каталог: следующая страница недоступна")
     if(page.provider.isNotBlank()&&page.provider!=scope.provider)throw java.io.IOException("Источник очереди изменился")
     val rows=page.rows.filter{it.id !in existing&&(scope.artist==null||ArtistQuery.matches(scope.artist,it.artist))}
