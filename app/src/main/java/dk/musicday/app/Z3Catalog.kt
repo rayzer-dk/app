@@ -25,6 +25,30 @@ internal object Z3Catalog {
  private val client=OkHttpClient.Builder().connectTimeout(6,TimeUnit.SECONDS).readTimeout(8,TimeUnit.SECONDS).callTimeout(12,TimeUnit.SECONDS).followRedirects(false).followSslRedirects(false).build()
  private fun site(raw:String):HttpUrl?=raw.toHttpUrlOrNull()?.takeIf{it.isHttps&&it.host in setOf("z3.fm","m.z3.fm","www.z3.fm")&&it.port==443&&it.username.isEmpty()&&it.password.isEmpty()}
  private fun listUrl(raw:String):HttpUrl?=site(raw)?.takeIf{it.encodedPath in setOf("/","/new","/new/","/mp3/search","/mp3/search/")&&it.queryParameterNames.all{key->key in setOf("keywords","page","sort")}&&(it.queryParameter("page")?.let{value->value.toIntOrNull()?:0}?:1) in 1..100}
+ private fun artworkUrl(raw:String):String?=site(raw)?.takeIf{it.encodedPath.substringAfterLast('.', "").lowercase(java.util.Locale.ROOT) in setOf("jpg","jpeg","png","webp")}?.toString()
+ private fun artwork(row:Element):String=row.select("img").asSequence().flatMap{img->
+  sequenceOf("data-src","data-lazy-src","data-original","src").map{img.absUrl(it)}
+ }.mapNotNull{artworkUrl(it)}.firstOrNull().orEmpty()
+ private fun songIdentity(page:String):String?=site(page)?.takeIf{it.querySize==0&&songPath.matches(it.encodedPath)}?.encodedPath?.trimEnd('/')
+ internal fun sameArtworkTrack(current:Track,old:Track):Boolean{
+  if(current.source!="Z3.FM"||old.source!=current.source||current.id!=old.id||artworkUrl(old.artwork)==null)return false
+  val a=songIdentity(current.sourcePage);val b=songIdentity(old.sourcePage)
+  if(a!=null&&b!=null)return a==b
+  return current.durationLabel.isNotBlank()&&current.durationLabel==old.durationLabel
+ }
+ private val artworkCache=object:LinkedHashMap<String,Track>(256,0.75f,true){
+  override fun removeEldestEntry(eldest:MutableMap.MutableEntry<String,Track>?)=size>2048
+ }
+ internal fun reuseArtwork(rows:List<Track>):List<Track> = synchronized(artworkCache){
+  rows.map{row->
+   if(row.source!="Z3.FM")row else {
+    val old=artworkCache[row.id]
+    val merged=if(row.artwork.isBlank()&&old!=null&&sameArtworkTrack(row,old))row.copy(artwork=old.artwork)else row
+    if(artworkUrl(merged.artwork)!=null)artworkCache[merged.id]=merged
+    merged
+   }
+  }
+ }
  private fun normalize(raw:String):String=raw.trim().replace(Regex("\\s+")," ")
  internal fun cleanTitle(raw:String,artist:String):String{
   val title=normalize(raw);val name=normalize(artist)
@@ -138,7 +162,7 @@ internal object Z3Catalog {
    val license=row.select("a[rel~=license][href]").map{it.absUrl("href")}.firstOrNull{u->u.startsWith("https://creativecommons.org/")&&Rules.archiveLicense(u)!=null}.orEmpty()
    val media=if(license.isNotBlank())row.selectFirst("audio[src], audio source[src]")?.absUrl("src").orEmpty() else ""
    val stream=site(media)?.takeIf{Rules.supportedAudio("",it.toString())}?.toString().orEmpty()
-   val art=site(row.selectFirst("img.song-img[src], .song-img img[src]")?.absUrl("src").orEmpty())?.takeIf{it.encodedPath.substringAfterLast('.', "").lowercase(java.util.Locale.ROOT) in setOf("jpg","jpeg","png","webp")}?.toString().orEmpty()
+   val art=artwork(row)
    Z3Entry(id(title,artist),title,artist,duration,page,stream,license.takeIf{stream.isNotBlank()}.orEmpty(),art)
   }.take(200)
   val mobile=doc.select("img[alt]").asSequence().take(1000).mapNotNull{img->
@@ -161,9 +185,13 @@ internal object Z3Catalog {
   val rows=candidates.groupBy{id(it.title,it.artist)}.values.map{group->
    val exact=group.filter{e->site(e.page)?.let{it.querySize==0&&it.fragment==null&&songPath.matches(it.encodedPath)}==true}
    val paths=exact.map{site(it.page)!!.encodedPath.trimEnd('/')}.distinct()
-   if(paths.size==1)exact.firstOrNull{it.stream.isNotBlank()}?:exact.first()
+   val selected=if(paths.size==1)exact.firstOrNull{it.stream.isNotBlank()}?:exact.first()
    else if(paths.size>1)group.first().copy(page=current.toString(),stream="",licenseUrl="")
    else group.first()
+   val cover=if(paths.size==1)exact.firstOrNull{it.artwork.isNotBlank()}?.artwork
+     ?:group.firstOrNull{it.artwork.isNotBlank()&&it.duration.isNotBlank()&&it.duration==selected.duration}?.artwork
+    else if(paths.isEmpty())group.firstOrNull{it.artwork.isNotBlank()&&it.duration.isNotBlank()&&it.duration==selected.duration}?.artwork else null
+   selected.copy(artwork=selected.artwork.ifBlank{cover.orEmpty()})
   }.take(200)
   if(rows.isEmpty()&&!doc.text().contains("не найдено",true)&&!doc.text().contains("нет результатов",true)&&!doc.text().contains("ничего не найдено",true))throw LayoutChanged("Каталог не распознан: сайт изменил разметку или не предоставил список песен")
   return Z3Page(rows,next(doc,current))
