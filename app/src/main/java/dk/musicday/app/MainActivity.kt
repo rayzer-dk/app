@@ -573,6 +573,7 @@ class MainActivity:AppCompatActivity(){
     d.dismiss();savedFolder()?.let{refreshFolder(it,open=false)}?:chooseFolder()
    }
   }
+  choice(c,"Эквалайзер",R.drawable.lucide_equalizer){d.dismiss();equalizerDialog{compactActions()}}
   choice(c,"Настройки",R.drawable.lucide_settings){d.dismiss();settings()}
  }
  private fun searchDialog(){val radio=tab=="radio";val(d,c)=dialog(if(radio)"Поиск радиостанций" else "Поиск");val input=field(c,if(radio)"Название станции" else "Название, исполнитель, альбом",query)
@@ -989,7 +990,7 @@ class MainActivity:AppCompatActivity(){
   addIcon(controls,R.drawable.lucide_skipnext,"Следующая"){controller?.seekToNextMediaItem()};addIcon(controls,R.drawable.lucide_repeat,"Повтор"){controller?.let{it.repeatMode=(it.repeatMode+1)%3;toast(when(it.repeatMode){Player.REPEAT_MODE_ONE->"Повтор композиции";Player.REPEAT_MODE_ALL->"Повтор очереди";else->"Повтор выключен"})}};playerDownload=addIcon(controls,R.drawable.lucide_download,"Скачать текущую композицию"){val t=playerDownloadTrack;if(t!=null&&controller?.currentMediaItem?.mediaId==t.id)requestDownload(t)};playerDownload?.isEnabled=false;for(i in 0 until controls.childCount){val child=controls.getChildAt(i);if(child!==playerPlay)child.layoutParams=LinearLayout.LayoutParams(0,dp(44),1f)};wide(c,controls,8)
   val actions=horizontal()
   weight(actions,button("В плейлист",R.drawable.lucide_list){addPlayingToPlaylist()}.apply{minimumHeight=dp(44)})
-  weight(actions,button("Эквалайзер",R.drawable.lucide_settings){d.dismiss();equalizerDialog{playerSheet()}}.apply{minimumHeight=dp(44)})
+
   wide(c,actions,0);artKey="";updatePlayer()
  }
  private fun playerActions(){
@@ -1105,22 +1106,48 @@ class MainActivity:AppCompatActivity(){
    val low=data.getInt("min");val high=data.getInt("max")
    if(freqs.isEmpty()||freqs.size!=levels.size||high<=low)return
    controls.removeAllViews()
-   val preset=button(nameFor(data.getInt("preset")),R.drawable.lucide_settings){}
-   preset.minimumHeight=dp(44)
-   preset.setOnClickListener{
-    val menu=android.widget.PopupMenu(this,preset)
-    EqualizerPresets.names.forEachIndexed{i,name->menu.menu.add(0,i,i,name)}
-    menu.setOnMenuItemClickListener{item->request("preset",{putInt("preset",item.itemId)}){draw(it)};true}
-    menu.show()
+   val enabled=data.getBoolean("enabled")
+   val selected=data.getInt("preset")
+   val power=com.google.android.material.materialswitch.MaterialSwitch(theme()).apply{
+    text="Эквалайзер";setTextColor(fg);isChecked=enabled
+    setPadding(dp(8),dp(2),dp(8),dp(2));minimumHeight=dp(44)
+    contentDescription="Включить или выключить эквалайзер"
    }
-   wide(controls,preset,4)
+   wide(controls,power,6)
+   val preset=button(nameFor(selected),R.drawable.lucide_equalizer){}.apply{
+    minimumHeight=dp(44);background=glass(14,true)
+    contentDescription="Выбрать пресет эквалайзера"
+   }
+   wide(controls,preset,6)
+   val presets=vertical().apply{visibility=View.GONE}
+   val options=(1 until EqualizerPresets.names.size).toList().chunked(2)
+   for(pair in options){
+    val line=horizontal()
+    for(index in pair){
+     val item=button(EqualizerPresets.names[index],if(index==selected)R.drawable.lucide_check else 0){
+      request("preset",{putInt("preset",index)}){draw(it)}
+     }.apply{
+      minimumHeight=dp(42);background=glass(12,true)
+      setTextColor(if(index==selected)accent else fg);isSelected=index==selected
+     }
+     line.addView(item,LinearLayout.LayoutParams(0,dp(44),1f).apply{setMargins(dp(3),dp(2),dp(3),dp(2))})
+    }
+    if(pair.size==1)line.addView(View(this),LinearLayout.LayoutParams(0,dp(44),1f).apply{setMargins(dp(3),dp(2),dp(3),dp(2))})
+    wide(presets,line,2)
+   }
+   wide(controls,presets,6)
+   preset.setOnClickListener{presets.visibility=if(presets.visibility==View.VISIBLE)View.GONE else View.VISIBLE}
+   power.setOnCheckedChangeListener{_,value->
+    power.isEnabled=false
+    request("enabled",{putBoolean("enabled",value)}){draw(it)}
+   }
    for(i in freqs.indices){
     val frequency=EqualizerPresets.frequencyLabel(freqs[i])
     val line=horizontal();weight(line,label(frequency,13,fg,true))
     val value=label(EqualizerPresets.gainLabel(levels[i]),13,muted);line.addView(value)
     wide(controls,line,0)
     val bar=SeekBar(theme()).apply{
-     max=high-low;progress=levels[i].coerceIn(low,high)-low
+     max=high-low;progress=levels[i].coerceIn(low,high)-low;isEnabled=enabled
      progressTintList=ColorStateList.valueOf(accent);thumbTintList=ColorStateList.valueOf(accent)
      contentDescription="Частота "+frequency
     }
@@ -1246,7 +1273,7 @@ class MainActivity:AppCompatActivity(){
   }
   choice(c,"Источники музыки",R.drawable.lucide_library){d.dismiss();sources()}
   choice(c,"Сайты музыкальных источников",R.drawable.lucide_external){d.dismiss();sourceWebsites()}
-  choice(c,"Эквалайзер",R.drawable.lucide_settings){d.dismiss();equalizerDialog()}
+  choice(c,"Эквалайзер",R.drawable.lucide_equalizer){d.dismiss();equalizerDialog()}
  }
  // Embedded cover data is already decoded by Media3; never download an
  // additional audio stream just to inspect tags.
