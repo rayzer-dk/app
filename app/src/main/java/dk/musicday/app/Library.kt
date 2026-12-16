@@ -28,7 +28,7 @@ data class Track(
  @Query("SELECT * FROM tracks WHERE id IN (:ids)") fun tracks(ids:List<String>):List<Track>
  @Query("SELECT * FROM tracks WHERE source=:source AND local=0 ORDER BY lastPlayed DESC, savedAt DESC LIMIT 3000")
  fun knownSourceTracks(source:String):List<Track>
- fun knownArtistRows(artist:String,provider:String):List<Track>{
+ @Transaction fun knownArtistRows(artist:String,provider:String):List<Track>{
   val source=when(provider){"easyapps"->"Easy Apps";"z3"->"Z3.FM";"zaycev"->"Зайцев.NET";"ukrtone"->"UKRtone";"audius"->"Audius";"soundcloud"->"SoundCloud";"commons"->"Wikimedia Commons";"openverse"->"Openverse";"jamendo"->"Jamendo";"archive"->"Internet Archive";"pisniua"->"PisniUA";"muzportal"->"Музпортал";else->return emptyList()}
   return knownSourceTracks(source).filter{ArtistQuery.matches(artist,it.artist)}.take(Paging.MAX_ROWS)
  }
