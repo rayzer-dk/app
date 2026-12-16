@@ -112,4 +112,23 @@ class Z3CatalogTest {
   assertEquals(base,Z3Catalog.parse(row.replace("data-play=\"123\"","data-play=\"bad\""),base).entries.single().page)
   assertEquals(base,Z3Catalog.parse("<section hidden>"+row+"</section>",base).entries.single().page)
  }
+
+ @Test fun lazySearchArtworkTakesPrecedenceOverPlaceholder(){
+  val search="https://z3.fm/mp3/search?keywords=Example"
+  val html=song.replace("src=\"/covers/test.jpg\"","src=\"/covers/placeholder.jpg\" data-src=\"/covers/real.jpg\"")
+  assertEquals("https://z3.fm/covers/real.jpg",Z3Catalog.parse(html,search).entries.single().artwork)
+ }
+ @Test fun duplicateWithoutCoverRetainsCoverFromSameRecording(){
+  val blank=song.replace("<img class=\"song-img\" src=\"/covers/test.jpg\">","")
+  assertEquals("https://z3.fm/covers/test.jpg",Z3Catalog.parse(blank+song,base).entries.single().artwork)
+ }
+ @Test fun artistSearchReusesCatalogCoverButNotAnotherRecording(){
+  val original=Track("z3:artwork-regression","Example Song","Example Artist","","Z3.FM","https://z3.fm/covers/test.jpg",sourcePage="https://z3.fm/song/123",durationLabel="3:20")
+  val filtered=original.copy(artwork="",sourcePage="https://m.z3.fm/song/123")
+  Z3Catalog.reuseArtwork(listOf(original))
+  assertEquals(original.artwork,Z3Catalog.reuseArtwork(listOf(filtered)).single().artwork)
+  assertEquals(original.artwork,filtered.withLibraryState(original).artwork)
+  assertEquals("",Z3Catalog.reuseArtwork(listOf(filtered.copy(sourcePage="https://z3.fm/song/999"))).single().artwork)
+  assertEquals("",filtered.copy(source="UKRtone").withLibraryState(original).artwork)
+ }
 }
