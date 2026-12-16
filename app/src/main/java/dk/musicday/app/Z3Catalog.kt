@@ -25,10 +25,34 @@ internal object Z3Catalog {
  private val client=OkHttpClient.Builder().connectTimeout(6,TimeUnit.SECONDS).readTimeout(8,TimeUnit.SECONDS).callTimeout(12,TimeUnit.SECONDS).followRedirects(false).followSslRedirects(false).build()
  private fun site(raw:String):HttpUrl?=raw.toHttpUrlOrNull()?.takeIf{it.isHttps&&it.host in setOf("z3.fm","m.z3.fm","www.z3.fm")&&it.port==443&&it.username.isEmpty()&&it.password.isEmpty()}
  private fun listUrl(raw:String):HttpUrl?=site(raw)?.takeIf{it.encodedPath in setOf("/","/new","/new/","/mp3/search","/mp3/search/")&&it.queryParameterNames.all{key->key in setOf("keywords","page","sort")}&&(it.queryParameter("page")?.let{value->value.toIntOrNull()?:0}?:1) in 1..100}
- private fun artworkUrl(raw:String):String?=site(raw)?.takeIf{it.encodedPath.substringAfterLast('.', "").lowercase(java.util.Locale.ROOT) in setOf("jpg","jpeg","png","webp")}?.toString()
- private fun artwork(row:Element):String=row.select("img").asSequence().flatMap{img->
-  sequenceOf("data-src","data-lazy-src","data-original","src").map{img.absUrl(it)}
- }.mapNotNull{artworkUrl(it)}.firstOrNull().orEmpty()
+ internal fun artworkUrl(raw:String):String? {
+  val url=raw.trim().let{if(it.startsWith("//"))"https:$it" else it}.toHttpUrlOrNull()?:return null
+  val u=if(!url.isHttps&&url.scheme=="http"&&url.port==80)url.newBuilder().scheme("https").port(443).build() else url
+  if(!u.isHttps||u.port!=443||u.username.isNotEmpty()||u.password.isNotEmpty()||u.fragment!=null||
+    !(u.host=="z3.fm"||u.host.endsWith(".z3.fm")))return null
+  val path=u.encodedPath.lowercase(java.util.Locale.ROOT)
+  if(Regex("(?:^|[/_.-])(?:placeholder|no[-_]?image|no[-_]?cover|default|blank|spacer|loading|logo|avatar)(?:[/_.-]|$)").containsMatchIn(path))return null
+  val image=path.substringAfterLast('.', "") in setOf("jpg","jpeg","png","webp","avif","gif")||
+   Regex("(?:^|/)(?:images?|covers?|artwork|thumbs?|thumbnails?|img|photos?)(?:/|$)").containsMatchIn(path)&&!path.endsWith("/")
+  return u.toString().takeIf{image}
+ }
+ private fun resolveArtworkUrl(element:Element,raw:String):String? {
+  if(raw.isBlank()||raw.startsWith("data:",true)||raw.startsWith("javascript:",true))return null
+  return artworkUrl(element.baseUri().toHttpUrlOrNull()?.resolve(raw.trim())?.toString().orEmpty())
+ }
+ private fun imageCandidates(img:Element):Sequence<String> = sequence {
+  for(attr in listOf("data-src","data-lazy-src","data-original","data-image","data-cover","data-url","data-lazy","data-original-src","data-srcset","srcset","src")){
+   val value=img.attr(attr)
+   if(attr.endsWith("srcset"))for(part in value.split(','))yield(part.trim().substringBefore(' '))
+   else yield(value)
+  }
+  for(match in Regex("""url\(\s*['"]?([^'")]+)['"]?\s*\)""",RegexOption.IGNORE_CASE).findAll(img.attr("style")))yield(match.groupValues[1])
+ }.mapNotNull{resolveArtworkUrl(img,it)}
+ private fun artwork(row:Element):String {
+  val nodes=row.select("img, picture source, [data-cover], [data-image], [style*=background]").toList()
+  val ordered=nodes.sortedByDescending{e->val labels=(e.className()+" "+e.parent()?.className().orEmpty()).lowercase(java.util.Locale.ROOT); if(labels.contains("song-img")||labels.contains("cover")||labels.contains("artwork")||labels.contains("tracks-img"))1 else 0}
+  return ordered.asSequence().flatMap{imageCandidates(it)}.firstOrNull().orEmpty()
+ }
  private fun songIdentity(page:String):String?=site(page)?.takeIf{it.querySize==0&&songPath.matches(it.encodedPath)}?.encodedPath?.trimEnd('/')
  internal fun sameArtworkTrack(current:Track,old:Track):Boolean{
   if(current.source!="Z3.FM"||old.source!=current.source||current.id!=old.id||artworkUrl(old.artwork)==null)return false
@@ -177,7 +201,7 @@ internal object Z3Catalog {
    }?:return@mapNotNull null
    val duration=timePattern.find(row.text())?.value.orEmpty()
    val page=row.select("a[href]").mapNotNull{trackLink(it)}.firstOrNull()?.toString()?:initial("$artist $title".take(120),"all")
-   val art=sequenceOf("data-src","data-lazy-src","src").mapNotNull{site(img.absUrl(it))}.firstOrNull{it.encodedPath.substringAfterLast('.',"").lowercase(java.util.Locale.ROOT) in setOf("jpg","jpeg","png","webp")}?.toString().orEmpty()
+   val art=imageCandidates(img).firstOrNull().orEmpty()
    Z3Entry(id(title,artist),title,artist,duration,page,artwork=art)
   }.take(200).toList()
   val candidates=(primary+mobileRows(doc)+fallbackRows(doc)+mobile).map{it.copy(title=cleanTitle(it.title,it.artist))}
@@ -232,11 +256,43 @@ internal object Z3Catalog {
   if(t.source!="Z3.FM"||t.artist.isBlank()||t.title.isBlank())return ""
   val cached=reuseArtwork(listOf(t)).single().artwork
   if(cached.isNotBlank())return cached
-  val cover=coverFor(t,load((t.artist+" "+t.title).take(120),"all",null).entries)
-  if(cover.isNotBlank())reuseArtwork(listOf(t.copy(artwork=cover)))
-  return cover
+  val identity=songIdentity(t.sourcePage)
+  // Prefer the actual public recording page, where a cover can be present
+  // even when the search list contains text only.
+  val detail=if(identity!=null)fetchDocument(site(t.sourcePage)!!).let{(html,url)->detailArtwork(t,html,url)} else ""
+  if(detail.isNotBlank()){
+   reuseArtwork(listOf(t.copy(artwork=detail)));return detail
+  }
+  val entries=load((t.artist+" "+t.title).take(120),"all",null).entries
+  val cover=coverFor(t,entries)
+  if(cover.isNotBlank()){reuseArtwork(listOf(t.copy(artwork=cover)));return cover}
+  if(identity==null){
+   val page=exactPage(t,entries)
+   if(page!=null){
+    val found=fetchDocument(site(page)!!).let{(html,url)->detailArtwork(t.copy(sourcePage=page),html,url)}
+    if(found.isNotBlank())reuseArtwork(listOf(t.copy(artwork=found)))
+    return found
+   }
+  }
+  return ""
  }
- private fun fetch(url:HttpUrl):Z3Page{
+ internal fun detailArtwork(t:Track,html:String,url:String):String{
+  val identity=songIdentity(t.sourcePage)?:return ""
+  if(songIdentity(url)!=identity)return ""
+  val doc=Jsoup.parse(html,url)
+  val artist=doc.select("h1").singleOrNull()?:return ""
+  val title=doc.select("h2").singleOrNull{h->SearchFusion.exact(t,t.copy(artist=artist.text(),title=h.text()))}?:return ""
+  for(scope in generateSequence(title.parent()){it.parent()}.take(7)){
+   if(scope.tagName() in setOf("body","html")||scope.select("h1").singleOrNull()!==artist||scope.select("h2").singleOrNull()!==title)continue
+   if(scope.select("a[href]").any{a->trackLink(a)?.encodedPath?.trimEnd('/')?.let{it!=identity}==true})continue
+   val art=artwork(scope)
+   if(art.isNotBlank())return art
+  }
+  val meta=doc.select("meta[property=og:image], meta[property=og:image:secure_url], meta[name=twitter:image]").mapNotNull{resolveArtworkUrl(it,it.attr("content"))}.distinct()
+  return meta.singleOrNull().orEmpty()
+ }
+ private fun fetch(url:HttpUrl):Z3Page=fetchDocument(url).let{(html,actual)->parse(html,actual)}
+ private fun fetchDocument(url:HttpUrl):Pair<String,String>{
   val req=Request.Builder().url(url).header("User-Agent","MusicDay/0.3.3 (Android; https://github.com/rayzer-dk/app)").header("Accept","text/html").build()
   return CatalogRedirect.execute(client,req,setOf("z3.fm","m.z3.fm","www.z3.fm")).use{r->
    if(!r.isSuccessful)throw CatalogHttp(r.code,AudiusNetwork.retryAfter(r.header("Retry-After")))
@@ -245,7 +301,7 @@ internal object Z3Catalog {
    val input=b.source()
    if(input.request(2_000_001L))throw IOException("Z3.FM: слишком большой ответ")
    val html=input.readString(b.contentType()?.charset(Charsets.UTF_8)?:Charsets.UTF_8)
-   parse(html,r.request.url.toString())
+   html to r.request.url.toString()
   }
  }
 }
