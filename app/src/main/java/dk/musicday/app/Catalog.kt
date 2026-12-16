@@ -92,14 +92,14 @@ object Catalog{
   if(source=="music"&&provider in setOf("z3","zaycev")){
    ProviderNetworkAdapter.configuredCatalog(c,provider)?.let{endpoint->
     val loaded=ProviderNetworkAdapter.loadCatalog(provider,endpoint,q,mode,lang,cursor)
-    return if(provider=="z3")loaded.copy(rows=Z3Catalog.reuseArtwork(loaded.rows)) else loaded
+    return if(provider=="z3")loaded.copy(rows=Z3ArtworkIndex.apply(c,loaded.rows)) else loaded
    }
   }
   // For a fresh automatic language browse, ask the public search APIs for
   // relevant titles instead of filtering the unrelated global trending page.
   val actualMode=if(source=="music"&&provider=="auto"&&q.isBlank()&&lang!="all"&&mode=="all")lang else mode
   val result=searchRaw(c,source,q,actualMode,provider,force,cursor)
-  return if(source=="music")MusicLanguage.apply(if(provider=="z3")result.copy(rows=Z3Catalog.reuseArtwork(result.rows)) else result,lang) else result
+  return if(source=="music")MusicLanguage.apply(if(provider=="z3")result.copy(rows=Z3ArtworkIndex.apply(c,result.rows)) else result,lang) else result
  }
  private fun searchRaw(c:Context,source:String,q:String,mode:String,provider:String,force:Boolean,cursor:String?):CatalogResult{
   if(source=="music"&&provider=="z3"&&cursor==null){
