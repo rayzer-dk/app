@@ -29,7 +29,7 @@ internal object Z3Catalog {
   override fun removeEldestEntry(eldest:MutableMap.MutableEntry<String,Long>?)=size>512
  }
  internal fun rejectArtwork(raw:String){
-  val url=artworkUrl(raw)?:return
+  val url=knownArtwork(raw)?:return
   synchronized(failedImages){failedImages[url]=System.nanoTime()+TimeUnit.MINUTES.toNanos(2)}
  }
  internal fun artworkUrl(raw:String):String? {
@@ -38,7 +38,7 @@ internal object Z3Catalog {
   if(!u.isHttps||u.port!=443||u.username.isNotEmpty()||u.password.isNotEmpty()||u.fragment!=null||
     !(u.host=="z3.fm"||u.host.endsWith(".z3.fm")))return null
   val path=u.encodedPath.lowercase(java.util.Locale.ROOT)
-  if(Regex("(?:^|[/_.-])(?:placeholder|no[-_]?image|no[-_]?cover|default|blank|spacer|loading|logo|avatar)(?:[/_.-]|$)").containsMatchIn(path))return null
+  if(Regex("(?:^|[/_.-])(?:grey|gray|placeholder|no[-_]?image|no[-_]?cover|default|blank|spacer|loading|logo|avatar)(?:[/_.-]|$)").containsMatchIn(path))return null
   val image=path.substringAfterLast('.', "") in setOf("jpg","jpeg","png","webp","avif","gif")||
    Regex("(?:^|/)(?:images?|covers?|artwork|thumbs?|thumbnails?|img|photos?)(?:/|$)").containsMatchIn(path)&&!path.endsWith("/")
   val value=u.toString()
@@ -63,23 +63,41 @@ internal object Z3Catalog {
   return ordered.asSequence().flatMap{imageCandidates(it)}.firstOrNull().orEmpty()
  }
  private fun songIdentity(page:String):String?=site(page)?.takeIf{it.querySize==0&&songPath.matches(it.encodedPath)}?.encodedPath?.trimEnd('/')
+ internal fun knownArtwork(raw:String):String?{
+  val url=artworkUrl(raw)?:raw.takeIf{Z3ReleaseArtwork.validUrl(it)||OfflineArtwork.isLocal(it)}?:return null
+  return synchronized(failedImages){
+   val until=failedImages[url]?:0L
+   if(until!=0L&&System.nanoTime()-until<0L)null else{if(until!=0L)failedImages.remove(url);url}
+  }
+ }
  internal fun sameArtworkTrack(current:Track,old:Track):Boolean{
-  if(current.source!="Z3.FM"||old.source!=current.source||current.id!=old.id||artworkUrl(old.artwork)==null)return false
+  if(current.source!="Z3.FM"||old.source!=current.source||knownArtwork(old.artwork)==null)return false
   val a=songIdentity(current.sourcePage);val b=songIdentity(old.sourcePage)
   if(a!=null&&b!=null)return a==b
-  return current.durationLabel.isNotBlank()&&current.durationLabel==old.durationLabel
+  return SearchFusion.exact(current,old)&&current.durationLabel.isNotBlank()&&current.durationLabel==old.durationLabel
  }
  private val artworkCache=object:LinkedHashMap<String,Track>(256,0.75f,true){
   override fun removeEldestEntry(eldest:MutableMap.MutableEntry<String,Track>?)=size>2048
  }
+ private fun coverKey(t:Track)=songIdentity(t.sourcePage)?.let{"page:"+it}?:("track:"+t.id+":"+t.durationLabel)
+ internal fun artworkSnapshot():List<Track> = synchronized(artworkCache){artworkCache.values.filter{knownArtwork(it.artwork)!=null}.toList()}
  internal fun reuseArtwork(rows:List<Track>):List<Track> = synchronized(artworkCache){
+  // Index all available covers before resolving missing ones, independent of row order.
+  for(row in rows){
+   if(row.source!="Z3.FM")continue
+   val art=knownArtwork(row.artwork)?:continue
+   artworkCache[coverKey(row)]=row.copy(artwork=art)
+  }
   rows.map{row->
-   if(row.source!="Z3.FM")row else {
-    val old=artworkCache[row.id]
-    val clean=row.copy(artwork=artworkUrl(row.artwork).orEmpty())
-    val merged=if(clean.artwork.isBlank()&&old!=null&&sameArtworkTrack(clean,old))clean.copy(artwork=old.artwork)else clean
-    if(artworkUrl(merged.artwork)!=null)artworkCache[merged.id]=merged
-    merged
+   if(row.source!="Z3.FM")row else{
+    val clean=row.copy(artwork=knownArtwork(row.artwork).orEmpty())
+    if(clean.artwork.isNotBlank())clean else{
+     val direct=artworkCache[coverKey(clean)]?.takeIf{sameArtworkTrack(clean,it)}
+     val matching=if(direct==null)artworkCache.values.filter{sameArtworkTrack(clean,it)} else emptyList()
+     val unambiguous=matching.takeIf{matches->matches.mapNotNull{songIdentity(it.sourcePage)}.distinct().size<=1&&matches.map{it.artwork}.distinct().size==1}?.firstOrNull()
+     val old=direct?:unambiguous
+     if(old!=null)clean.copy(artwork=old.artwork)else clean
+    }
    }
   }
  }
@@ -262,29 +280,40 @@ internal object Z3Catalog {
   if(matches.mapNotNull{songIdentity(it.page)}.distinct().size>1)return ""
   return matches.mapNotNull{artworkUrl(it.artwork)}.distinct().singleOrNull().orEmpty()
  }
+ @Volatile private var detailPauseUntil=0L
+ private fun rememberCover(t:Track,cover:String):String{
+  if(cover.isNotBlank())reuseArtwork(listOf(t.copy(artwork=cover)))
+  return cover
+ }
  fun resolveArtwork(t:Track):String{
   if(t.source!="Z3.FM"||t.artist.isBlank()||t.title.isBlank())return ""
   val cached=reuseArtwork(listOf(t)).single().artwork
   if(cached.isNotBlank())return cached
-  val identity=songIdentity(t.sourcePage)
-  // Prefer the actual public recording page, where a cover can be present
-  // even when the search list contains text only.
-  val detail=if(identity!=null)fetchDocument(site(t.sourcePage)!!).let{(html,url)->detailArtwork(t,html,url)} else ""
-  if(detail.isNotBlank()){
-   reuseArtwork(listOf(t.copy(artwork=detail)));return detail
-  }
-  val entries=load((t.artist+" "+t.title).take(120),"all",null).entries
-  val cover=coverFor(t,entries)
-  if(cover.isNotBlank()){reuseArtwork(listOf(t.copy(artwork=cover)));return cover}
-  if(identity==null){
-   val page=exactPage(t,entries)
-   if(page!=null){
-    val found=fetchDocument(site(page)!!).let{(html,url)->detailArtwork(t.copy(sourcePage=page),html,url)}
-    if(found.isNotBlank())reuseArtwork(listOf(t.copy(artwork=found)))
-    return found
+  if(System.nanoTime()>=detailPauseUntil){
+   try{
+    val identity=songIdentity(t.sourcePage)
+    if(identity!=null){
+     val cover=fetchDocument(site(t.sourcePage)!!).let{(html,url)->detailArtwork(t,html,url)}
+     if(cover.isNotBlank())return rememberCover(t,cover)
+    }else{
+     val entries=load((t.artist+" "+t.title).take(120),"all",null).entries
+     val cover=coverFor(t,entries)
+     if(cover.isNotBlank())return rememberCover(t,cover)
+     val page=exactPage(t,entries)
+     if(page!=null){
+      val detail=fetchDocument(site(page)!!).let{(html,url)->detailArtwork(t.copy(sourcePage=page),html,url)}
+      if(detail.isNotBlank())return rememberCover(t,detail)
+     }
+    }
+   }catch(e:Exception){
+    if(e is InterruptedException||Thread.currentThread().isInterrupted)throw e
+    // Do not retry Z3 on every row after a source denial or rate limit.
+    detailPauseUntil=System.nanoTime()+TimeUnit.MILLISECONDS.toNanos(
+      maxOf(if((e as? CatalogHttp)?.code in setOf(403,429))60_000L else 10_000L,(e as? CatalogHttp)?.retryAfterMs?:0L))
    }
   }
-  return ""
+  // Release metadata from an independent public archive, never another audio source.
+  return rememberCover(t,Z3ReleaseArtwork.resolve(t))
  }
  internal fun detailArtwork(t:Track,html:String,url:String):String{
   val identity=songIdentity(t.sourcePage)?:return ""
