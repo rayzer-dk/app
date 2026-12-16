@@ -103,8 +103,7 @@ object Catalog{
  }
  private fun searchRaw(c:Context,source:String,q:String,mode:String,provider:String,force:Boolean,cursor:String?):CatalogResult{
   if(source=="music"&&provider=="z3"&&cursor==null){
-   val result=if(!force)Z3RenderedCatalog.read(c,q,mode) else null
-   val loaded=result?:try{searchSingle(c,source,q,mode,provider,force,cursor)}catch(e:Exception){Z3RenderedCatalog.read(c,q,mode)?:throw e}
+   val loaded=try{searchSingle(c,source,q,mode,provider,force,cursor)}catch(e:Exception){if(e is InterruptedException||Thread.currentThread().isInterrupted)throw e;Z3RenderedCatalog.read(c,q,mode)?:throw e}
    return loaded.copy(rows=loaded.rows.map{it.copy(title=Z3Catalog.cleanTitle(it.title,it.artist))}.distinctBy{Z3Catalog.id(it.title,it.artist)})
   }
   if(source=="music"&&provider=="auto")return searchAll(c,q,mode,force,cursor)
@@ -140,10 +139,10 @@ object Catalog{
   val jamendoClient=if(provider=="jamendo"&&source=="music")c.getSharedPreferences("ui",Context.MODE_PRIVATE).getString("jamendo_client","").orEmpty().trim() else ""
   if(provider=="jamendo"&&source=="music"&&jamendoClient.isBlank())throw IOException("Jamendo требует Client ID")
   val authScope=if(provider=="jamendo")diskKey(jamendoClient) else diskKey(audiusKey)
-  val schema=when(provider){"z3"->"v13";"ukrtone"->"v11";"commons","auto"->"v12";else->"v10"}
+  val schema=when(provider){"z3"->"v14";"ukrtone"->"v11";"commons","auto"->"v12";else->"v10"}
   val key="$schema|$source|$provider|${if(provider in setOf("audius","auto","jamendo"))authScope else ""}|${q.trim().lowercase(Locale.ROOT)}|$mode|${cursor.orEmpty()}";val now=System.currentTimeMillis()
   val current=synchronized(lock){cache[key]}?:readDisk(c,key)
-  val previous=current?:if(schema!="v10")readDisk(c,key.replaceFirst("$schema|","v10|")) else if(provider=="z3")listOf("v9","v8","v7").firstNotNullOfOrNull{v->readDisk(c,key.replaceFirst("v10|",v+"|"))?.takeIf{it.provider=="z3"&&it.rows.isNotEmpty()}} else null
+  val previous=current?:if(provider=="z3")listOf("v13","v10","v9","v8","v7").firstNotNullOfOrNull{v->readDisk(c,key.replaceFirst("$schema|",v+"|"))?.takeIf{it.provider=="z3"&&it.rows.isNotEmpty()}} else if(schema!="v10")readDisk(c,key.replaceFirst("$schema|","v10|")) else null
   if(!force&&previous!=null&&(schema=="v10"||current!=null)&&now-previous.at<300000)return@synchronized CatalogResult(previous.rows,if(previous.provider in setOf("z3","zaycev"))"Нажмите на песню для проверки прямого аудио" else if(PublicMusicCatalog.supports(previous.provider))"Поиск по загруженному каталогу" else "",provider=previous.provider,next=previous.next)
   val order=if(source=="radio")listOf("radio") else when(provider){"z3","pisniua","muzportal","zaycev","ukrtone"->listOf(provider);"audius"->listOf("audius");"openverse"->listOf("openverse");"commons"->listOf("commons");"jamendo"->listOf("jamendo");"archive"->listOf("archive");else->listOf("openverse","commons","archive","audius")}
   val notes=mutableListOf<String>();var successfulEmpty=false
