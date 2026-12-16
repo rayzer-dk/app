@@ -200,13 +200,15 @@ class PlaybackService:MediaLibraryService(){
    val n=eq.numberOfBands.toInt()
    val range=eq.bandLevelRange
    require(n in 1..32&&range[0]<range[1])
-   val preset=resumePrefs.getInt("equalizer",0)
-   val enabled=eq.enabled
+   val active=resumePrefs.getInt("equalizer",0)
+   val preset=if(active!=0)active else resumePrefs.getInt("equalizer_last",1).coerceIn(1,EqualizerPresets.MANUAL)
+   val enabled=eq.enabled&&active!=0
+   val profile=EqualizerPresets.profile(preset,n,range[0].toInt(),range[1].toInt(),resumePrefs.getString("equalizer_custom",null))
    SessionResult(SessionResult.RESULT_SUCCESS,android.os.Bundle().apply{
-    putInt("preset",if(enabled)preset else 0)
+    putInt("preset",preset);putBoolean("enabled",enabled)
     putInt("min",range[0].toInt());putInt("max",range[1].toInt())
     putIntArray("freqs",IntArray(n){eq.getCenterFreq(it.toShort())})
-    putIntArray("levels",IntArray(n){if(enabled)eq.getBandLevel(it.toShort()).toInt() else 0})
+    putIntArray("levels",IntArray(n){if(enabled)eq.getBandLevel(it.toShort()).toInt() else profile[it]})
    })
   }.getOrElse{clearEqualizer();SessionResult(SessionError.ERROR_NOT_SUPPORTED)}
  }
@@ -216,24 +218,33 @@ class PlaybackService:MediaLibraryService(){
    "state"->return equalizerState(id)
    "preset"->{
     val preset=args.getInt("preset",-1)
-    if(preset !in EqualizerPresets.names.indices)return SessionResult(SessionError.ERROR_BAD_VALUE)
-    if(!applyEqualizer(id,preset))return SessionResult(SessionError.ERROR_NOT_SUPPORTED)
-    resumePrefs.edit().putInt("equalizer",preset).apply()
+    if(preset !in 1 until EqualizerPresets.names.size)return SessionResult(SessionError.ERROR_BAD_VALUE)
+    val enabled=resumePrefs.getInt("equalizer",0)!=0
+    if(enabled&&!applyEqualizer(id,preset))return SessionResult(SessionError.ERROR_NOT_SUPPORTED)
+    resumePrefs.edit().putInt("equalizer",if(enabled)preset else 0).putInt("equalizer_last",preset).apply()
+   }
+   "enabled"->{
+    val enable=args.getBoolean("enabled")
+    val active=resumePrefs.getInt("equalizer",0)
+    val last=if(active!=0)active else resumePrefs.getInt("equalizer_last",1).coerceIn(1,EqualizerPresets.MANUAL)
+    if(!applyEqualizer(id,if(enable)last else 0))return SessionResult(SessionError.ERROR_NOT_SUPPORTED)
+    resumePrefs.edit().putInt("equalizer",if(enable)last else 0).putInt("equalizer_last",last).apply()
    }
    "band"->{
     val eq=equalizerFor(id)?:return SessionResult(SessionError.ERROR_NOT_SUPPORTED)
     val band=args.getInt("band",-1);val value=args.getInt("level",Int.MIN_VALUE)
     val n=eq.numberOfBands.toInt();val range=eq.bandLevelRange
     if(n !in 1..32||!EqualizerPresets.validBand(band,n,value,range[0].toInt(),range[1].toInt()))return SessionResult(SessionError.ERROR_BAD_VALUE)
+    if(resumePrefs.getInt("equalizer",0)==0)return SessionResult(SessionError.ERROR_BAD_VALUE)
     val saved=runCatching{
-     val levels=IntArray(n){if(eq.enabled)eq.getBandLevel(it.toShort()).toInt() else 0}
+     val levels=IntArray(n){eq.getBandLevel(it.toShort()).toInt()}
      levels[band]=value
      for(i in levels.indices)eq.setBandLevel(i.toShort(),levels[i].coerceIn(range[0].toInt(),range[1].toInt()).toShort())
      eq.enabled=true
      check(eq.enabled)
      levels.joinToString(",")
     }.getOrElse{clearEqualizer();return SessionResult(SessionError.ERROR_NOT_SUPPORTED)}
-    resumePrefs.edit().putInt("equalizer",EqualizerPresets.MANUAL).putString("equalizer_custom",saved).apply()
+    resumePrefs.edit().putInt("equalizer",EqualizerPresets.MANUAL).putInt("equalizer_last",EqualizerPresets.MANUAL).putString("equalizer_custom",saved).apply()
    }
    else->return SessionResult(SessionError.ERROR_BAD_VALUE)
   }
