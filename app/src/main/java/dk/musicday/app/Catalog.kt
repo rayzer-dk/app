@@ -98,7 +98,7 @@ object Catalog{
   // relevant titles instead of filtering the unrelated global trending page.
   val actualMode=if(source=="music"&&provider=="auto"&&q.isBlank()&&lang!="all"&&mode=="all")lang else mode
   val result=searchRaw(c,source,q,actualMode,provider,force,cursor)
-  return if(source=="music")MusicLanguage.apply(result,lang) else result
+  return if(source=="music")MusicLanguage.apply(if(provider=="z3")result.copy(rows=Z3Catalog.reuseArtwork(result.rows)) else result,lang) else result
  }
  private fun searchRaw(c:Context,source:String,q:String,mode:String,provider:String,force:Boolean,cursor:String?):CatalogResult{
   if(source=="music"&&provider=="z3"&&cursor==null){
