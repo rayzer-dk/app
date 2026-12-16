@@ -91,7 +91,8 @@ object Catalog{
   val lang=MusicLanguage.normalize(language)
   if(source=="music"&&provider in setOf("z3","zaycev")){
    ProviderNetworkAdapter.configuredCatalog(c,provider)?.let{endpoint->
-    return ProviderNetworkAdapter.loadCatalog(provider,endpoint,q,mode,lang,cursor)
+    val loaded=ProviderNetworkAdapter.loadCatalog(provider,endpoint,q,mode,lang,cursor)
+    return if(provider=="z3")loaded.copy(rows=Z3Catalog.reuseArtwork(loaded.rows)) else loaded
    }
   }
   // For a fresh automatic language browse, ask the public search APIs for
@@ -139,7 +140,7 @@ object Catalog{
   val jamendoClient=if(provider=="jamendo"&&source=="music")c.getSharedPreferences("ui",Context.MODE_PRIVATE).getString("jamendo_client","").orEmpty().trim() else ""
   if(provider=="jamendo"&&source=="music"&&jamendoClient.isBlank())throw IOException("Jamendo требует Client ID")
   val authScope=if(provider=="jamendo")diskKey(jamendoClient) else diskKey(audiusKey)
-  val schema=when(provider){"ukrtone"->"v11";"commons","auto"->"v12";else->"v10"}
+  val schema=when(provider){"z3"->"v13";"ukrtone"->"v11";"commons","auto"->"v12";else->"v10"}
   val key="$schema|$source|$provider|${if(provider in setOf("audius","auto","jamendo"))authScope else ""}|${q.trim().lowercase(Locale.ROOT)}|$mode|${cursor.orEmpty()}";val now=System.currentTimeMillis()
   val current=synchronized(lock){cache[key]}?:readDisk(c,key)
   val previous=current?:if(schema!="v10")readDisk(c,key.replaceFirst("$schema|","v10|")) else if(provider=="z3")listOf("v9","v8","v7").firstNotNullOfOrNull{v->readDisk(c,key.replaceFirst("v10|",v+"|"))?.takeIf{it.provider=="z3"&&it.rows.isNotEmpty()}} else null
