@@ -66,6 +66,33 @@ class MainActivity:AppCompatActivity(){
  private var query=""
  private var artistFilter:String?=null
  private var artistSeedRows=emptyList<Track>()
+ private data class MusicSnapshot(val provider:String,val category:String,val query:String,val artist:String?,val language:String,
+  val rows:List<Track>,val next:String?,val actualProvider:String,val visited:Set<String>,val emptyPages:Int,
+  val anchor:CatalogScrollAnchor,val notice:String)
+ private var musicSnapshot:MusicSnapshot?=null
+ private var restoreMusic:MusicSnapshot?=null
+ private fun rememberMusic(){
+  if(tab!="music"||!::recycler.isInitialized||displayed.isEmpty())return
+  val lm=recycler.layoutManager as? LinearLayoutManager?:return
+  val first=lm.findFirstVisibleItemPosition().coerceAtLeast(0)
+  val last=lm.findLastVisibleItemPosition().coerceAtLeast(first)
+  val offset=lm.findViewByPosition(first)?.top?.minus(recycler.paddingTop)?:0
+  val anchor=CatalogScrollAnchor(displayed.getOrNull(first)?.id,first,last,offset)
+  musicSnapshot=MusicSnapshot(provider,category,query,artistFilter,musicLanguage,displayed.toList(),nextCursor,pageProvider,visitedPages.toSet(),emptyPages,anchor,catalogNotice)
+ }
+ private fun switchTab(key:String){
+  if(tab==key)return
+  rememberMusic()
+  tab=key
+  resetSearch();category="all"
+  if(key=="music")musicSnapshot?.let{saved->
+   provider=saved.provider;category=saved.category;query=saved.query;artistFilter=saved.artist
+   artistSeedRows=if(saved.artist!=null)saved.rows else emptyList()
+   prefs.edit().putString("content_language",saved.language).apply()
+   restoreMusic=saved
+  }
+  render()
+ }
  @Volatile private var generation=0
  private var catalogWork:java.util.concurrent.Future<*>?=null
  private var visible=false
@@ -170,7 +197,7 @@ class MainActivity:AppCompatActivity(){
   if(uris.isEmpty())return@registerForActivityResult
   uris.forEach{runCatching{contentResolver.takePersistableUriPermission(it,Intent.FLAG_GRANT_READ_URI_PERMISSION)}}
   showStatus("Добавление файлов…")
-  io.execute{val count=uris.count{uri->runCatching{val t=localTrack(uri);dao.remember(t);true}.getOrDefault(false)};ui.post{if(!isDestroyed){tab="library";collection="local";query="";render();toast("Добавлено: $count из ${uris.size}. Нераспознаваемые файлы пропущены.")}}}
+  io.execute{val count=uris.count{uri->runCatching{val t=localTrack(uri);dao.remember(t);true}.getOrDefault(false)};ui.post{if(!isDestroyed){rememberMusic();tab="library";collection="local";resetSearch();render();toast("Добавлено: $count из ${uris.size}. Нераспознаваемые файлы пропущены.")}}}
  }
  private val downloadEvents=object:BroadcastReceiver(){override fun onReceive(c:Context,i:Intent){if(i.action==android.app.DownloadManager.ACTION_DOWNLOAD_COMPLETE)syncDownloads()}}
  private fun syncDownloads(){
@@ -266,8 +293,8 @@ class MainActivity:AppCompatActivity(){
   palette();screen=vertical().apply{background=GradientDrawable(GradientDrawable.Orientation.TL_BR,intArrayOf(c(if(dark)"#173440" else "#DCECEB"),bg,c(if(dark)"#101821" else "#F5F7F9")))}
   val header=horizontal().apply{background=glass(19);setPadding(dp(3),dp(2),dp(3),dp(2));contentDescription="Разделы Sonora"}
   fun headerAction(v:MaterialButton){header.addView(v,LinearLayout.LayoutParams(0,dp(44),1f))}
-  for((key,name,id) in listOf(Triple("music","Музыка",R.drawable.lucide_music),Triple("radio","Радио",R.drawable.lucide_radio),Triple("library","Медиатека",R.drawable.lucide_library))){
-   val v=iconButton(id,name){if(tab!=key){tab=key;resetSearch();category="all";render()}}
+  for((key,name,id) in listOf(Triple("music","Музыка",R.drawable.lucide_music),Triple("radio","Радио",R.drawable.lucide_radio),Triple("library","Медиатека",R.drawable.lucide_music_folder))){
+   val v=iconButton(id,name){switchTab(key)}
    v.isSelected=tab==key;v.cornerRadius=dp(15)
    if(tab==key){v.backgroundTintList=ColorStateList.valueOf(accent);icon(v,id,if(dark)bg else Color.WHITE,19)}else icon(v,id,muted,19)
    headerAction(v)
@@ -396,13 +423,34 @@ class MainActivity:AppCompatActivity(){
  private fun resetSearch(){query="";artistFilter=null;artistSeedRows=emptyList()}
  private fun load(force:Boolean=false){
   val token=++generation;ui.removeCallbacks(coverTick);catalogWork?.cancel(true);val t=tab;val q=query;val cat=catalogMode();val col=collection;val selectedProvider=provider;val language=musicLanguage;val artist=artistFilter
-  val seed=if(t=="music"&&selectedProvider=="easyapps"&&artist!=null)EasyAppsCatalog.artistRows(artistSeedRows,artist,language) else emptyList()
+  val seed=if(t=="music"&&artist!=null)artistSeedRows.filter{ArtistQuery.provider(it.source)==selectedProvider&&ArtistQuery.matches(artist,it.artist)} else emptyList()
   pageBusy=true;nextCursor=null;pageProvider=if(seed.isNotEmpty())"easyapps" else "";pageFailed=false;emptyPages=0;visitedPages.clear();displayed=seed;adapter?.submitList(seed)
   titleView.text=when(t){"music"->q;"radio"->q;else->when(col){"local"->"Моя музыка";"favorites"->"Избранное";"history"->"История";"folder"->prefs.getString("library_folder_name","Папка")?:"Папка";"downloads"->"Загрузки";else->col.removePrefix("list:")}}
   radioSearchButton?.text=q.ifBlank{"Найти станцию"}
   val filtered=q.isNotBlank()||artist!=null
   resetSearchButton.visibility=if(filtered)View.VISIBLE else View.GONE
   tools.visibility=if(filtered||t=="library"&&(col=="folder"||col=="history"||col=="downloads"||col.startsWith("list:")))View.VISIBLE else View.GONE
+  val snapshot=restoreMusic.also{restoreMusic=null}?.takeIf{!force&&t=="music"&&it.provider==selectedProvider&&it.category==cat&&it.query==q&&it.artist==artist&&it.language==language}
+  if(snapshot!=null){
+   displayed=snapshot.rows;nextCursor=snapshot.next;pageProvider=snapshot.actualProvider
+   visitedPages.addAll(snapshot.visited);emptyPages=snapshot.emptyPages;catalogNotice=snapshot.notice;pageBusy=false
+   showStatus("")
+   val list=recycler
+   adapter?.submitList(displayed){
+    if(token==generation&&list===recycler){
+     val target=snapshot.anchor.restore(displayed.map{it.id},controller?.currentMediaItem?.mediaId)
+     (list.layoutManager as? LinearLayoutManager)?.scrollToPositionWithOffset(target.index,target.offset)
+     list.post{if(token==generation&&list===recycler)scheduleVisibleCovers()}
+    }
+   }
+   // Refresh library flags without rebuilding the catalog or changing its position.
+   val restoredRows=displayed
+   io.execute{
+    val refreshed=runCatching{catalogRows(restoredRows,artist)}.getOrNull()
+    ui.post{if(!isDestroyed&&generation==token&&displayed===restoredRows&&refreshed!=null){displayed=refreshed;adapter?.submitList(displayed)}}
+   }
+   return
+  }
   showStatus("Загрузка…")
   val pool=if(t=="library")io else network
   catalogWork=pool.submit{
@@ -410,7 +458,12 @@ class MainActivity:AppCompatActivity(){
    var notice="";var next:String?=null;var actualProvider=""
    val res=runCatching{
     if(t=="library"){val list=when(col){"local"->dao.local();"folder"->{val tree=savedFolder();if(tree!=null&&LocalFolderCatalog.canRead(applicationContext,tree))dao.folder(tree.toString())else emptyList()};"favorites"->dao.favorites();"history"->dao.history();"downloads"->dao.local().filter{it.id.startsWith("download:")};else->dao.items(col.removePrefix("list:"))};OfflineArtwork.restoreEmbedded(applicationContext,list.filter{q.isBlank()||it.title.contains(q,true)||it.artist.contains(q,true)},dao)}
-    else {val result=Catalog.search(applicationContext,t,q,cat,selectedProvider,force,language=language,artist=artist);notice=result.notice;next=result.next;actualProvider=result.provider;catalogRows(Paging.append(result.rows,seed){it.id},artist)}
+    else {
+     val known=if(t=="music"&&artist!=null)dao.knownArtistRows(artist,selectedProvider) else emptyList()
+     val result=Catalog.search(applicationContext,t,q,cat,selectedProvider,force,language=language,artist=artist)
+     notice=result.notice;next=result.next;actualProvider=result.provider
+     catalogRows(Paging.append(Paging.append(result.rows,seed){it.id},known){it.id},artist)
+    }
    }
    ui.post{
     if(isDestroyed||token!=generation)return@post
@@ -564,7 +617,7 @@ class MainActivity:AppCompatActivity(){
      val previous=displayed;displayed=Paging.append(previous,page.rows){it.id}
      val added=displayed.size-previous.size
      emptyPages=if(added==0)emptyPages+1 else 0
-     nextCursor=AutoPage.next(page.next,visitedPages,emptyPages)
+     nextCursor=AutoPage.next(page.next,visitedPages,emptyPages,if(artist!=null)8 else 3)
      catalogNotice=page.notice
      showStatus(if(page.notice.contains("сохранённый каталог"))page.notice else if(displayed.isEmpty()&&nextCursor==null)emptyMessage(t,collection,q) else "",if(page.notice.contains("сохранённый каталог"))({load(true)})else null)
      showRows(token,skipEmpty=added==0&&nextCursor!=null)
@@ -693,7 +746,7 @@ class MainActivity:AppCompatActivity(){
   if(active){item.backgroundTintList=ColorStateList.valueOf(if(dark)0x3361D39C else 0x19087F4F);item.isSelected=true}
   weight(row,item)
  }
- private fun openCollection(key:String){tab="library";collection=key;query="";artistFilter=null;category="all";render()}
+ private fun openCollection(key:String){rememberMusic();tab="library";collection=key;resetSearch();category="all";render()}
  private fun showFavorites(){openCollection("favorites")}
  private fun savedFolder():Uri?=prefs.getString("library_folder_uri",null)?.let(Uri::parse)
  private fun chooseFolder(){
@@ -1103,8 +1156,8 @@ class MainActivity:AppCompatActivity(){
   if(name.isBlank()){toast("Исполнитель не указан");return}
   sheet?.dismiss()
   provider=ArtistQuery.provider(track.source)?:provider
-  artistSeedRows=if(provider=="easyapps")EasyAppsCatalog.artistRows(listOf(track)+displayed,name,"all") else emptyList()
-  if(provider=="easyapps")prefs.edit().putString("content_language","all").apply()
+  artistSeedRows=(listOf(track)+displayed).filter{ArtistQuery.provider(it.source)==provider&&ArtistQuery.matches(name,it.artist)}.distinctBy{it.id}
+  prefs.edit().putString("content_language","all").apply()
   tab="music";category="all";query=name;artistFilter=name
   render()
  }
