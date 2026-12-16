@@ -467,12 +467,12 @@ class MainActivity:AppCompatActivity(){
  // dozens of detail-page requests. Recompute the viewport after every result.
  private fun scheduleVisibleCovers(delay:Long=180L){
   ui.removeCallbacks(coverTick)
-  if(!visible||isDestroyed||coverBusy||tab!="music"||pageProvider!="ukrtone")return
+  if(!visible||isDestroyed||coverBusy||tab!="music"||pageProvider !in setOf("ukrtone","z3"))return
   if(android.os.SystemClock.elapsedRealtime()<coverPauseUntil)return
   ui.postDelayed(coverTick,delay)
  }
  private fun loadVisibleCover(){
-  if(!visible||isDestroyed||coverBusy||tab!="music"||pageProvider!="ukrtone")return
+  if(!visible||isDestroyed||coverBusy||tab!="music"||pageProvider !in setOf("ukrtone","z3"))return
   val lm=recycler.layoutManager as? LinearLayoutManager?:return
   val first=lm.findFirstVisibleItemPosition()
   val last=lm.findLastVisibleItemPosition()
@@ -480,7 +480,7 @@ class MainActivity:AppCompatActivity(){
   val now=android.os.SystemClock.elapsedRealtime()
   if(now<coverPauseUntil)return
   val t=displayed.asSequence().drop(first).take((last-first+1+3).coerceAtMost(20)).firstOrNull{
-   it.source=="UKRtone"&&!it.local&&it.artwork.isBlank()&&UkrToneCatalog.trackPage(it.sourcePage)!=null&&
+   !it.local&&it.artwork.isBlank()&&((pageProvider=="ukrtone"&&it.source=="UKRtone"&&UkrToneCatalog.trackPage(it.sourcePage)!=null)||(pageProvider=="z3"&&it.source=="Z3.FM"&&it.artist.isNotBlank()&&it.title.isNotBlank()))&&
     now-(coverAttempts[it.id]?:-600_000L)>=300_000L
   }?:return
   coverBusy=true
@@ -488,8 +488,8 @@ class MainActivity:AppCompatActivity(){
   val token=generation
   coverWorker.execute{
    val result=runCatching{
-    val existing=dao.track(t.id)?.takeIf{it.source==t.source&&it.sourcePage==t.sourcePage}?.artwork.orEmpty()
-    if(existing.isNotBlank())existing else UkrToneCatalog.resolveArtwork(t).also{art->
+    val existing=dao.track(t.id)?.takeIf{Z3Catalog.sameArtworkTrack(t,it)||(it.source==t.source&&it.sourcePage==t.sourcePage)}?.artwork.orEmpty()
+    if(existing.isNotBlank())existing else (if(t.source=="Z3.FM")Z3Catalog.resolveArtwork(t) else UkrToneCatalog.resolveArtwork(t)).also{art->
      if(art.isNotBlank())dao.rememberArtwork(t,art)
     }
    }
@@ -511,7 +511,7 @@ class MainActivity:AppCompatActivity(){
       adapter?.submitList(displayed)
      }
     }
-    scheduleVisibleCovers(300L)
+    scheduleVisibleCovers(if(t.source=="Z3.FM")900L else 300L)
    }
   }
  }
