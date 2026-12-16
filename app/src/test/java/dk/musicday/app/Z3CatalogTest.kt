@@ -144,4 +144,31 @@ class Z3CatalogTest {
   val html=song.replace("src=\"/covers/test.jpg\"","data-original=\"/covers/new.jpg\"")
   assertEquals("https://z3.fm/covers/new.jpg",Z3Catalog.parse(html,"https://z3.fm/new").entries.single().artwork)
  }
+
+ @Test fun lazyCoverStylesAndSrcsetAreRecognized(){
+  val img="<img class=\"song-img\" src=\"/images/default.png\" data-srcset=\"//img.z3.fm/covers/one.webp 1x, //img.z3.fm/covers/two.webp 2x\">"
+  val html=song.replace("<img class=\"song-img\" src=\"/covers/test.jpg\">",img)
+  assertEquals("https://img.z3.fm/covers/one.webp",Z3Catalog.parse(html,base).entries.single().artwork)
+  val styled=song.replace("<img class=\"song-img\" src=\"/covers/test.jpg\">","<div class=\"song-img\" style=\"background-image:url('/covers/real.jpg')\"></div>")
+  assertEquals("https://z3.fm/covers/real.jpg",Z3Catalog.parse(styled,base).entries.single().artwork)
+ }
+ @Test fun detailPageArtworkDoesNotUseOtherSongCover(){
+  val t=Track("z3:detail-test","Example Song","Example Artist","","Z3.FM",sourcePage="https://z3.fm/song/123",durationLabel="3:20")
+  val html="""<main><article><h1>Example Artist</h1><h2>Example Song</h2><img class="song-img" data-src="/covers/detail.jpg"></article><section><a href="/song/999"><img src="/covers/wrong.jpg"></a></section></main>"""
+  assertEquals("https://z3.fm/covers/detail.jpg",Z3Catalog.detailArtwork(t,html,t.sourcePage))
+  assertEquals("",Z3Catalog.detailArtwork(t,html.replace("Example Song","Another song"),t.sourcePage))
+  assertEquals("",Z3Catalog.detailArtwork(t,html,"https://z3.fm/song/999"))
+  val noCover=html.replace("<img class=\"song-img\" data-src=\"/covers/detail.jpg\">","")
+  assertEquals("",Z3Catalog.detailArtwork(t,noCover,t.sourcePage))
+ }
+ @Test fun placeholderAndFailedCoverDoNotBlockRecovery(){
+  assertNull(Z3Catalog.artworkUrl("https://z3.fm/images/default.png"))
+  assertNull(Z3Catalog.artworkUrl("https://evil.example/covers/a.jpg"))
+  val bad="https://z3.fm/covers/retry-test.jpg"
+  assertEquals(bad,Z3Catalog.artworkUrl(bad))
+  Z3Catalog.rejectArtwork(bad)
+  assertNull(Z3Catalog.artworkUrl(bad))
+  val t=Track("z3:failed-test","Song","Artist","","Z3.FM",bad,sourcePage="https://z3.fm/song/1")
+  assertEquals("",Z3Catalog.reuseArtwork(listOf(t)).single().artwork)
+ }
 }
