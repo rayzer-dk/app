@@ -26,6 +26,24 @@ class LiveCatalogAcceptanceTest {
   val search=Z3Catalog.load(term,"all",null)
   assertTrue("Z3 search failed for an artist from its own catalog",search.entries.any{it.artist.contains(term,true)})
  }
+
+ @Test fun z3ArtworkCoverageAcrossRealCatalogs(){
+  fun tracks(page:Z3Page)=page.entries.map{e->Track(e.id,e.title,e.artist,"","Z3.FM",e.artwork,sourcePage=e.page,durationLabel=e.duration)}
+  val main=tracks(Z3Catalog.load("","all",null))
+  val fresh=tracks(Z3Catalog.load("","new",null))
+  val filter=tracks(Z3Catalog.load("Kolibri & Zlata Ko","all",null))
+  Z3Catalog.reuseArtwork(main)
+  val newRows=Z3Catalog.reuseArtwork(fresh)
+  val filteredRows=Z3Catalog.reuseArtwork(filter)
+  for((label,rows) in listOf("popular" to main,"new" to newRows,"artist" to filteredRows)){
+   val ready=rows.count{Z3Catalog.knownArtwork(it.artwork)!=null}
+   val resolved=rows.filter{Z3Catalog.knownArtwork(it.artwork)==null}.take(2).count{row->runCatching{Z3Catalog.resolveArtwork(row).isNotBlank()}.getOrDefault(false)}
+   println("Z3 artwork "+label+": rows="+rows.size+", indexed="+ready+", sampleRecovered="+resolved)
+  }
+  assertTrue("Real Z3 popular page must contain genuine artwork URLs",main.any{Z3Catalog.artworkUrl(it.artwork)!=null})
+  assertTrue("Real Z3 new releases must be present",fresh.isNotEmpty())
+  assertTrue("Real artist search must return tracks",filter.isNotEmpty())
+ }
  @Test fun zaycevPopularAndNextPage(){
   val first=PublicMusicCatalog.load("zaycev","","all",null)
   assertTrue("Zaycev popular first page empty",first.tracks.size>=5)
