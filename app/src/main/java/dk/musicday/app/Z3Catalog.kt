@@ -25,6 +25,13 @@ internal object Z3Catalog {
  private val client=OkHttpClient.Builder().connectTimeout(6,TimeUnit.SECONDS).readTimeout(8,TimeUnit.SECONDS).callTimeout(12,TimeUnit.SECONDS).followRedirects(false).followSslRedirects(false).build()
  private fun site(raw:String):HttpUrl?=raw.toHttpUrlOrNull()?.takeIf{it.isHttps&&it.host in setOf("z3.fm","m.z3.fm","www.z3.fm")&&it.port==443&&it.username.isEmpty()&&it.password.isEmpty()}
  private fun listUrl(raw:String):HttpUrl?=site(raw)?.takeIf{it.encodedPath in setOf("/","/new","/new/","/mp3/search","/mp3/search/")&&it.queryParameterNames.all{key->key in setOf("keywords","page","sort")}&&(it.queryParameter("page")?.let{value->value.toIntOrNull()?:0}?:1) in 1..100}
+ private val failedImages=object:LinkedHashMap<String,Long>(64,0.75f,true){
+  override fun removeEldestEntry(eldest:MutableMap.MutableEntry<String,Long>?)=size>512
+ }
+ internal fun rejectArtwork(raw:String){
+  val url=artworkUrl(raw)?:return
+  synchronized(failedImages){failedImages[url]=System.nanoTime()+TimeUnit.MINUTES.toNanos(2)}
+ }
  internal fun artworkUrl(raw:String):String? {
   val url=raw.trim().let{if(it.startsWith("//"))"https:$it" else it}.toHttpUrlOrNull()?:return null
   val u=if(!url.isHttps&&url.scheme=="http"&&url.port==80)url.newBuilder().scheme("https").port(443).build() else url
@@ -34,7 +41,9 @@ internal object Z3Catalog {
   if(Regex("(?:^|[/_.-])(?:placeholder|no[-_]?image|no[-_]?cover|default|blank|spacer|loading|logo|avatar)(?:[/_.-]|$)").containsMatchIn(path))return null
   val image=path.substringAfterLast('.', "") in setOf("jpg","jpeg","png","webp","avif","gif")||
    Regex("(?:^|/)(?:images?|covers?|artwork|thumbs?|thumbnails?|img|photos?)(?:/|$)").containsMatchIn(path)&&!path.endsWith("/")
-  return u.toString().takeIf{image}
+  val value=u.toString()
+  val blocked=synchronized(failedImages){val until=failedImages[value]?:0L;if(until!=0L&&System.nanoTime()-until>=0L){failedImages.remove(value);false}else until!=0L}
+  return value.takeIf{image&&!blocked}
  }
  private fun resolveArtworkUrl(element:Element,raw:String):String? {
   if(raw.isBlank()||raw.startsWith("data:",true)||raw.startsWith("javascript:",true))return null
@@ -67,7 +76,8 @@ internal object Z3Catalog {
   rows.map{row->
    if(row.source!="Z3.FM")row else {
     val old=artworkCache[row.id]
-    val merged=if(row.artwork.isBlank()&&old!=null&&sameArtworkTrack(row,old))row.copy(artwork=old.artwork)else row
+    val clean=row.copy(artwork=artworkUrl(row.artwork).orEmpty())
+    val merged=if(clean.artwork.isBlank()&&old!=null&&sameArtworkTrack(clean,old))clean.copy(artwork=old.artwork)else clean
     if(artworkUrl(merged.artwork)!=null)artworkCache[merged.id]=merged
     merged
    }
