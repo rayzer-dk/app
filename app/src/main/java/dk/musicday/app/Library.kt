@@ -104,7 +104,7 @@ internal fun LibraryDao.lookupTracks(ids:List<String>):Map<String,Track> =
  ids.distinct().chunked(400).flatMap{tracks(it)}.associateBy{it.id}
 
 internal fun Track.withLibraryState(old:Track?):Track =
- if(old==null)this else copy(favorite=old.favorite,local=old.local,lastPlayed=old.lastPlayed,savedAt=old.savedAt,artwork=artwork.ifBlank{if(source in setOf("UKRtone","Wikimedia Commons")&&source==old.source&&sourcePage.isNotBlank()&&sourcePage==old.sourcePage)old.artwork else ""})
+ if(old==null)this else copy(favorite=old.favorite,local=old.local,lastPlayed=old.lastPlayed,savedAt=old.savedAt,artwork=artwork.ifBlank{if(Z3Catalog.sameArtworkTrack(this,old)||(source in setOf("UKRtone","Wikimedia Commons")&&source==old.source&&sourcePage.isNotBlank()&&sourcePage==old.sourcePage))old.artwork else ""})
 
 @Database(entities=[Track::class,Playlist::class,Entry::class],version=5,exportSchema=false)
 abstract class Library:RoomDatabase(){
