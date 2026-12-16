@@ -148,7 +148,8 @@ internal object EasyAppsCatalog {
     if(allowed&&previous!=null&&previous.second.isNotEmpty())return Fetch(previous.second,true)
     throw error
    }
-   val wait=synchronized(stateLock){cooldown[language]}
+   val scope=if(language=="ru"&&query.isNotBlank())"$language:search" else language
+   val wait=synchronized(stateLock){listOfNotNull(cooldown[language],cooldown[scope]).filter{now<it.until}.maxByOrNull{it.until}}
    if(wait!=null&&now<wait.until&&(!force||!wait.staleAllowed))return stale(wait.error,wait.staleAllowed)
    val request=Request.Builder().url(url).header("Accept","application/json")
     .header("User-Agent","MusicDay/0.3.8 (Android)").build()
@@ -166,16 +167,56 @@ internal object EasyAppsCatalog {
      Thread.sleep(1000L);once()
     }
     Catalog.saveEasyCached(context,key,rows)
-    synchronized(stateLock){cooldown.remove(language)}
+    synchronized(stateLock){cooldown.remove(scope)}
     return Fetch(rows)
    }catch(e:IOException){
     if(Thread.currentThread().isInterrupted)throw e
     val temporary=DownloadRetry.temporary(e)
     val delay=maxOf(if(e is CatalogHttp&&e.code==429)15*60_000L else if(temporary)15_000L else 60_000L,(e as? CatalogHttp)?.retryAfterMs?:0L)
-    synchronized(stateLock){cooldown[language]=Cooldown(System.currentTimeMillis()+delay,e,temporary)}
+    synchronized(stateLock){val key=if(e is CatalogHttp&&e.code in setOf(403,429))language else scope;cooldown[key]=Cooldown(System.currentTimeMillis()+delay,e,temporary)}
     return stale(e,temporary)
    }
   }finally{lock.unlock()}
+ }
+ internal fun artistMatch(t:Track,artist:String,language:String):Boolean{
+  val lang=MusicLanguage.normalize(language)
+  return t.source==SOURCE&&t.id.startsWith("easyapps:")&&(lang=="all"||t.id.startsWith("easyapps:$lang:"))&&ArtistQuery.matches(artist,t.artist)
+ }
+ internal fun artistRows(rows:List<Track>,artist:String,language:String)=rows.filter{artistMatch(it,artist,language)}.distinctBy{it.id}
+ fun loadArtist(context:Context,artist:String,mode:String,cursor:String?,language:String,force:Boolean):CatalogResult{
+  val page=Paging.page(cursor)
+  val langs=when(MusicLanguage.normalize(language)){"uk"->listOf("uk");"ru"->listOf("ru");else->listOf("ru","uk")}
+  val rows=mutableListOf<Track>()
+  val notes=mutableListOf<String>()
+  if(page==1)rows.addAll(Catalog.easyArtistCached(context,artist,language))
+  var more=false
+  var successes=0
+  fun collect(lang:String,section:String,number:Int,query:String):Boolean{
+   try{
+    val fetched=fetch(context,lang,section,number,query,force)
+    successes++
+    rows.addAll(artistRows(fetched.rows,artist,language))
+    if(fetched.stale)notes.add(lang.uppercase(java.util.Locale.ROOT)+": сохранённый каталог — временно нет связи")
+    return fetched.rows.isNotEmpty()&&!fetched.stale
+   }catch(e:Exception){
+    if(e is InterruptedException||Thread.currentThread().isInterrupted)throw e
+    notes.add(lang.uppercase(java.util.Locale.ROOT)+": "+Catalog.describe(e))
+    return false
+   }
+  }
+  for(lang in langs){
+   // The verified RU search route searches tracks; exact artist matching is local.
+   // UK has no verified server-side search route. Browse actual public pages.
+   if(lang=="ru"&&collect(lang,mode,page,artist))more=true
+   // Look at both lists, even if the server search returns no matching artist.
+   // The shared cache makes repeated visits cheap.
+   for(section in listOf("popular","new")){
+    if(collect(lang,section,page,""))more=true
+   }
+  }
+  if(successes==0&&rows.isEmpty())throw IOException("Easy Apps: "+notes.distinct().joinToString(" · "))
+  if("uk" in langs)notes.add("UK: поиск по страницам каталога")
+  return CatalogResult(artistRows(rows,artist,language),notes.distinct().joinToString(" · "),"easyapps",if(more&&page<100)(page+1).toString()else null)
  }
  fun load(context:Context,query:String,mode:String,cursor:String?,language:String,force:Boolean):CatalogResult{
   val page=Paging.page(cursor)
