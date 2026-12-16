@@ -494,7 +494,10 @@ class MainActivity:AppCompatActivity(){
    val result=runCatching{
     val existing=dao.track(t.id)?.takeIf{if(t.source=="Z3.FM")Z3Catalog.sameArtworkTrack(t,it) else it.source==t.source&&it.sourcePage==t.sourcePage}?.artwork.orEmpty()
     if(existing.isNotBlank())existing else (if(t.source=="Z3.FM")Z3Catalog.resolveArtwork(t) else UkrToneCatalog.resolveArtwork(t)).also{art->
-     if(art.isNotBlank())dao.rememberArtwork(t,art)
+     if(art.isNotBlank()){
+      dao.rememberArtwork(t,art)
+      if(t.source=="Z3.FM")Z3ArtworkIndex.apply(applicationContext,listOf(t.copy(artwork=art)))
+     }
     }
    }
    ui.post{
@@ -505,11 +508,11 @@ class MainActivity:AppCompatActivity(){
      val status=(error as? CatalogHttp)?.code
      val wait=maxOf(if(status==403||status==429)60_000L else 10_000L,(error as? CatalogHttp)?.retryAfterMs?:0L)
      val retry=android.os.SystemClock.elapsedRealtime()+wait
-     coverPauseUntil=retry
+     if(t.source!="Z3.FM"||status==429)coverPauseUntil=retry
      coverAttempts[t.id]=retry+5_000L
     }
     val art=result.getOrNull().orEmpty()
-    if(error==null&&art.isBlank())coverAttempts[t.id]=android.os.SystemClock.elapsedRealtime()+150_000L
+    if(error==null&&art.isBlank())coverAttempts[t.id]=android.os.SystemClock.elapsedRealtime()+600_000L
     if(art.isNotBlank())coverAttempts.remove(t.id)
     if(token==generation&&visible&&art.isNotBlank()){
      val index=displayed.indexOfFirst{it.id==t.id&&it.sourcePage==t.sourcePage&&it.artwork.isBlank()}
@@ -1298,12 +1301,13 @@ class MainActivity:AppCompatActivity(){
  // Embedded cover data is already decoded by Media3; never download an
  // additional audio stream just to inspect tags.
  private fun rememberCommonsEmbedded(id:String?,bytes:ByteArray?){
-  if(id==null||!id.startsWith("commons:")||bytes==null||id==lastCommonsEmbedded)return
+  if(id==null||!(id.startsWith("commons:")||id.startsWith("z3:"))||bytes==null||id==lastCommonsEmbedded)return
   lastCommonsEmbedded=id
   io.execute{
-   val track=dao.track(id)?.takeIf{it.source=="Wikimedia Commons"&&!it.local&&it.artwork.isBlank()}?:return@execute
+   val track=dao.track(id)?.takeIf{!it.local&&(it.source=="Wikimedia Commons"&&it.artwork.isBlank()||it.source=="Z3.FM"&&Z3Catalog.knownArtwork(it.artwork)==null)}?:return@execute
    val cover=OfflineArtwork.jpeg(bytes)?.let{OfflineArtwork.localUri(applicationContext,it)}?:return@execute
    dao.rememberArtwork(track,cover)
+   if(track.source=="Z3.FM")Z3ArtworkIndex.apply(applicationContext,listOf(track.copy(artwork=cover)))
    ui.post{
     if(isDestroyed)return@post
     val index=displayed.indexOfFirst{it.id==id&&it.sourcePage==track.sourcePage&&it.artwork.isBlank()}
