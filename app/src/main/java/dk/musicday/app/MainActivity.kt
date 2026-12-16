@@ -294,10 +294,11 @@ class MainActivity:AppCompatActivity(){
   palette();screen=vertical().apply{background=GradientDrawable(GradientDrawable.Orientation.TL_BR,intArrayOf(c(if(dark)"#173440" else "#DCECEB"),bg,c(if(dark)"#101821" else "#F5F7F9")))}
   val header=horizontal().apply{background=glass(19);setPadding(dp(3),dp(2),dp(3),dp(2));contentDescription="Разделы Sonora"}
   fun headerAction(v:MaterialButton){header.addView(v,LinearLayout.LayoutParams(0,dp(44),1f))}
-  for((key,name,id) in listOf(Triple("music","Музыка",R.drawable.lucide_music),Triple("radio","Радио",R.drawable.lucide_radio),Triple("library","Медиатека",R.drawable.lucide_music_folder))){
+  for((key,name,id) in listOf(Triple("music","Музыка",R.drawable.lucide_music),Triple("radio","Радио",R.drawable.lucide_radio),Triple("library","Медиатека",R.drawable.lucide_list_music))){
    val v=iconButton(id,name){switchTab(key)}
    v.isSelected=tab==key;v.cornerRadius=dp(15)
-   if(tab==key){v.backgroundTintList=ColorStateList.valueOf(accent);icon(v,id,if(dark)bg else Color.WHITE,19)}else icon(v,id,muted,19)
+   val iconSize=if(key=="library")23 else 19
+   if(tab==key){v.backgroundTintList=ColorStateList.valueOf(accent);icon(v,id,if(dark)bg else Color.WHITE,iconSize)}else icon(v,id,muted,iconSize)
    headerAction(v)
   }
   header.addView(View(this).apply{setBackgroundColor(if(dark)c("#445D68")else c("#C4D8D8"))},LinearLayout.LayoutParams(dp(1).coerceAtLeast(1),dp(22)))
