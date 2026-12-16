@@ -255,9 +255,9 @@ class MainActivity:AppCompatActivity(){
  private fun iconButton(id:Int,description:String,action:()->Unit)=button("",id,action).apply{contentDescription=description;tooltipText=description}
  private fun addIcon(p:LinearLayout,id:Int,desc:String,action:()->Unit):MaterialButton=iconButton(id,desc,action).also{p.addView(it,LinearLayout.LayoutParams(dp(44),dp(44)))}
  private fun art(size:Int):ImageView=ImageView(this).apply{layoutParams=LinearLayout.LayoutParams(dp(size),dp(size));scaleType=ImageView.ScaleType.CENTER_CROP;background=glass(14,true);clipToOutline=true;setImageResource(R.drawable.ic_musicday)}
- private fun setArt(v:ImageView,url:String,embedded:ByteArray?=null){
+ private fun setArt(v:ImageView,url:String,embedded:ByteArray?=null,onError:(()->Unit)?=null){
   val data:Any=embedded?.takeIf{it.size in 1..2_000_000}?:url.takeIf{Rules.https(it)||OfflineArtwork.isLocal(it)}?:R.drawable.ic_musicday
-  v.load(data){crossfade(false);placeholder(R.drawable.ic_musicday);error(R.drawable.ic_musicday)}
+  v.load(data){crossfade(false);placeholder(R.drawable.ic_musicday);error(R.drawable.ic_musicday);if(onError!=null)listener(onError={_,_->onError.invoke()})}
  }
  private fun toast(t:String){Toast.makeText(this,t,Toast.LENGTH_SHORT).show()}
  private fun open(url:String){if(!Rules.https(url))return;runCatching{startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(url)))}.onFailure{toast("Браузер недоступен")}}
@@ -492,7 +492,7 @@ class MainActivity:AppCompatActivity(){
   val token=generation
   coverWorker.execute{
    val result=runCatching{
-    val existing=dao.track(t.id)?.takeIf{Z3Catalog.sameArtworkTrack(t,it)||(it.source==t.source&&it.sourcePage==t.sourcePage)}?.artwork.orEmpty()
+    val existing=dao.track(t.id)?.takeIf{if(t.source=="Z3.FM")Z3Catalog.sameArtworkTrack(t,it) else it.source==t.source&&it.sourcePage==t.sourcePage}?.artwork.orEmpty()
     if(existing.isNotBlank())existing else (if(t.source=="Z3.FM")Z3Catalog.resolveArtwork(t) else UkrToneCatalog.resolveArtwork(t)).also{art->
      if(art.isNotBlank())dao.rememberArtwork(t,art)
     }
@@ -509,7 +509,7 @@ class MainActivity:AppCompatActivity(){
      coverAttempts[t.id]=retry+5_000L
     }
     val art=result.getOrNull().orEmpty()
-    if(error==null&&art.isBlank())coverAttempts[t.id]=android.os.SystemClock.elapsedRealtime()+900_000L
+    if(error==null&&art.isBlank())coverAttempts[t.id]=android.os.SystemClock.elapsedRealtime()+150_000L
     if(art.isNotBlank())coverAttempts.remove(t.id)
     if(token==generation&&visible&&art.isNotBlank()){
      val index=displayed.indexOfFirst{it.id==t.id&&it.sourcePage==t.sourcePage&&it.artwork.isBlank()}
@@ -521,6 +521,18 @@ class MainActivity:AppCompatActivity(){
     }
     scheduleVisibleCovers(if(t.source=="Z3.FM")900L else 300L)
    }
+  }
+ }
+ private fun recoverZ3Cover(t:Track,token:Int){
+  ui.post{
+   if(isDestroyed||token!=generation||tab!="music"||pageProvider!="z3")return@post
+   val index=displayed.indexOfFirst{it.id==t.id&&it.sourcePage==t.sourcePage&&it.artwork==t.artwork}
+   if(index<0)return@post
+   Z3Catalog.rejectArtwork(t.artwork)
+   displayed=displayed.toMutableList().apply{this[index]=this[index].copy(artwork="")}
+   coverAttempts.remove(t.id)
+   adapter?.submitList(displayed)
+   scheduleVisibleCovers()
   }
  }
  private fun maybeLoadMore(list:RecyclerView,fillViewportOnly:Boolean=false){
@@ -1457,6 +1469,6 @@ class MainActivity:AppCompatActivity(){
     attribution?.let{soundCloudLogo(h.attribution,it)}
    }
    h.attribution.visibility=if(attribution==null)View.GONE else View.VISIBLE
-   h.title.text=t.title;h.artist.text=t.artist.ifBlank{t.source}+(if(t.durationLabel.isNotBlank())" · "+t.durationLabel else "")+(if(!playable)if(hasWebsite)" · каталог" else " · поиск записи" else "")+(if(t.license.isNotBlank())" · "+t.license.uppercase() else "");if(h.artKey!=t.artwork){h.artKey=t.artwork;setArt(h.img,t.artwork)};favoriteIcon(h.fav,t.favorite);h.fav.visibility=View.VISIBLE;h.fav.setOnClickListener{favorite(t)};val action=TrackRowAction.forTrack(Rules.canSave(t),ProviderNetworkAdapter.hasDownloadCheck(this@MainActivity,t),!t.local&&t.source!="Радио");h.save.visibility=if(action==TrackRowAction.HIDDEN)View.GONE else View.VISIBLE;h.save.isEnabled=action in setOf(TrackRowAction.DOWNLOAD,TrackRowAction.CHECK_DOWNLOAD);h.save.alpha=if(h.save.isEnabled)1f else 0.5f;icon(h.save,R.drawable.lucide_download,if(h.save.isEnabled)accent else muted);h.save.contentDescription=when(action){TrackRowAction.DOWNLOAD->"Скачать";TrackRowAction.CHECK_DOWNLOAD->"Проверить скачивание";else->"Скачивание недоступно"};h.save.tooltipText=h.save.contentDescription;h.save.setOnClickListener{requestDownload(t)};h.more.setOnClickListener{trackMenu(t)};h.row.setOnClickListener{if(android.animation.ValueAnimator.areAnimatorsEnabled()){h.row.animate().cancel();h.row.alpha=0.85f;h.row.animate().alpha(1f).setDuration(150).start()};play(t)};h.row.setOnLongClickListener{trackMenu(t);true}}
+   h.title.text=t.title;h.artist.text=t.artist.ifBlank{t.source}+(if(t.durationLabel.isNotBlank())" · "+t.durationLabel else "")+(if(!playable)if(hasWebsite)" · каталог" else " · поиск записи" else "")+(if(t.license.isNotBlank())" · "+t.license.uppercase() else "");if(h.artKey!=t.artwork){h.artKey=t.artwork;val token=generation;setArt(h.img,t.artwork,onError=if(t.source=="Z3.FM"&&t.artwork.isNotBlank())({recoverZ3Cover(t,token)})else null)};favoriteIcon(h.fav,t.favorite);h.fav.visibility=View.VISIBLE;h.fav.setOnClickListener{favorite(t)};val action=TrackRowAction.forTrack(Rules.canSave(t),ProviderNetworkAdapter.hasDownloadCheck(this@MainActivity,t),!t.local&&t.source!="Радио");h.save.visibility=if(action==TrackRowAction.HIDDEN)View.GONE else View.VISIBLE;h.save.isEnabled=action in setOf(TrackRowAction.DOWNLOAD,TrackRowAction.CHECK_DOWNLOAD);h.save.alpha=if(h.save.isEnabled)1f else 0.5f;icon(h.save,R.drawable.lucide_download,if(h.save.isEnabled)accent else muted);h.save.contentDescription=when(action){TrackRowAction.DOWNLOAD->"Скачать";TrackRowAction.CHECK_DOWNLOAD->"Проверить скачивание";else->"Скачивание недоступно"};h.save.tooltipText=h.save.contentDescription;h.save.setOnClickListener{requestDownload(t)};h.more.setOnClickListener{trackMenu(t)};h.row.setOnClickListener{if(android.animation.ValueAnimator.areAnimatorsEnabled()){h.row.animate().cancel();h.row.alpha=0.85f;h.row.animate().alpha(1f).setDuration(150).start()};play(t)};h.row.setOnLongClickListener{trackMenu(t);true}}
  }
 }
