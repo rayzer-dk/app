@@ -65,6 +65,7 @@ class MainActivity:AppCompatActivity(){
  private var collection="favorites"
  private var query=""
  private var artistFilter:String?=null
+ private var artistSeedRows=emptyList<Track>()
  @Volatile private var generation=0
  private var catalogWork:java.util.concurrent.Future<*>?=null
  private var visible=false
@@ -392,10 +393,11 @@ class MainActivity:AppCompatActivity(){
   if(android.os.Build.VERSION.SDK_INT>=30){val mask=WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;window.insetsController?.setSystemBarsAppearance(if(dark)0 else mask,mask)}
   artKey="";updatePlayer();load()
  }
- private fun resetSearch(){query="";artistFilter=null}
+ private fun resetSearch(){query="";artistFilter=null;artistSeedRows=emptyList()}
  private fun load(force:Boolean=false){
   val token=++generation;ui.removeCallbacks(coverTick);catalogWork?.cancel(true);val t=tab;val q=query;val cat=catalogMode();val col=collection;val selectedProvider=provider;val language=musicLanguage;val artist=artistFilter
-  pageBusy=true;nextCursor=null;pageProvider="";pageFailed=false;emptyPages=0;visitedPages.clear();displayed=emptyList();adapter?.submitList(emptyList())
+  val seed=if(t=="music"&&selectedProvider=="easyapps"&&artist!=null)EasyAppsCatalog.artistRows(artistSeedRows,artist,language) else emptyList()
+  pageBusy=true;nextCursor=null;pageProvider=if(seed.isNotEmpty())"easyapps" else "";pageFailed=false;emptyPages=0;visitedPages.clear();displayed=seed;adapter?.submitList(seed)
   titleView.text=when(t){"music"->q;"radio"->q;else->when(col){"local"->"Моя музыка";"favorites"->"Избранное";"history"->"История";"folder"->prefs.getString("library_folder_name","Папка")?:"Папка";"downloads"->"Загрузки";else->col.removePrefix("list:")}}
   radioSearchButton?.text=q.ifBlank{"Найти станцию"}
   val filtered=q.isNotBlank()||artist!=null
@@ -408,7 +410,7 @@ class MainActivity:AppCompatActivity(){
    var notice="";var next:String?=null;var actualProvider=""
    val res=runCatching{
     if(t=="library"){val list=when(col){"local"->dao.local();"folder"->{val tree=savedFolder();if(tree!=null&&LocalFolderCatalog.canRead(applicationContext,tree))dao.folder(tree.toString())else emptyList()};"favorites"->dao.favorites();"history"->dao.history();"downloads"->dao.local().filter{it.id.startsWith("download:")};else->dao.items(col.removePrefix("list:"))};OfflineArtwork.restoreEmbedded(applicationContext,list.filter{q.isBlank()||it.title.contains(q,true)||it.artist.contains(q,true)},dao)}
-    else {val result=Catalog.search(applicationContext,t,q,cat,selectedProvider,force,language=language);notice=result.notice;next=result.next;actualProvider=result.provider;catalogRows(result.rows,artist)}
+    else {val result=Catalog.search(applicationContext,t,q,cat,selectedProvider,force,language=language,artist=artist);notice=result.notice;next=result.next;actualProvider=result.provider;catalogRows(Paging.append(result.rows,seed){it.id},artist)}
    }
    ui.post{
     if(isDestroyed||token!=generation)return@post
@@ -418,7 +420,7 @@ class MainActivity:AppCompatActivity(){
      showStatus(if(notice.contains("сохранённый каталог"))notice else if(rows.isEmpty()&&next==null)emptyMessage(t,col,q) else "",if(notice.contains("сохранённый каталог"))({load(true)})else null)
      showRows(token)
     }.onFailure{error->
-     catalogNotice=Catalog.describe(error);displayed=emptyList();adapter?.submitList(emptyList())
+     catalogNotice=Catalog.describe(error);displayed=seed;adapter?.submitList(seed)
      if(t=="music"&&selectedProvider=="jamendo"&&prefs.getString("jamendo_client",null).isNullOrBlank())
       showStatus("Подключить Jamendo: нужен Client ID"){sourceKeys()}
      else if(t=="music"&&selectedProvider=="archive")
@@ -551,7 +553,7 @@ class MainActivity:AppCompatActivity(){
   catalogWork=network.submit{
    if(token!=generation||Thread.currentThread().isInterrupted)return@submit
    val result=runCatching{
-    val response=Catalog.search(applicationContext,t,q,cat,actual,false,cursor,language)
+    val response=Catalog.search(applicationContext,t,q,cat,actual,false,cursor,language,artist)
     response.copy(rows=catalogRows(response.rows,artist))
    }
    ui.post{
@@ -1101,6 +1103,8 @@ class MainActivity:AppCompatActivity(){
   if(name.isBlank()){toast("Исполнитель не указан");return}
   sheet?.dismiss()
   provider=ArtistQuery.provider(track.source)?:provider
+  artistSeedRows=if(provider=="easyapps")EasyAppsCatalog.artistRows(listOf(track)+displayed,name,"all") else emptyList()
+  if(provider=="easyapps")prefs.edit().putString("content_language","all").apply()
   tab="music";category="all";query=name;artistFilter=name
   render()
  }
