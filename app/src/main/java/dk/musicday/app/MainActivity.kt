@@ -468,8 +468,8 @@ class MainActivity:AppCompatActivity(){
  private fun scheduleVisibleCovers(delay:Long=180L){
   ui.removeCallbacks(coverTick)
   if(!visible||isDestroyed||coverBusy||tab!="music"||pageProvider !in setOf("ukrtone","z3"))return
-  if(android.os.SystemClock.elapsedRealtime()<coverPauseUntil)return
-  ui.postDelayed(coverTick,delay)
+  val remaining=(coverPauseUntil-android.os.SystemClock.elapsedRealtime()).coerceAtLeast(0L)
+  ui.postDelayed(coverTick,maxOf(delay,remaining))
  }
  private fun loadVisibleCover(){
   if(!visible||isDestroyed||coverBusy||tab!="music"||pageProvider !in setOf("ukrtone","z3"))return
@@ -478,13 +478,17 @@ class MainActivity:AppCompatActivity(){
   val last=lm.findLastVisibleItemPosition()
   if(first<0||last<first)return
   val now=android.os.SystemClock.elapsedRealtime()
-  if(now<coverPauseUntil)return
-  val t=displayed.asSequence().drop(first).take((last-first+1+3).coerceAtMost(20)).firstOrNull{
-   !it.local&&it.artwork.isBlank()&&((pageProvider=="ukrtone"&&it.source=="UKRtone"&&UkrToneCatalog.trackPage(it.sourcePage)!=null)||(pageProvider=="z3"&&it.source=="Z3.FM"&&it.artist.isNotBlank()&&it.title.isNotBlank()))&&
-    now-(coverAttempts[it.id]?:-600_000L)>=300_000L
-  }?:return
+  if(now<coverPauseUntil){scheduleVisibleCovers();return}
+  val candidates=displayed.asSequence().drop(first).take((last-first+1+5).coerceAtMost(24)).filter{
+   !it.local&&it.artwork.isBlank()&&((pageProvider=="ukrtone"&&it.source=="UKRtone"&&UkrToneCatalog.trackPage(it.sourcePage)!=null)||(pageProvider=="z3"&&it.source=="Z3.FM"&&it.artist.isNotBlank()&&it.title.isNotBlank()))
+  }.toList()
+  val t=candidates.firstOrNull{now>=(coverAttempts[it.id]?:0L)}
+  if(t==null){
+   candidates.mapNotNull{coverAttempts[it.id]}.minOrNull()?.let{retry->scheduleVisibleCovers((retry-now).coerceAtLeast(300L))}
+   return
+  }
   coverBusy=true
-  coverAttempts[t.id]=now
+  coverAttempts[t.id]=now+300_000L
   val token=generation
   coverWorker.execute{
    val result=runCatching{
@@ -500,9 +504,13 @@ class MainActivity:AppCompatActivity(){
     if(error!=null){
      val status=(error as? CatalogHttp)?.code
      val wait=maxOf(if(status==403||status==429)60_000L else 10_000L,(error as? CatalogHttp)?.retryAfterMs?:0L)
-     coverPauseUntil=android.os.SystemClock.elapsedRealtime()+wait
+     val retry=android.os.SystemClock.elapsedRealtime()+wait
+     coverPauseUntil=retry
+     coverAttempts[t.id]=retry+5_000L
     }
     val art=result.getOrNull().orEmpty()
+    if(error==null&&art.isBlank())coverAttempts[t.id]=android.os.SystemClock.elapsedRealtime()+900_000L
+    if(art.isNotBlank())coverAttempts.remove(t.id)
     if(token==generation&&visible&&art.isNotBlank()){
      val index=displayed.indexOfFirst{it.id==t.id&&it.sourcePage==t.sourcePage&&it.artwork.isBlank()}
      if(index>=0){
