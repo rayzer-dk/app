@@ -131,4 +131,17 @@ class Z3CatalogTest {
   assertEquals("",Z3Catalog.reuseArtwork(listOf(filtered.copy(sourcePage="https://z3.fm/song/999"))).single().artwork)
   assertEquals("",filtered.copy(source="UKRtone").withLibraryState(original).artwork)
  }
+
+ @Test fun missingNewReleaseCoverUsesOnlyMatchingRecording(){
+  val t=Track("z3:genre-test","Example Song","Example Artist","","Z3.FM",sourcePage="https://z3.fm/song/123",durationLabel="3:20")
+  val correct=Z3Entry("z3:test","Example Song","Example Artist","3:20","https://m.z3.fm/song/123",artwork="https://z3.fm/covers/real.jpg")
+  val wrong=correct.copy(page="https://z3.fm/song/999",artwork="https://z3.fm/covers/wrong.jpg")
+  assertEquals(correct.artwork,Z3Catalog.coverFor(t,listOf(wrong,correct)))
+  assertEquals("",Z3Catalog.coverFor(t,listOf(wrong)))
+  assertEquals("",Z3Catalog.coverFor(t.copy(sourcePage="https://z3.fm/new"),listOf(correct,wrong)))
+ }
+ @Test fun newReleaseLazyArtworkIsParsed(){
+  val html=song.replace("src=\"/covers/test.jpg\"","data-original=\"/covers/new.jpg\"")
+  assertEquals("https://z3.fm/covers/new.jpg",Z3Catalog.parse(html,"https://z3.fm/new").entries.single().artwork)
+ }
 }
