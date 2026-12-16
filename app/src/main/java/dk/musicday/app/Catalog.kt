@@ -82,8 +82,22 @@ object Catalog{
  }
  internal fun easyCached(c:Context,key:String):Pair<Long,List<Track>>?=(synchronized(lock){cache[key]}?:readDisk(c,key))?.takeIf{it.provider=="easyapps"&&System.currentTimeMillis()-it.at in 0..7*86_400_000L}?.let{it.at to it.rows}
  internal fun saveEasyCached(c:Context,key:String,rows:List<Track>){writeDisk(c,key,Cached(System.currentTimeMillis(),rows,"easyapps",null))}
- fun search(c:Context,source:String,q:String,mode:String,provider:String="auto",force:Boolean=false,cursor:String?=null,language:String="all"):CatalogResult{
-  if(source=="music"&&provider=="easyapps")return EasyAppsCatalog.load(c,q,mode,cursor,language,force)
+ // Artist results can use real tracks already received from every cached Easy Apps page.
+ internal fun easyArtistCached(c:Context,artist:String,language:String):List<Track>{
+  val now=System.currentTimeMillis()
+  val disk=c.getSharedPreferences("catalog_cache",Context.MODE_PRIVATE).all
+  val recent=disk.entries.filter{it.key.startsWith("c_")&&it.value is String}.take(24)
+  val rows=mutableListOf<Track>()
+  fun add(tracks:List<Track>){rows.addAll(tracks.filter{EasyAppsCatalog.artistMatch(it,artist,language)})}
+  synchronized(lock){cache.values.filter{it.provider=="easyapps"&&now-it.at in 0..7*86_400_000L}.forEach{add(it.rows)}}
+  for(entry in recent)runCatching{
+   val item=JSONObject(entry.value as String)
+   if(item.str("provider")=="easyapps"&&now-item.optLong("at") in 0..7*86_400_000L)add(unpack(item.getJSONArray("rows")))
+  }
+  return rows.distinctBy{it.id}.take(Paging.MAX_ROWS)
+ }
+ fun search(c:Context,source:String,q:String,mode:String,provider:String="auto",force:Boolean=false,cursor:String?=null,language:String="all",artist:String?=null):CatalogResult{
+  if(source=="music"&&provider=="easyapps")return if(!artist.isNullOrBlank())EasyAppsCatalog.loadArtist(c,artist,mode,cursor,language,force) else EasyAppsCatalog.load(c,q,mode,cursor,language,force)
   if(source=="music"&&provider=="ukrtone"){
    if(language=="ru")return CatalogResult(emptyList(),"UKRtone — украинский каталог. Выберите другую площадку для русской музыки.","ukrtone")
    return searchRaw(c,source,q,if(language=="uk")"uk" else mode,provider,force,cursor)
