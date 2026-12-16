@@ -63,7 +63,7 @@ internal object Z3RenderedCatalog {
   val title=clean(titleRaw);val artist=clean(artistRaw)
   if(title.isBlank()||artist.isBlank()||title==artist)return null
   val page=WebPlaybackRoute.trusted(pageRaw,"z3")?.takeIf{it.encodedPath.matches(Regex("/song/[0-9]+/?"))&&it.querySize==0&&it.fragment==null}?.toString()?:Z3Catalog.initial("$artist $title".take(120),"all")
-  val artwork=WebPlaybackRoute.trusted(artRaw,"z3")?.takeIf{it.encodedPath.substringAfterLast('.',"").lowercase(java.util.Locale.ROOT) in setOf("jpg","jpeg","png","webp")}?.toString().orEmpty()
+  val artwork=Z3Catalog.artworkUrl(artRaw).orEmpty()
   val duration=durationRaw.takeIf{it.matches(Regex("[0-9]{1,3}:[0-5][0-9]"))}?:return null
   return Track(Z3Catalog.id(title,artist),title,artist,"","Z3.FM",artwork,sourcePage=page,durationLabel=duration)
  }
