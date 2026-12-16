@@ -574,7 +574,7 @@ class MainActivity:AppCompatActivity(){
    }
   }
   choice(c,"Эквалайзер",R.drawable.lucide_equalizer){d.dismiss();equalizerDialog{compactActions()}}
-  choice(c,"Настройки",R.drawable.lucide_settings){d.dismiss();settings()}
+  choice(c,"Настройки",R.drawable.lucide_gear){d.dismiss();settings()}
  }
  private fun searchDialog(){val radio=tab=="radio";val(d,c)=dialog(if(radio)"Поиск радиостанций" else "Поиск");val input=field(c,if(radio)"Название станции" else "Название, исполнитель, альбом",query)
   val historyKey=if(radio)"radio_search_history" else "search_history"
@@ -1087,16 +1087,16 @@ class MainActivity:AppCompatActivity(){
   val message=label("Проверяем полосы эквалайзера…",13,muted)
   wide(c,message,6)
   val controls=vertical();wide(c,controls,0)
-  fun request(action:String, configure:Bundle.()->Unit={}, then:(Bundle)->Unit){
+  fun request(action:String, configure:Bundle.()->Unit={}, onFailure:()->Unit={}, then:(Bundle)->Unit){
    val p=controller
-   if(p==null||p.currentMediaItem==null){message.text="Сначала включите музыку";message.visibility=View.VISIBLE;return}
+   if(p==null||p.currentMediaItem==null){message.text="Сначала включите музыку";message.visibility=View.VISIBLE;onFailure();return}
    val args=Bundle().apply{putString("action",action);configure()}
    val f=p.sendCustomCommand(SessionCommand("dk.musicday.EQUALIZER",Bundle.EMPTY),args)
    f.addListener({
     if(isDestroyed||!d.isShowing)return@addListener
     val result=runCatching{f.get()}.getOrNull()
     if(result?.resultCode==0){message.visibility=View.GONE;then(result.extras)}
-    else{message.text="На этом аудиовыходе эквалайзер недоступен";message.visibility=View.VISIBLE}
+    else{message.text="На этом аудиовыходе эквалайзер недоступен";message.visibility=View.VISIBLE;onFailure()}
    },ContextCompat.getMainExecutor(this))
   }
   fun nameFor(preset:Int)=EqualizerPresets.names.getOrNull(preset)?: "Своя настройка"
@@ -1114,8 +1114,8 @@ class MainActivity:AppCompatActivity(){
     contentDescription="Включить или выключить эквалайзер"
    }
    wide(controls,power,6)
-   val preset=button(nameFor(selected),R.drawable.lucide_equalizer){}.apply{
-    minimumHeight=dp(44);background=glass(14,true)
+   val preset=button(nameFor(selected),R.drawable.lucide_chevron_down){}.apply{
+    minimumHeight=dp(44);backgroundTintList=null;background=glass(14,true)
     contentDescription="Выбрать пресет эквалайзера"
    }
    wide(controls,preset,6)
@@ -1127,19 +1127,19 @@ class MainActivity:AppCompatActivity(){
      val item=button(EqualizerPresets.names[index],if(index==selected)R.drawable.lucide_check else 0){
       request("preset",{putInt("preset",index)}){draw(it)}
      }.apply{
-      minimumHeight=dp(42);background=glass(12,true)
+      minimumHeight=dp(42);backgroundTintList=null;background=glass(12,true)
       setTextColor(if(index==selected)accent else fg);isSelected=index==selected
      }
      line.addView(item,LinearLayout.LayoutParams(0,dp(44),1f).apply{setMargins(dp(3),dp(2),dp(3),dp(2))})
     }
-    if(pair.size==1)line.addView(View(this),LinearLayout.LayoutParams(0,dp(44),1f).apply{setMargins(dp(3),dp(2),dp(3),dp(2))})
+
     wide(presets,line,2)
    }
    wide(controls,presets,6)
    preset.setOnClickListener{presets.visibility=if(presets.visibility==View.VISIBLE)View.GONE else View.VISIBLE}
    power.setOnCheckedChangeListener{_,value->
     power.isEnabled=false
-    request("enabled",{putBoolean("enabled",value)}){draw(it)}
+    request("enabled",{putBoolean("enabled",value)},onFailure={draw(data)}){draw(it)}
    }
    for(i in freqs.indices){
     val frequency=EqualizerPresets.frequencyLabel(freqs[i])
