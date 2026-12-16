@@ -171,4 +171,30 @@ class Z3CatalogTest {
   val t=Track("z3:failed-test","Song","Artist","","Z3.FM",bad,sourcePage="https://z3.fm/song/1")
   assertEquals("",Z3Catalog.reuseArtwork(listOf(t)).single().artwork)
  }
+
+ @Test fun greyGifIsNotARealCoverAndCanBeRecovered(){
+  val html=song.replace("src=\"/covers/test.jpg\"","src=\"/grey.gif\"")
+  assertEquals("",Z3Catalog.parse(html,base).entries.single().artwork)
+  assertNull(Z3Catalog.artworkUrl("https://z3.fm/grey.gif"))
+  assertNull(Z3Catalog.artworkUrl("https://z3.fm/grey.gif?v=1"))
+ }
+ @Test fun sharedArtworkIndexUsesRecordingIdAcrossDifferentCatalogTitles(){
+  val original=Track("z3:index-original","Example Song","Example Artist","","Z3.FM","https://z3.fm/covers/recording.jpg",sourcePage="https://z3.fm/song/901234",durationLabel="3:20")
+  val filtered=original.copy(id="z3:index-filter",title="Example Song - Example Artist",artwork="",sourcePage="https://m.z3.fm/song/901234/")
+  val rows=Z3Catalog.reuseArtwork(listOf(filtered,original))
+  assertEquals(original.artwork,rows.first().artwork)
+  assertTrue(Z3Catalog.sameArtworkTrack(filtered,original))
+  assertFalse(Z3Catalog.sameArtworkTrack(filtered.copy(sourcePage="https://z3.fm/song/901235"),original))
+  assertEquals("",Z3Catalog.reuseArtwork(listOf(filtered.copy(sourcePage="https://z3.fm/song/901235"))).single().artwork)
+ }
+ @Test fun archiveCoverIsAcceptedOnlyForExactPublicReleasePath(){
+  val good="https://coverartarchive.org/release/12345678-1234-1234-1234-123456789abc/front-250"
+  assertTrue(Z3ReleaseArtwork.validUrl(good))
+  assertEquals(good,Z3Catalog.knownArtwork(good))
+  assertFalse(Z3ReleaseArtwork.validUrl(good+"?other=1"))
+  assertFalse(Z3ReleaseArtwork.validUrl(good.replace("coverartarchive.org","example.org")))
+  val t=Track("z3:archive-regression","Song","Artist","","Z3.FM",good,sourcePage="https://z3.fm/song/901236",durationLabel="3:20")
+  Z3Catalog.reuseArtwork(listOf(t))
+  assertEquals(good,Z3Catalog.reuseArtwork(listOf(t.copy(artwork=""))).single().artwork)
+ }
 }
