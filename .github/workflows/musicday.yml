@@ -39,6 +39,8 @@ jobs:
             exit 1
           fi
           grep -Fq '.setAllowedOverRoaming(true)' app/src/main/java/dk/musicday/app/Downloads.kt
+      - name: Verify original Lucide artwork
+        run: python3 tests/generate_lucide_drawables.py --check
       - run: gradle --no-daemon :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
       - name: Verify APK
         id: apk
