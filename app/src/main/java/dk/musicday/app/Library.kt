@@ -52,7 +52,7 @@ data class Track(
  @Query("UPDATE tracks SET artwork=:artwork WHERE id=:id AND artwork=:previous") fun updateArtwork(id:String,previous:String,artwork:String)
  @Query("UPDATE tracks SET lastPlayed=:now WHERE id=:id") fun played(id:String,now:Long)
  @Transaction fun rememberArtwork(t:Track,artwork:String){
-  if(t.local||!(t.source=="UKRtone"&&Rules.https(artwork)||t.source=="Wikimedia Commons"&&OfflineArtwork.isLocal(artwork)))return
+  if(t.local||!(t.source=="UKRtone"&&Rules.https(artwork)||t.source=="Wikimedia Commons"&&OfflineArtwork.isLocal(artwork)||t.source=="Z3.FM"&&Z3Catalog.sameArtworkTrack(t,t.copy(artwork=artwork))))return
   val old=track(t.id)
   if(old==null){remember(t.copy(artwork=artwork));return}
   if(old.source==t.source&&old.sourcePage==t.sourcePage&&old.artwork.isBlank())updateArtwork(old.id,old.artwork,artwork)
