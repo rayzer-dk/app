@@ -16,7 +16,7 @@ data class Track(
 ){
  fun media():MediaItem {
   val meta=MediaMetadata.Builder().setTitle(title).setArtist(artist.ifBlank{source}).setIsPlayable(true).setIsBrowsable(false)
-  if(artwork.startsWith("https://")||((local||source=="Wikimedia Commons")&&artwork.startsWith("content://dk.musicday.app.provider.audio/covers/")))meta.setArtworkUri(Uri.parse(artwork))
+  if(artwork.startsWith("https://")||((local||source=="Wikimedia Commons"||source=="Z3.FM")&&artwork.startsWith("content://dk.musicday.app.provider.audio/covers/")))meta.setArtworkUri(Uri.parse(artwork))
   if(album.isNotBlank())meta.setAlbumTitle(album)
   return MediaItem.Builder().setMediaId(id).setUri(uri).setMediaMetadata(meta.build()).apply{if(source=="SoundCloud")setMimeType(androidx.media3.common.MimeTypes.APPLICATION_M3U8) else if(!local&&(ZaycevPublicAudio.playable(this@Track)||UkrToneCatalog.playable(this@Track)))setMimeType(androidx.media3.common.MimeTypes.AUDIO_MPEG)}.build()
  }
@@ -52,10 +52,10 @@ data class Track(
  @Query("UPDATE tracks SET artwork=:artwork WHERE id=:id AND artwork=:previous") fun updateArtwork(id:String,previous:String,artwork:String)
  @Query("UPDATE tracks SET lastPlayed=:now WHERE id=:id") fun played(id:String,now:Long)
  @Transaction fun rememberArtwork(t:Track,artwork:String){
-  if(t.local||!(t.source=="UKRtone"&&Rules.https(artwork)||t.source=="Wikimedia Commons"&&OfflineArtwork.isLocal(artwork)||t.source=="Z3.FM"&&Z3Catalog.sameArtworkTrack(t,t.copy(artwork=artwork))))return
+  if(t.local||!(t.source=="UKRtone"&&Rules.https(artwork)||t.source=="Wikimedia Commons"&&OfflineArtwork.isLocal(artwork)||t.source=="Z3.FM"&&Z3Catalog.knownArtwork(artwork)!=null))return
   val old=track(t.id)
   if(old==null){remember(t.copy(artwork=artwork));return}
-  if(old.source==t.source&&old.sourcePage==t.sourcePage&&old.artwork.isBlank())updateArtwork(old.id,old.artwork,artwork)
+  if(old.source==t.source&&old.sourcePage==t.sourcePage&&(old.artwork.isBlank()||old.source=="Z3.FM"&&Z3Catalog.knownArtwork(old.artwork)==null))updateArtwork(old.id,old.artwork,artwork)
  }
  @Transaction fun remember(t:Track){
   val old=track(t.id);val merged=t.withLibraryState(old)
