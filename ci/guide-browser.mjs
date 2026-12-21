@@ -7,7 +7,33 @@ try{
  browser=await chromium.launch();
  for(const width of [390,768,1440]){
   const page=await browser.newPage({viewport:{width,height:852},serviceWorkers:'block'});const errors=[];page.on('pageerror',e=>errors.push(String(e)));
+  await page.route('**/data/fixture-*.json',async route=>{
+   const resp=await route.fetch(),data=await resp.json();
+   for(const r of data)r.category='Довга тестова категорія '+r.book.split('-').at(-1);
+   await route.fulfill({response:resp,json:data});
+  });
   await page.goto('http://127.0.0.1:4173/');
+  const carousel=page.locator('#categories');
+  const target=carousel.locator('button[data-cat]').last();
+  await target.click();
+  const active=await target.getAttribute('data-cat');
+  const left=await carousel.evaluate(el=>el.scrollLeft);
+  if(width===390)assert.ok(left>0,'mobile carousel must overflow');
+  await page.locator('#results [data-recipe]').first().click();
+  await page.waitForSelector('#recipeDialog[open]');
+  await page.goBack();
+  await page.waitForFunction(()=>!document.querySelector('#recipeDialog')?.open);
+  assert.equal(await carousel.locator('.on').getAttribute('data-cat'),active);
+  assert.equal(await carousel.evaluate(el=>el.scrollLeft),left);
+  const sort=page.locator('#sort-recipes');
+  assert.equal(await sort.evaluate(e=>getComputedStyle(e).appearance),'none');
+  const light=await sort.evaluate(e=>getComputedStyle(e).backgroundColor);
+  await page.getByRole('button',{name:'Тема',exact:true}).click();
+  assert.notEqual(await sort.evaluate(e=>getComputedStyle(e).backgroundColor),light);
+  await sort.selectOption('kcal-asc');
+  assert.equal(await sort.inputValue(),'kcal-asc');
+  await page.screenshot({path:'guide-catalog-'+width+'.png'});
+  await page.getByRole('button',{name:'Тема',exact:true}).click();
   await page.getByRole('button',{name:'Довідник',exact:true}).click();
   await page.locator('[data-guide-group="calc"]').click();
   await page.getByText('Масштабування рецепта',{exact:true}).click();
