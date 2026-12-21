@@ -1,0 +1,36 @@
+name: Savora Android shell
+on:
+  push:
+    branches: ['savora/qa']
+    paths: ['android/**', '.github/workflows/savora-android.yml']
+permissions:
+  contents: read
+jobs:
+  shell:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: |
+          set -eux
+          B="$ANDROID_HOME/build-tools/35.0.0"
+          P="$ANDROID_HOME/platforms/android-35/android.jar"
+          test -f "$P" && test -x "$B/aapt2" || sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+          mkdir -p shell/classes shell/dex shell/signing/lib
+          "$B/aapt2" compile --dir android/res -o shell/res.zip
+          "$B/aapt2" link -I "$P" --manifest android/AndroidManifest.xml -o shell/Savora-unsigned.apk shell/res.zip
+          javac --release 8 -cp "$P" -d shell/classes $(find android/src -name '*.java')
+          "$B/d8" --min-api 24 --lib "$P" --output shell/dex $(find shell/classes -name '*.class')
+          (cd shell/dex && zip -q ../Savora-unsigned.apk classes.dex)
+          cp "$B/zipalign" "$B/aapt2" shell/signing/
+          cp "$B/lib/apksigner.jar" shell/signing/lib/
+          "$B/aapt2" dump badging shell/Savora-unsigned.apk | head -10
+      - uses: actions/upload-artifact@v4
+        with:
+          name: savora-android-shell
+          path: |
+            shell/Savora-unsigned.apk
+            shell/signing/**
