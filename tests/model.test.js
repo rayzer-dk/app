@@ -1,0 +1,12 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import {filterRecipes,scaledNutrition,hasProduct,pantryCoverage,recipeAmountState,scaleIngredient,nutritionForBasis} from '../src/model.js';
+import {personalRecord} from '../src/personal.js';
+import {emptyTimer,startTimer,settleTimer,remainingMs} from '../src/timer.js';
+const books=JSON.parse(fs.readFileSync('public/data/books.json'));
+const all=books.flatMap(b=>JSON.parse(fs.readFileSync('public/'+b.file)));
+test('synthetic catalog only, all references defined',()=>{assert.equal(all.length,5);for(const r of all){assert.ok(r.id.startsWith('fixture-'));assert.ok(fs.existsSync('public/'+r.photo))}});
+test('nutrition bases do not mix, unknown calories excluded, mass conversion',()=>{assert.equal(nutritionForBasis(all[1],'100g'),null);assert.equal(nutritionForBasis(all[3],'100g').kcal,125);assert.ok(filterRecipes(all,{products:[],exclude:[],favorites:[],max:105,nutritionBasis:'serving'}).every(r=>r.basis==='serving'));assert.equal(scaledNutrition(all[1],2).kcal,200)});
+test('ingredient scaling and alias search',()=>{assert.equal(scaleIngredient('Картопля — 50 г',2),'Картопля — 100 г');assert.deepEqual(recipeAmountState(all[1],2,1),{amount:2,factor:2});assert.ok(hasProduct(all[0],'яйца'));assert.equal(pantryCoverage(all[0],['яйца']).have,1)});
+test('personal recipe and timer',()=>{assert.equal(personalRecord({title:'Тест',category:'Тест',ingredients:[{name:'Яйце',amount:'1 шт'}],nutrition:{kcal:'',protein:'0'}}).nutrition.kcal,null);const t=startTimer(emptyTimer(),60000,'Тест',1000);assert.equal(remainingMs(t,11000),50000);assert.equal(settleTimer(t,61000).status,'done')});

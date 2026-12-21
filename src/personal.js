@@ -1,0 +1,15 @@
+// Device-local custom recipe storage; transaction success resolves only on commit.
+let handle;
+export function openPersonal(){if(!handle)handle=new Promise((resolve,reject)=>{if(!globalThis.indexedDB){reject(Error('IndexedDB unavailable'));return}
+const req=indexedDB.open('savora-personal',1);req.onupgradeneeded=()=>{req.result.createObjectStore('recipes',{keyPath:'id'})};req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);req.onblocked=()=>reject(Error('Storage blocked'))}).catch(e=>{handle=null;throw e});return handle}
+async function tx(mode,callback){const db=await openPersonal();return new Promise((resolve,reject)=>{const t=db.transaction('recipes',mode),req=callback(t.objectStore('recipes'));let value;req.onsuccess=()=>value=req.result;t.oncomplete=()=>resolve(value);t.onerror=()=>reject(t.error||req.error);t.onabort=()=>reject(t.error||Error('Transaction aborted'))})}
+export const listPersonal=()=>tx('readonly',s=>s.getAll());
+export const savePersonal=r=>tx('readwrite',s=>s.put(r));
+export const deletePersonal=id=>tx('readwrite',s=>s.delete(id));
+export function personalRecord(data){const title=String(data.title??'').trim(),category=String(data.category??'').trim(),method=String(data.method??'').trim();const ingredients=(data.ingredients||[]).map(x=>({name:String(x.name??'').trim(),amount:String(x.amount??'').trim()})).filter(x=>x.name).map(x=>x.name+' — '+(x.amount||'за смаком'));
+if(!title||!category||!ingredients.length)throw Error('Вкажіть назву, категорію та хоча б один інгредієнт');
+const nutrition=Object.fromEntries(['kcal','protein','fat','carbs'].map(k=>{const val=data.nutrition?.[k];if(val==null||String(val).trim()==='')return [k,null];const num=Number(val);if(!Number.isFinite(num)||num<0)throw Error('КБЖВ мають бути невід’ємними числами');return [k,num]}));
+const basis=['100g','serving','recipe','unknown'].includes(data.basis)?data.basis:'serving';return {id:data.id||'personal-'+crypto.randomUUID(),title:title.slice(0,200),category:category.slice(0,100),book:'personal',photo:typeof data.photo==='string'&&(/^data:image\/(?:webp|jpeg|png);base64,/i.test(data.photo)||/^photos\/[a-z0-9-]+\.webp$/i.test(data.photo))?data.photo:'',nutrition,basis,ingredients,method,minutes:data.minutes>0?Number(data.minutes):undefined,user:true,sourceId:typeof data.sourceId==='string'?data.sourceId:undefined}}
+export async function compressPhoto(file){if(!file||!/^image\/(?:jpeg|png|webp|heic|heif|avif)$/i.test(file.type))throw Error('Виберіть фото JPEG, PNG або WebP');if(file.size>35*1024*1024)throw Error('Фото завелике (до 35 МБ)');let im;
+try{im=await createImageBitmap(file)}catch{throw Error('Не вдалося відкрити фото. Виберіть JPEG, PNG або WebP.')}
+try{const scale=Math.min(1,1000/Math.max(im.width,im.height));const cvs=document.createElement('canvas');cvs.width=Math.max(1,Math.round(im.width*scale));cvs.height=Math.max(1,Math.round(im.height*scale));const ctx=cvs.getContext('2d');ctx.drawImage(im,0,0,cvs.width,cvs.height);return cvs.toDataURL('image/webp',.83)}finally{im.close?.()}}

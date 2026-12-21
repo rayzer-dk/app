@@ -1,0 +1,1 @@
+[{"id": "fixture-2-001", "book": "fixture-2", "page": 1, "title": "Тестова страва 3", "category": "Тест", "photo": "photos/test.webp", "nutrition": {"kcal": 100, "protein": 5, "fat": 3, "carbs": 10}, "basis": "recipe", "minutes": 15, "ingredients": ["Яйце — 1 шт", "Картопля — 50 г"], "method": "Тестовий запис, не реальний рецепт."}]

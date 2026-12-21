@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+<defs>
+ <linearGradient id="cover" x1="30" y1="12" x2="109" y2="106" gradientUnits="userSpaceOnUse"><stop stop-color="#4F8567"/><stop offset="1" stop-color="#214F3A"/></linearGradient>
+ <linearGradient id="pages" x1="36" y1="95" x2="99" y2="113" gradientUnits="userSpaceOnUse"><stop stop-color="#FFF8E8"/><stop offset="1" stop-color="#E9DFC8"/></linearGradient>
+</defs>
+<!-- A distinctive cookbook: soft rounded spine, cream pages and warm Savora gold. -->
+<path d="M31 12h70a8 8 0 0 1 8 8v77h-4v12H29a14 14 0 0 1-14-14V28a16 16 0 0 1 16-16Z" fill="#16392B" stroke="#E4B77D" stroke-width="2.3" stroke-linejoin="round"/>
+<path d="M33 12h67a9 9 0 0 1 9 9v74H33V12Z" fill="url(#cover)" stroke="#16392B" stroke-width="3.2" stroke-linejoin="round"/>
+<path d="M33 17h63a7 7 0 0 1 7 7v66" stroke="#9CBBA7" stroke-width="1.6" stroke-linecap="round" opacity=".8"/>
+<path d="M30 95h79c-6 7-6 12 0 17H30a8.5 8.5 0 0 1 0-17Z" fill="url(#pages)" stroke="#16392B" stroke-width="3.2" stroke-linejoin="round"/>
+<path d="M30 103.5h68" stroke="#B6A88D" stroke-width="1.8" stroke-linecap="round"/>
+<path d="M39 102h14v20l-7-5-7 5v-20Z" fill="#E5AA6B" stroke="#16392B" stroke-width="2.5" stroke-linejoin="round"/>
+<!-- Chef's hat, clean at launcher size. -->
+<path d="M49 61c-8 0-13-6-12-13 1-8 9-13 16-12 3-7 10-12 18-11 7 0 14 4 17 11 8 0 14 6 14 13 0 6-4 11-11 12l-2 17H51l-2-17Z" fill="#FFF8E8" stroke="#173D2C" stroke-width="3" stroke-linejoin="round"/>
+<path d="M51 71h38M61 56l1 9m9-14v14m9-9-1 9" stroke="#315B44" stroke-width="2.5" stroke-linecap="round"/>
+<path d="M58 84h25" stroke="#E5AA6B" stroke-width="2.5" stroke-linecap="round"/>
+</svg>
