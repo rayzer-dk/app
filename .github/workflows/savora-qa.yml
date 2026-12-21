@@ -18,3 +18,12 @@ jobs:
       - run: npm run build
       - run: npm test
       - run: node --check dist/sw.js
+      - run: npm install --no-save --package-lock=false playwright
+      - run: npx playwright install --with-deps chromium
+      - run: node ci/guide-browser.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: savora-guide-previews
+          path: guide-*.png
+          if-no-files-found: ignore
