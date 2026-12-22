@@ -1,6 +1,9 @@
 import {chromium} from 'playwright';
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
+import {createServer} from 'node:http';
+import {readFileSync} from 'node:fs';
+import {resolve,extname,sep} from 'node:path';
 const server=spawn('python3',['-m','http.server','4173','--bind','127.0.0.1','--directory','dist'],{stdio:'ignore'});let browser;
 try{
  for(let i=0;i<60;i++){try{if((await fetch('http://127.0.0.1:4173/')).ok)break}catch{}await new Promise(r=>setTimeout(r,200))}
@@ -110,4 +113,45 @@ try{
   console.log('PASS guide '+width+'px');
   await page.close();
  }
+ // Simulate an owner-only manifest: browser must include its same-origin session.
+ let authorizedManifestRequests=0;
+ const root=resolve('dist');
+ const fixtureServer=createServer((req,res)=>{
+   const pathname=new URL(req.url,'http://127.0.0.1:4174/').pathname;
+   if(pathname==='/manifest.webmanifest'){
+     if(!req.headers.cookie?.includes('savora_test=owner')){res.writeHead(401);return res.end('not signed in')}
+     authorizedManifestRequests++;
+   }
+   const file=resolve(root,'.'+(pathname==='/'?'/index.html':pathname));
+   if(!file.startsWith(root+sep)){res.writeHead(404);return res.end()}
+   try{const mime={'.html':'text/html','.js':'text/javascript','.json':'application/json','.webmanifest':'application/manifest+json','.css':'text/css','.png':'image/png','.webp':'image/webp','.svg':'image/svg+xml'};
+     const data=readFileSync(file);res.writeHead(200,{'Content-Type':mime[extname(file)]||'application/octet-stream'});res.end(data);
+   }catch{res.writeHead(404);res.end()}
+ });
+ await new Promise(resolve=>fixtureServer.listen(4174,'127.0.0.1',resolve));
+ try{
+  const owner=await browser.newContext({serviceWorkers:'block'});
+  await owner.addCookies([{name:'savora_test',value:'owner',url:'http://127.0.0.1:4174/'}]);
+  const page=await owner.newPage();
+  await page.goto('http://127.0.0.1:4174/');
+  await page.waitForSelector('#results .recipe');
+  const cdp=await owner.newCDPSession(page);
+  const manifest=await cdp.send('Page.getAppManifest');
+  assert.equal(JSON.parse(manifest.data).short_name,'Savora','private manifest parsed');
+  assert.ok(authorizedManifestRequests>0,'browser sent same-origin session for manifest');
+  await page.click('#settings');
+  assert.match(await page.locator('#install-state').innerText(),/Через меню браузера|Готово до встановлення/);
+  await page.evaluate(()=>{
+   const e=new Event('beforeinstallprompt',{cancelable:true});
+   e.prompt=async()=>{window.__testPromptCalled=true};
+   e.userChoice=Promise.resolve({outcome:'accepted'});
+   window.dispatchEvent(e);
+  });
+  assert.equal(await page.locator('#install-state').innerText(),'Готово до встановлення');
+  await page.click('#install-pwa');
+  assert.equal(await page.evaluate(()=>window.__testPromptCalled),true);
+  assert.match(await page.locator('#dialog-status').innerText(),/Запит на встановлення надіслано/);
+  await owner.close();
+  console.log('PASS signed-in manifest and install control');
+ }finally{fixtureServer.closeAllConnections();await new Promise(resolve=>fixtureServer.close(resolve))}
 }finally{await browser?.close();server.kill()}
