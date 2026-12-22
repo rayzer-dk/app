@@ -118,6 +118,7 @@ try{
  const root=resolve('dist');
  const fixtureServer=createServer((req,res)=>{
    const pathname=new URL(req.url,'http://127.0.0.1:4174/').pathname;
+   if(pathname==='/index.html'){res.writeHead(308,{Location:'/'});return res.end()}
    if(pathname.startsWith('/photos/')&&failPhoto){res.writeHead(503);return res.end('temporary unavailable')}
    if(pathname==='/manifest.webmanifest'){
      if(!req.headers.cookie?.includes('savora_test=owner')){res.writeHead(401);return res.end('not signed in')}

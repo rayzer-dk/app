@@ -4,7 +4,7 @@ test('core activates quickly; full catalog and photos download, offline navigati
  const old=new Map([['savora-old',new Map([['https://test.local/index.html',new Response('old')],['https://test.local/assets/index-old.js',new Response('old js')]])]]),handlers={};let failCore=false,failPhotos=false,offline=false,skipped=false,claimed=false;
  const url=r=>typeof r==='string'?new URL(r,'https://test.local/').href:r.url;
  const caches={open:async k=>{if(!old.has(k))old.set(k,new Map());const m=old.get(k);return {match:async r=>m.get(url(r)),put:async(r,v)=>{m.set(url(r),v.clone())}}},keys:async()=>[...old.keys()],delete:async k=>old.delete(k)};
- const fetch=async r=>{let f=new URL(url(r)).pathname.slice(1);if(offline||failPhotos&&f.startsWith('photos/')||failCore&&f.endsWith('.json'))throw Error('offline');return new Response(fs.readFileSync('dist/'+f))};
+ const fetch=async r=>{let f=new URL(url(r)).pathname.slice(1);if(f==='index.html'){const r=new Response(fs.readFileSync('dist/index.html'));Object.defineProperty(r,'redirected',{value:true});return r}if(!f)f='index.html';if(offline||failPhotos&&f.startsWith('photos/')||failCore&&f.endsWith('.json'))throw Error('offline');return new Response(fs.readFileSync('dist/'+f))};
  vm.runInNewContext(code,{URL,Response,location:{origin:'https://test.local'},caches,fetch,self:{registration:{scope:'https://test.local/'},addEventListener:(k,fn)=>handlers[k]=fn,skipWaiting:async()=>{skipped=true},clients:{claim:async()=>{claimed=true}}}});
  const event=async(k,extras={})=>{let result;handlers[k]({...extras,waitUntil:p=>{result=p},respondWith:p=>{result=p}});return result};
  failCore=true;await assert.rejects(event('install'));assert.equal(skipped,false);assert.ok(old.has('savora-old'));

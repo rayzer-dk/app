@@ -7,6 +7,9 @@ digest=hashlib.sha256(b''.join((root/f).read_bytes() for f in files)).hexdigest(
 shell=[f for f in files if not f.startswith('photos/')]
 sw=rf"""const CACHE='savora-{digest}',SHELL={json.dumps(shell)},ALL={json.dumps(files)};
 const assetPath=f=>new URL(f,self.registration.scope).href;
+// Cloudflare/static hosts canonicalize /index.html to /. Request the canonical URL,
+// but store the verified app shell under its stable cache key.
+const assetRequest=f=>f==='index.html'?self.registration.scope:assetPath(f);
 let filling=null,progress={{completed:0,total:ALL.length,errors:0}},listeners=new Set();
 function post(source,value){{try{{source?.postMessage(value)}}catch{{}}}}
 function report(){{for(const fn of listeners)fn(progress)}}
@@ -21,13 +24,13 @@ async function validAsset(f,r){{if(!r.ok||r.redirected)return false;
 }}
 function fill(fn){{listeners.add(fn);if(filling){{fn(progress);return filling}}progress={{completed:0,total:ALL.length,errors:0}};report();
  filling=(async()=>{{const c=await caches.open(CACHE),missing=await inspectCache(c);progress={{completed:ALL.length-missing.length,total:ALL.length,errors:0}};report();
- for(let i=0;i<missing.length;i+=8){{const group=missing.slice(i,i+8);await Promise.all(group.map(async f=>{{try{{const r=await fetch(assetPath(f),{{cache:'no-store',credentials:'same-origin'}});if(!await validAsset(f,r))throw Error('Asset not available');await c.put(assetPath(f),r);progress.completed++}}catch{{progress.errors++}}}}));report()}}
+ for(let i=0;i<missing.length;i+=8){{const group=missing.slice(i,i+8);await Promise.all(group.map(async f=>{{try{{const r=await fetch(assetRequest(f),{{cache:'no-store',credentials:'same-origin'}});if(!await validAsset(f,r))throw Error('Asset not available');await c.put(assetPath(f),r);progress.completed++}}catch{{progress.errors++}}}}));report()}}
  return {{...progress}}
  }})().finally(()=>{{filling=null;listeners.clear()}});return filling}}
 self.addEventListener('install',e=>e.waitUntil((async()=>{{
  const c=await caches.open(CACHE);
  // Only a valid core activates, regardless of unavailable photos. Download each asset group before cache commit.
- for(let i=0;i<SHELL.length;i+=8){{const group=SHELL.slice(i,i+8);const results=await Promise.all(group.map(async f=>{{const r=await fetch(assetPath(f),{{cache:'no-store'}});if(!await validAsset(f,r))throw Error('Core asset unavailable');return [f,r]}}));for(const [f,r] of results)await c.put(assetPath(f),r)}}
+ for(let i=0;i<SHELL.length;i+=8){{const group=SHELL.slice(i,i+8);const results=await Promise.all(group.map(async f=>{{const r=await fetch(assetRequest(f),{{cache:'no-store',credentials:'same-origin'}});if(!await validAsset(f,r))throw Error('Core asset unavailable');return [f,r]}}));for(const [f,r] of results)await c.put(assetPath(f),r)}}
  await self.skipWaiting()
 }})()));
 self.addEventListener('activate',e=>e.waitUntil((async()=>{{
