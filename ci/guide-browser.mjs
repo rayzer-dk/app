@@ -5,7 +5,7 @@ const server=spawn('python3',['-m','http.server','4173','--bind','127.0.0.1','--
 try{
  for(let i=0;i<60;i++){try{if((await fetch('http://127.0.0.1:4173/')).ok)break}catch{}await new Promise(r=>setTimeout(r,200))}
  browser=await chromium.launch();
- for(const width of [390,768,1440]){
+ for(const width of [320,390,768,1440]){
   const page=await browser.newPage({viewport:{width,height:852},serviceWorkers:'block'});const errors=[];page.on('pageerror',e=>errors.push(String(e)));
   await page.route('**/data/fixture-*.json',async route=>{
    const resp=await route.fetch(),data=await resp.json();
@@ -13,12 +13,35 @@ try{
    await route.fulfill({response:resp,json:data});
   });
   await page.goto('http://127.0.0.1:4173/');
+  await page.waitForSelector('#results .recipe');
+  const box=sel=>page.locator(sel).first().boundingBox();
+  const [search,filter,title,count,add,view]=await Promise.all(['.searchbar .search','#filter','.catalog-heading h1','.catalog-heading .page-count','#new-recipe','.view-toggle'].map(box));
+  assert.ok(Math.abs(search.y-filter.y)<=2 && filter.x>=search.x+search.width-1,'filter right of search');
+  assert.ok(title.y>=search.y+search.height-1,'title below search row');
+  assert.ok(add.x-count.x-count.width>=0 && add.x-count.x-count.width<=14,'add beside count');
+  assert.ok(Math.abs(title.y+title.height/2-view.y-view.height/2)<=2,'view aligned with title');
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'no horizontal scrolling');
+  await page.click('#filter');
+  assert.ok(await page.locator('#filters').isVisible());
+  await page.click('#apply-filters');
+  assert.equal(await page.locator('#filters').isVisible(),false);
+  await page.locator('[data-view="list"]').click();
+  assert.ok(await page.locator('.recipes.list').isVisible());
+  await page.locator('[data-view="grid"]').click();
+  await page.click('#new-recipe');
+  assert.ok(await page.locator('.recipe-editor').isVisible());
+  await page.goBack();
+  await page.waitForFunction(()=>!document.querySelector('#recipeDialog')?.open);
+  await page.locator('#query').fill('яйце');
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+  await page.locator('#query').fill('');
+  await page.screenshot({path:'guide-toolbar-'+width+'.png'});
   const carousel=page.locator('#categories');
   const target=carousel.locator('button[data-cat]').last();
   await target.click();
   const active=await target.getAttribute('data-cat');
   const left=await carousel.evaluate(el=>el.scrollLeft);
-  if(width===390)assert.ok(left>0,'mobile carousel must overflow');
+  if(width<=390)assert.ok(left>0,'mobile carousel must overflow');
   await page.locator('#results [data-recipe]').first().click();
   await page.waitForSelector('#recipeDialog[open]');
   await page.goBack();

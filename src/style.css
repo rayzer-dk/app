@@ -46,3 +46,31 @@ header{height:64px}.shell aside{top:64px;height:calc(100dvh - 64px);padding-top:
 .sort-select{appearance:none;-webkit-appearance:none;border:1px solid var(--line);background:var(--surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='m4 6 4 4 4-4' stroke='%23285b42' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") right 7px center/15px no-repeat;color:var(--ink);padding-inline-end:25px;text-overflow:ellipsis}
 [data-theme=dark] .sort-select{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='m4 6 4 4 4-4' stroke='%238bc49d' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")}
 .sort-select option{background:var(--surface);color:var(--ink)}
+
+/* A compact catalog toolbar: search + filter; title + total + add + view. */
+.searchbar{flex-wrap:nowrap;gap:8px;margin-bottom:8px}
+.searchbar>.search{flex:1 1 0;min-width:0;height:46px}
+.searchbar .search input{min-width:0}
+.searchbar .filter-toggle{flex:0 0 auto;height:46px;min-height:46px}
+.catalog-heading{gap:8px;min-height:44px;margin:0 0 2px}
+.catalog-heading h1{margin:0;white-space:nowrap}
+.catalog-heading .page-count{flex-shrink:0;white-space:nowrap;font-variant-numeric:tabular-nums}
+.catalog-heading .add-recipe{margin-left:0;flex-shrink:0;width:40px;height:40px}
+.catalog-heading .view-toggle{margin-left:auto;flex-shrink:0}
+.catalog-heading .view-toggle .icon-btn{margin-left:0}
+@media(max-width:760px){
+ .catalog-heading{gap:6px;min-height:40px}
+ .catalog-heading h1{font-size:24px}
+ .catalog-heading .add-recipe{width:36px;height:36px}
+ .catalog-heading .view-toggle{padding:1px}
+ .catalog-heading .view-toggle .icon-btn{width:34px;height:36px}
+ .searchbar .filter-toggle{width:46px;padding:0}
+ .searchbar .filter-toggle span{display:none}
+}
+@media(max-width:360px){
+ .catalog-heading{gap:5px}
+ .catalog-heading h1{font-size:23px}
+ .catalog-heading .page-count{padding:2px 6px}
+ .catalog-heading .view-toggle .icon-btn{width:32px}
+ .searchbar .search{gap:5px}
+}
