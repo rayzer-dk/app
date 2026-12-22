@@ -1,0 +1,13 @@
+name: Reader offline browser regression
+on:
+  push:
+    branches: [readers/offline-qa]
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm install --no-audit --no-fund playwright@1.58.2
+      - run: npx playwright install --with-deps chromium
+      - run: node test.mjs
