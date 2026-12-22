@@ -10,8 +10,12 @@ test('core activates quickly; full catalog and photos download, offline navigati
  failCore=true;await assert.rejects(event('install'));assert.equal(skipped,false);assert.ok(old.has('savora-old'));
  failCore=false;failPhotos=true;await event('install');assert.equal(skipped,true);const key=[...old.keys()].find(k=>k!=='savora-old');assert.equal(old.get(key).size,files.filter(x=>!x.startsWith('photos/')).length);
  await event('activate');assert.ok(claimed);assert.equal(old.has('savora-old'),true);
- let msg;await event('message',{data:{type:'download',automatic:true},source:{postMessage:v=>msg=v}});assert.equal(msg.type,'offline-error');
- failPhotos=false;await event('message',{data:{type:'download',automatic:true},source:{postMessage:v=>msg=v}});assert.equal(msg.type,'offline-done');assert.equal(old.get(key).size,files.length);
+ let msg, updates=[];await event('message',{data:{type:'download',automatic:true},source:{postMessage:v=>{msg=v;updates.push(v)}}});assert.equal(msg.type,'offline-error');
+ assert.ok(updates.some(v=>v.type==='offline-progress'&&v.total===files.length&&v.completed<files.length),'partial download reports progress');
+ assert.ok(msg.completed<msg.total,'failure must not report full cache');
+ 
+ failPhotos=false;await event('message',{data:{type:'download',automatic:true},source:{postMessage:v=>msg=v}});assert.equal(msg.type,'offline-done');assert.equal(old.get(key).size,files.length);assert.equal(msg.completed,files.length);assert.equal(msg.total,files.length);
+ await event('message',{data:{type:'offline-status'},source:{postMessage:v=>msg=v}});assert.equal(msg.type,'offline-status');assert.equal(msg.completed,msg.total);
  offline=true;
  const page=await event('fetch',{request:{url:'https://test.local/',method:'GET',mode:'navigate'}});assert.ok((await page.clone().text()).includes('Savora'));const photo=files.find(x=>x.startsWith('photos/'));assert.ok((await (await event('fetch',{request:{url:'https://test.local/'+photo,method:'GET',mode:'cors'}})).clone().arrayBuffer()).byteLength>0);
  const catalog=await event('fetch',{request:{url:'https://test.local/data/books.json',method:'GET',mode:'cors'}});assert.ok((await catalog.clone().json()).length>=5);

@@ -114,10 +114,11 @@ try{
   await page.close();
  }
  // Simulate an owner-only manifest: browser must include its same-origin session.
- let authorizedManifestRequests=0;
+ let authorizedManifestRequests=0,failPhoto=false,delayPhoto=false;
  const root=resolve('dist');
  const fixtureServer=createServer((req,res)=>{
    const pathname=new URL(req.url,'http://127.0.0.1:4174/').pathname;
+   if(pathname.startsWith('/photos/')&&failPhoto){res.writeHead(503);return res.end('temporary unavailable')}
    if(pathname==='/manifest.webmanifest'){
      if(!req.headers.cookie?.includes('savora_test=owner')){res.writeHead(401);return res.end('not signed in')}
      authorizedManifestRequests++;
@@ -125,7 +126,7 @@ try{
    const file=resolve(root,'.'+(pathname==='/'?'/index.html':pathname));
    if(!file.startsWith(root+sep)){res.writeHead(404);return res.end()}
    try{const mime={'.html':'text/html','.js':'text/javascript','.json':'application/json','.webmanifest':'application/manifest+json','.css':'text/css','.png':'image/png','.webp':'image/webp','.svg':'image/svg+xml'};
-     const data=readFileSync(file);res.writeHead(200,{'Content-Type':mime[extname(file)]||'application/octet-stream'});res.end(data);
+     const data=readFileSync(file);const send=()=>{res.writeHead(200,{'Content-Type':mime[extname(file)]||'application/octet-stream'});res.end(data)};if(delayPhoto&&pathname.startsWith('/photos/'))setTimeout(send,1700);else send();
    }catch{res.writeHead(404);res.end()}
  });
  await new Promise(resolve=>fixtureServer.listen(4174,'127.0.0.1',resolve));
@@ -153,5 +154,35 @@ try{
   assert.match(await page.locator('#dialog-status').innerText(),/Запит на встановлення надіслано/);
   await owner.close();
   console.log('PASS signed-in manifest and install control');
+  // Real service worker, initially failed photo, retry and offline reload.
+  failPhoto=true;
+  const offlineCtx=await browser.newContext({serviceWorkers:'allow',viewport:{width:390,height:852}});
+  await offlineCtx.addCookies([{name:'savora_test',value:'owner',url:'http://127.0.0.1:4174/'}]);
+  const offlinePage=await offlineCtx.newPage();
+  await offlinePage.addInitScript(()=>{
+   window.testOffline=[];
+   navigator.serviceWorker?.addEventListener('message',e=>{if(e.data?.type?.startsWith('offline-'))window.testOffline.push(e.data)});
+  });
+  await offlinePage.goto('http://127.0.0.1:4174/');
+  await offlinePage.waitForSelector('#results .recipe');
+  await offlinePage.waitForFunction(()=>window.testOffline.some(m=>m.type==='offline-error'),{},{timeout:20000});
+  await offlinePage.click('#settings');
+  await offlinePage.locator('#offline').click();
+  await offlinePage.waitForFunction(()=>document.querySelector('#offline-state')?.textContent.includes('Не все збережено'));
+  failPhoto=false; delayPhoto=true;
+  await offlinePage.locator('#offline').click();
+  await offlinePage.waitForFunction(()=>!document.querySelector('#offline-progress')?.hidden);
+  assert.match(await offlinePage.locator('#offline-state').innerText(),/Завантажую/);
+  await offlinePage.waitForFunction(()=>document.querySelector('#offline-state')?.textContent.includes('Збережено офлайн'),{},{timeout:30000});
+  const result=await offlinePage.evaluate(()=>window.testOffline.filter(m=>m.type==='offline-done').at(-1));
+  assert.equal(result.completed,result.total);
+  await offlinePage.screenshot({path:'guide-offline-complete.png'});
+  await offlineCtx.setOffline(true);
+  await offlinePage.reload();
+  await offlinePage.waitForSelector('#results .recipe');
+  await offlinePage.waitForFunction(()=>document.querySelector('#results img')?.naturalWidth>0);
+  assert.ok(await offlinePage.locator('#results .recipe').count()>0);
+  await offlineCtx.close();
+  console.log('PASS real offline failure, progress, retry and airplane-mode reload');
  }finally{fixtureServer.closeAllConnections();await new Promise(resolve=>fixtureServer.close(resolve))}
 }finally{await browser?.close();server.kill()}

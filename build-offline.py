@@ -7,12 +7,27 @@ digest=hashlib.sha256(b''.join((root/f).read_bytes() for f in files)).hexdigest(
 shell=[f for f in files if not f.startswith('photos/')]
 sw=rf"""const CACHE='savora-{digest}',SHELL={json.dumps(shell)},ALL={json.dumps(files)};
 const assetPath=f=>new URL(f,self.registration.scope).href;
-let filling=null;
-function fill(){{if(filling)return filling;filling=(async()=>{{const c=await caches.open(CACHE);const missing=[];for(const f of ALL)if(!await c.match(assetPath(f)))missing.push(f);let errors=0;for(let i=0;i<missing.length;i+=8){{const group=missing.slice(i,i+8);await Promise.all(group.map(async f=>{{try{{const r=await fetch(assetPath(f),{{cache:'no-store'}});if(!r.ok||r.redirected)throw Error('Asset not available');await c.put(assetPath(f),r)}}catch{{errors++}}}}))}}return errors===0}})().finally(()=>filling=null);return filling}}
+let filling=null,progress={{completed:0,total:ALL.length,errors:0}},listeners=new Set();
+function post(source,value){{try{{source?.postMessage(value)}}catch{{}}}}
+function report(){{for(const fn of listeners)fn(progress)}}
+async function inspectCache(c){{const missing=[];for(let i=0;i<ALL.length;i+=64){{const chunk=ALL.slice(i,i+64);const hits=await Promise.all(chunk.map(f=>c.match(assetPath(f))));chunk.forEach((f,j)=>{{if(!hits[j])missing.push(f)}})}}return missing}}
+async function validAsset(f,r){{if(!r.ok||r.redirected)return false;
+ const mime=r.headers.get('content-type')||'';
+ if(f.endsWith('.json')||f.endsWith('.webmanifest')){{try{{await r.clone().json();return true}}catch{{return false}}}}
+ if(f.endsWith('.webp')||f.endsWith('.png')){{const b=new Uint8Array(await r.clone().arrayBuffer());return f.endsWith('.webp')?b.length>=12&&String.fromCharCode(...b.slice(0,4))==='RIFF'&&String.fromCharCode(...b.slice(8,12))==='WEBP':b.length>=8&&b[0]===137&&b[1]===80&&b[2]===78&&b[3]===71}}
+ if(f==='index.html')return (await r.clone().text()).includes('id="app"');
+ if(mime.includes('text/html'))return false;
+ return true
+}}
+function fill(fn){{listeners.add(fn);if(filling){{fn(progress);return filling}}progress={{completed:0,total:ALL.length,errors:0}};report();
+ filling=(async()=>{{const c=await caches.open(CACHE),missing=await inspectCache(c);progress={{completed:ALL.length-missing.length,total:ALL.length,errors:0}};report();
+ for(let i=0;i<missing.length;i+=8){{const group=missing.slice(i,i+8);await Promise.all(group.map(async f=>{{try{{const r=await fetch(assetPath(f),{{cache:'no-store',credentials:'same-origin'}});if(!await validAsset(f,r))throw Error('Asset not available');await c.put(assetPath(f),r);progress.completed++}}catch{{progress.errors++}}}}));report()}}
+ return {{...progress}}
+ }})().finally(()=>{{filling=null;listeners.clear()}});return filling}}
 self.addEventListener('install',e=>e.waitUntil((async()=>{{
  const c=await caches.open(CACHE);
  // Only a valid core activates, regardless of unavailable photos. Download each asset group before cache commit.
- for(let i=0;i<SHELL.length;i+=8){{const group=SHELL.slice(i,i+8);const results=await Promise.all(group.map(async f=>{{const r=await fetch(assetPath(f),{{cache:'no-store'}});if(!r.ok||r.redirected)throw Error('Core asset unavailable');if(f==='index.html'&&!(await r.clone().text()).includes('id="app"'))throw Error('Not the app');if(f.endsWith('.json'))await r.clone().json();return [f,r]}}));for(const [f,r] of results)await c.put(assetPath(f),r)}}
+ for(let i=0;i<SHELL.length;i+=8){{const group=SHELL.slice(i,i+8);const results=await Promise.all(group.map(async f=>{{const r=await fetch(assetPath(f),{{cache:'no-store'}});if(!await validAsset(f,r))throw Error('Core asset unavailable');return [f,r]}}));for(const [f,r] of results)await c.put(assetPath(f),r)}}
  await self.skipWaiting()
 }})()));
 self.addEventListener('activate',e=>e.waitUntil((async()=>{{
@@ -35,8 +50,12 @@ self.addEventListener('fetch',e=>{{const url=new URL(e.request.url);if(e.request
  const hit=await c.match(e.request);if(hit)return hit;
  // An open previous release may request its own hashed bundle or versioned launcher icon.
  if(url.pathname.includes('/assets/')||/\/icon-\d+-v\d+\.png$/.test(url.pathname)){{for(const key of (await caches.keys()).filter(k=>k.startsWith('savora-')&&k!==CACHE).reverse()){{const old=await (await caches.open(key)).match(e.request);if(old)return old}}}}
- const r=await fetch(e.request);if(r.ok&&!r.redirected&&r.type==='basic')await c.put(e.request,r.clone());return r
+ const r=await fetch(e.request);const relative=ALL.find(f=>assetPath(f)===url.href);if(relative&&r.type==='basic'&&await validAsset(relative,r))await c.put(e.request,r.clone());return r
 }})())}});
-self.addEventListener('message',e=>{{if(e.data?.type!=='download')return;e.waitUntil((async()=>{{try{{const done=await fill();e.source?.postMessage({{type:done?'offline-done':'offline-error',automatic:!!e.data.automatic}})}}catch{{e.source?.postMessage({{type:'offline-error',automatic:!!e.data.automatic}})}}}})())}});
+self.addEventListener('message',e=>{{const type=e.data?.type,automatic=!!e.data.automatic;
+ if(type==='offline-status'){{e.waitUntil((async()=>{{try{{if(filling){{post(e.source,{{type:'offline-progress',...progress,automatic}});return}}const c=await caches.open(CACHE),missing=await inspectCache(c);post(e.source,{{type:'offline-status',completed:ALL.length-missing.length,total:ALL.length,errors:0,automatic}})}}catch{{post(e.source,{{type:'offline-error',...progress,automatic}})}}}})());return}}
+ if(type!=='download')return;
+ e.waitUntil((async()=>{{try{{const result=await fill(p=>post(e.source,{{type:'offline-progress',...p,automatic}}));post(e.source,{{type:result.completed===result.total?'offline-done':'offline-error',...result,automatic}})}}catch{{post(e.source,{{type:'offline-error',...progress,automatic}})}}}})())
+}});
 """
 (root/'sw.js').write_text(sw)
