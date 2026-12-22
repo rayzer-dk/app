@@ -7,6 +7,15 @@ try{
  browser=await chromium.launch();
  for(const width of [320,390,768,1440]){
   const page=await browser.newPage({viewport:{width,height:852},serviceWorkers:'block'});const errors=[];page.on('pageerror',e=>errors.push(String(e)));
+  await page.addInitScript(()=>{
+    localStorage.setItem('savora:pantry',JSON.stringify(['Яйце']));
+    localStorage.setItem('savora:voice-approved','1');
+    window.SpeechRecognition=class {
+      start(){this.onstart?.();setTimeout(()=>{this.onresult?.({results:[[{transcript:'Додати кріп'}]]});this.onend?.()},20)}
+      stop(){this.onend?.()}
+      abort(){this.onend?.()}
+    };
+  });
   await page.route('**/data/fixture-*.json',async route=>{
    const resp=await route.fetch(),data=await resp.json();
    for(const r of data)r.category='Довга тестова категорія '+r.book.split('-').at(-1);
@@ -44,6 +53,30 @@ try{
   if(width<=390)assert.ok(left>0,'mobile carousel must overflow');
   await page.locator('#results [data-recipe]').first().click();
   await page.waitForSelector('#recipeDialog[open]');
+  const all=page.locator('#add-all'),missing=page.locator('#add-missing');
+  assert.ok(await all.isVisible() && await missing.isVisible());
+  const a=await all.boundingBox(),m=await missing.boundingBox();
+  assert.ok(Math.abs(a.y-m.y)<=1 && Math.abs(a.height-m.height)<=1 && m.x>=a.x+a.width-1,'shopping actions share a single row');
+  await page.locator('[data-ingredient]').first().check();
+  assert.match(await all.innerText(),/Додати вибране/);
+  await all.click();
+  let items=await page.evaluate(()=>JSON.parse(localStorage.getItem('savora:shop')));
+  assert.equal(items.length,1);assert.match(items[0].text,/Яйце/);
+  await missing.click();
+  items=await page.evaluate(()=>JSON.parse(localStorage.getItem('savora:shop')));
+  assert.equal(items.length,2);assert.match(items[1].text,/Картопля/);
+  await missing.click();
+  assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('savora:shop')).length),2);
+  await page.locator('[data-ingredient]').first().uncheck();
+  assert.match(await all.innerText(),/Додати все/);
+  await page.locator('#recipe-note').fill('Менше солі');
+  await page.locator('[data-mic="recipe-note"]').click();
+  await page.waitForFunction(()=>document.querySelector('#recipe-note').value==='Менше солі\nДодати кріп');
+  assert.equal(await page.evaluate(()=>Object.values(JSON.parse(localStorage.getItem('savora:notes')))[0]),'Менше солі\nДодати кріп');
+  assert.equal(await page.locator('[data-mic="recipe-note"]').getAttribute('aria-pressed'),'false');
+  await page.locator('.recipe-shopping-actions').scrollIntoViewIfNeeded();
+  await page.screenshot({path:'guide-shopping-'+width+'.png'});
+
   await page.goBack();
   await page.waitForFunction(()=>!document.querySelector('#recipeDialog')?.open);
   assert.equal(await carousel.locator('.on').getAttribute('data-cat'),active);
