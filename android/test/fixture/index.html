@@ -1,0 +1,14 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Savora synthetic fixture</title><style>body{font:18px sans-serif;padding:16px}button,input{display:block;width:100%;margin:12px 0;padding:14px;font-size:18px}h1{font-size:21px}</style>
+<h1 id="ready">Starting fixture</h1><p id="screen">Catalog</p><p id="persist">Unknown</p>
+<button aria-label="Synthetic Open Recipe" onclick="history.pushState({detail:true},'', '#recipe');draw()">Open Recipe</button>
+<button aria-label="Synthetic Save Local" onclick="localStorage.setItem('savora-test','stored');show()">Save Local</button>
+<button aria-label="Synthetic Share" onclick="SavoraNative.shareText('Test item','Synthetic grocery list')">Share</button>
+<button aria-label="Synthetic Timer" onclick="SavoraNative.setKitchenTimer(Date.now()+2200,'Synthetic kitchen timer')">Timer</button>
+<label>Photo picker<input type="file" accept="image/*" aria-label="Synthetic Pick Photo"></label>
+<script>
+history.replaceState({detail:false},'',location.pathname);
+function draw(){document.getElementById('screen').textContent=history.state?.detail?'Synthetic recipe detail':'Catalog'}
+function show(){document.getElementById('persist').textContent=localStorage.getItem('savora-test')==='stored'?'Local record saved':'No record';}
+window.addEventListener('popstate',draw);draw();show();
+fetch('catalog.json').then(r=>r.json()).then(data=>{document.getElementById('ready').textContent=data.ok&&SavoraNative.isNative()?'Offline shell ready':'Fixture failed'}).catch(()=>document.getElementById('ready').textContent='Offline fixture error');
+</script>
