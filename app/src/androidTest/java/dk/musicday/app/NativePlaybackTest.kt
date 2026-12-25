@@ -83,13 +83,24 @@ class NativePlaybackTest {
    return reply.get(10,TimeUnit.SECONDS)
   }
   val start=call("state")
-  if(start.resultCode!=0){println("Android equalizer hardware unavailable on this emulator");return}
+  assertEquals("Android equalizer hardware unavailable; native EQ cannot be certified",0,start.resultCode)
   try{
    val data=start.extras
    val frequencies=data.getIntArray("freqs")!!
    val low=data.getInt("min");val high=data.getInt("max")
    assertTrue(frequencies.isNotEmpty()&&low<high)
    val wanted=100.coerceIn(low,high)
+   // Band edits are intentionally rejected while the effect is disabled.
+   // Establish the disabled → enabled lifecycle before verifying manual bands.
+   val disabled=call("enabled"){putBoolean("enabled",false)}
+   assertEquals(0,disabled.resultCode)
+   assertFalse(disabled.extras.getBoolean("enabled"))
+   val rejected=call("band"){putInt("band",0);putInt("level",wanted)}
+   assertEquals(androidx.media3.session.SessionError.ERROR_BAD_VALUE,rejected.resultCode)
+   val enabled=call("enabled"){putBoolean("enabled",true)}
+   val errorCode=enabled.resultCode
+   assertEquals("Android equalizer failed to enable",0,errorCode)
+   assertTrue(enabled.extras.getBoolean("enabled"))
    val changed=call("band"){putInt("band",0);putInt("level",wanted)}
    assertEquals(0,changed.resultCode)
    assertEquals(EqualizerPresets.MANUAL,changed.extras.getInt("preset"))
@@ -97,7 +108,7 @@ class NativePlaybackTest {
    val after=call("state")
    assertEquals(EqualizerPresets.MANUAL,after.extras.getInt("preset"))
    println("Android equalizer hardware: manual band applied and state verified")
-  }finally{call("preset"){putInt("preset",0)}}
+  }finally{call("enabled"){putBoolean("enabled",false)}}
  }
 
 }

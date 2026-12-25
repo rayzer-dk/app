@@ -1,0 +1,79 @@
+name: Sonora offline synthetic QA
+on:
+  push:
+    branches: ['qa/sonora-offline-v1.1.6']
+    paths: ['.github/workflows/sonora-offline-qa.yml']
+permissions:
+  contents: read
+concurrency:
+  group: sonora-offline-qa-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  offline-native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - name: Prepare Android build dependencies and synthetic fixtures
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          if [ ! -f "$SDK/platforms/android-35/android.jar" ] || [ ! -x "$SDK/build-tools/35.0.0/aapt" ]; then
+            "$SDK/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK" 'platforms;android-35' 'build-tools;35.0.0'
+          fi
+          command -v ffmpeg >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends ffmpeg; }
+          # Generate only original synthetic sine-wave test assets.
+          bash tests/generate_local_audio_fixtures.sh
+          bash tests/generate_extended_audio_fixtures.sh
+          # Refuse to overwrite any pre-existing debug manifest. Only the ephemeral
+          # QA build loses the Internet permission; production manifests stay intact.
+          test ! -e app/src/debug/AndroidManifest.xml
+          mkdir -p app/src/debug
+          cat > app/src/debug/AndroidManifest.xml <<'MANIFEST'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
+            <uses-permission android:name="android.permission.INTERNET" tools:node="remove"/>
+          </manifest>
+          MANIFEST
+          gradle --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest
+          gradle --offline --no-daemon :app:testDebugUnitTest --tests dk.musicday.app.EqualizerProfileTest
+          # Fail closed: verify both built packages request no Internet permission.
+          for apk in app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk; do
+            test -s "$apk"
+            "$SDK/build-tools/35.0.0/aapt" dump permissions "$apk" > /tmp/sonora-permissions.txt
+            if grep -Fq android.permission.INTERNET /tmp/sonora-permissions.txt; then
+              echo "::error::QA package retains Internet permission"; exit 1
+            fi
+          done
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Offline native synthetic fixtures
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          script: bash tests/run_offline_synthetic_qa.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Sonora-offline-QA-test-reports-only
+          path: |
+            app/build/reports/tests/testDebugUnitTest/
+            app/build/test-results/testDebugUnitTest/
+            offline-qa-reports/
+          if-no-files-found: warn
