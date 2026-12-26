@@ -32,6 +32,13 @@ jobs:
             if [ "$variant" = compat ]; then expected="$expected.compat"; fi
             grep -F "package: name='$expected' versionCode='19' versionName='0.2.8'" <<< "$info"
           done
+      - name: Preserve unsigned Compat artifact for local signing
+        uses: actions/upload-artifact@v4
+        with:
+          name: NexPlay-0.2.8-Compat-arm64-unsigned
+          path: app/build/outputs/apk/compat/release/app-compat-release-unsigned.apk
+          if-no-files-found: error
+          retention-days: 7
       - name: Show lint diagnostics
         if: always()
         run: find app/build/intermediates -name 'lint-results-*.txt' -print -exec cat {} \;
