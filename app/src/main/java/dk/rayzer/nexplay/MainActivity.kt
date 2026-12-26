@@ -526,7 +526,7 @@ class MainActivity : ComponentActivity() {
         val mediaFiles = remember(folderFiles) { folderFiles.filter { it.media } }
         val combinedFiles = remember(mediaFiles, deviceFiles) { (mediaFiles + deviceFiles).distinctBy { it.uri } }
         val visibleFiles = remember(combinedFiles, folderSearch, mediaType) {
-            combinedFiles.filter { (mediaType == "all" || it.mime.startsWith(mediaType + "/")) &&
+            combinedFiles.filter { matchesMediaType(it.name, it.mime, mediaType) &&
                 (folderSearch.isBlank() || it.name.contains(folderSearch, ignoreCase = true) || it.parent.contains(folderSearch,ignoreCase = true)) }
         }
         LaunchedEffect(pip) {

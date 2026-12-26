@@ -9,9 +9,10 @@ internal fun subtitleMime(name: String): String? = when (name.substringAfterLast
     else -> null
 }
 
-private val MEDIA_EXTENSIONS = setOf("mp4","mkv","avi","mov","webm","wmv","flv","ts","m2ts","mts","mpg","mpeg","mpe","3gp","3g2","vob","rm","rmvb","m4v","asf","divx","ogv","f4v","mxf","m1v","m2v","m2p","mpv","qt","mp3","flac","aac","wav","ogg","oga","opus","m4a","wma","ac3","eac3","alac","aif","aiff","ape","amr","dts","mka","mp2","mpa","au","wv","tta")
+private val VIDEO_EXTENSIONS = setOf("mp4","mkv","avi","mov","webm","wmv","flv","ts","m2ts","mts","mpg","mpeg","mpe","3gp","3g2","vob","rm","rmvb","m4v","asf","divx","ogv","f4v","mxf","m1v","m2v","m2p","mpv","qt")
+private val AUDIO_EXTENSIONS = setOf("mp3","flac","aac","wav","ogg","oga","opus","m4a","wma","ac3","eac3","alac","aif","aiff","ape","amr","dts","mka","mp2","mpa","au","wv","tta")
 internal fun isMediaFilename(name: String): Boolean =
-    name.substringAfterLast('.', "").lowercase(java.util.Locale.ROOT) in MEDIA_EXTENSIONS
+    name.substringAfterLast('.', "").lowercase(java.util.Locale.ROOT).let { it in VIDEO_EXTENSIONS || it in AUDIO_EXTENSIONS }
 internal fun sameSubtitleStem(video: String, subtitle: String): Boolean =
     video.substringBeforeLast('.').equals(subtitle.substringBeforeLast('.'), ignoreCase = true)
 
@@ -39,3 +40,18 @@ internal fun seekSide(x: Float, width: Float): Int = if (width <= 0f) 0 else if 
 internal val holdSpeedOptions = listOf(1.5f, 2f, 3f, 5f)
 internal fun validHoldSpeed(value: Float): Float = if(value in holdSpeedOptions) value else 2f
 internal fun speedLabel(value: Float): String = if(value == value.toInt().toFloat()) value.toInt().toString()+"×" else value.toString().replace('.', ',')+"×"
+
+internal fun matchesMediaType(name: String, mime: String, type: String): Boolean =
+    when {
+        type == "all" -> true
+        mime.startsWith("video/", ignoreCase = true) -> type == "video"
+        mime.startsWith("audio/", ignoreCase = true) -> type == "audio"
+        else -> {
+            val extension = name.substringAfterLast('.', "").lowercase(java.util.Locale.ROOT)
+            when (type) {
+                "video" -> extension in VIDEO_EXTENSIONS
+                "audio" -> extension in AUDIO_EXTENSIONS
+                else -> false
+            }
+        }
+    }

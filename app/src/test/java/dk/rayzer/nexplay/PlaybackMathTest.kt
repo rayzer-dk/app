@@ -49,6 +49,18 @@ class PlaybackMathTest {
         assertTrue(sameSubtitleStem("Film.MKV", "film.srt"))
         assertFalse(sameSubtitleStem("film2.mkv", "film.srt"))
     }
+    @Test fun genericDocumentMediaInCorrectTabs() {
+        assertTrue(matchesMediaType("Camera.MTS", "application/octet-stream", "video"))
+        assertTrue(matchesMediaType("Music.FLAC", "application/octet-stream", "audio"))
+        assertFalse(matchesMediaType("Music.FLAC", "application/octet-stream", "video"))
+        assertFalse(matchesMediaType("Camera.MTS", "application/octet-stream", "audio"))
+    }
+    @Test fun explicitMediaMimeTakesPrecedence() {
+        assertTrue(matchesMediaType("track.mp4", "audio/mp4", "audio"))
+        assertFalse(matchesMediaType("track.mp4", "audio/mp4", "video"))
+        assertTrue(matchesMediaType("movie", "video/x-matroska", "video"))
+        assertFalse(matchesMediaType("movie.srt", "application/octet-stream", "audio"))
+    }
     @Test fun subtitleTypes() {
         assertEquals("application/x-subrip", subtitleMime("film.SRT"))
         assertEquals("text/x-ssa", subtitleMime("film.ass"))
