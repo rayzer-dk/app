@@ -1,0 +1,36 @@
+name: UniShop2 integration compatibility QA
+on:
+  push:
+    branches: ['qa/unishop-integrated-3.8.1']
+    paths: ['.github/workflows/unishop-integrated-qa.yml','qa/unishop-integrated/**']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compatibility:
+    name: CodeCart compatibility (PHP ${{ matrix.php }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ['8.2','8.3','8.4','8.5','8.6']
+    steps:
+      - name: Checkout public CodeCart 3.0.6.1
+        uses: actions/checkout@v4
+        with:
+          repository: CodeCartPro/CodeCart_Pro
+          ref: 062649db9fe04c9489f26197059c1563538e0efe
+          persist-credentials: false
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: dom, mbstring, xml, zip
+          coverage: none
+      - name: Compatibility adapter and OCMOD regressions
+        run: |
+          php -v
+          php tools/check_unishop2_compat.php
+          php tools/compatibility_smoke.php
+          php tools/compatibility_extension_smoke.php
+          php tools/qa_unishop2_ocmod.php
